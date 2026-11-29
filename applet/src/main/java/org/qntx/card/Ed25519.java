@@ -34,8 +34,12 @@ final class Ed25519 {
     private static final short ED_PT_R = 64;
     private static final short ED_PT_A = 129;
 
-    /** {@link Mem#N} slot of the counter u32 and its read-back — free before and post-derive. */
-    private static final short N_CTR = 64;
+    /** {@link Mem#N} counter slots — free once derive has finished with {@code N[64..101)}. */
+    private static final short N_X = 64;
+
+    private static final short N_Y = 68;
+    private static final short N_R1 = 72;
+    private static final short N_R2 = 76;
 
     /** {@link Mem#H} layout of {@link #begin}. */
     private static final short H_PREFIX = 96;
@@ -86,11 +90,11 @@ final class Ed25519 {
         byte[] ed = mem.edStream;
         // the exhaustion precondition precedes derive (§9.11); the bytes in N are dead —
         // derive overwrites the array, and the counter is re-read below for the increment
-        state.read(State.OFF_EDCOUNTER, n, N_CTR, (short) 4);
-        if (n[N_CTR] == (byte) 0xFF
-                && n[(short) (N_CTR + 1)] == (byte) 0xFF
-                && n[(short) (N_CTR + 2)] == (byte) 0xFF
-                && n[(short) (N_CTR + 3)] == (byte) 0xFF) {
+        state.read(State.OFF_EDCOUNTER, n, N_X, (short) 4);
+        if (n[N_X] == (byte) 0xFF
+                && n[(short) (N_X + 1)] == (byte) 0xFF
+                && n[(short) (N_X + 2)] == (byte) 0xFF
+                && n[(short) (N_X + 3)] == (byte) 0xFF) {
             ISOException.throwIt(ISO7816.SW_CONDITIONS_NOT_SATISFIED);
         }
         derivation.derive(buf, Derivation.CURVE_ED, dataOff);
@@ -107,32 +111,65 @@ final class Ed25519 {
         if (session.verifiedShadow() != Const.VERIFIED_YES) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        // the counter is re-read: derive's HMACs own H and overwrote the N copy above
-        state.read(State.OFF_EDCOUNTER, n, N_CTR, (short) 4);
-        for (short i = (short) (N_CTR + 3); ; i--) {
-            n[i]++;
-            if (n[i] != 0) {
-                break; // N = edCounter + 1, big-endian; the FF gate above bounds the carry
-            }
+        // two increments of two independent reads, compared before commit (rule C)
+        state.read(State.OFF_EDCOUNTER, n, N_X, (short) 4);
+        inc(n, N_X);
+        state.read(State.OFF_EDCOUNTER, n, N_Y, (short) 4);
+        inc(n, N_Y);
+        if (Bytes.equal(n, N_X, n, N_Y, (short) 4) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
         }
-        tEdctr(n, N_CTR);
-        // §16.1 item 3 read-back gate: committed before r is computed
+        tEdctr(n, N_X);
+        // §16.1 item 3 read-back gate: committed before r is computed; read back twice
         if (session.txDepth() != 0) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        state.read(State.OFF_EDCOUNTER, n, (short) (N_CTR + 4), (short) 4);
-        if (Bytes.equal(n, (short) (N_CTR + 4), n, N_CTR, (short) 4) != Const.CHECK_OK) {
+        state.read(State.OFF_EDCOUNTER, n, N_R1, (short) 4);
+        state.read(State.OFF_EDCOUNTER, n, N_R2, (short) 4);
+        if (Bytes.equal(n, N_R1, n, N_Y, (short) 4) != Const.CHECK_OK
+                || Bytes.equal(n, N_R2, n, N_X, (short) 4) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        // r = int_le(SHA-512(label ‖ Zr ‖ prefix ‖ ID ‖ u32(N))) mod ℓ, one 110-byte block —
-        // the engine is clean: doFinal resets it and endPending clears abandoned streams
-        mem.random.nextBytes(h, (short) 0, (short) 32); // Zr
+        // Zr is drawn into a wiped slot and must be non-zero (rule C)
+        Bytes.wipe(h, (short) 64, (short) 32);
+        mem.random.nextBytes(h, (short) 64, (short) 32);
+        if (Bytes.isZero(h, (short) 64, (short) 32) != Const.CHECK_FAIL) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        // r₁ = SHA-512(label ‖ Zr ‖ prefix ‖ ID ‖ N_R1); doFinal leaves the stream reset
+        mem.sha512.reset();
         mem.sha512.update(
                 Const.LABEL_ED25519_NONCE, (short) 0, (short) Const.LABEL_ED25519_NONCE.length);
-        mem.sha512.update(h, (short) 0, (short) 32);
+        mem.sha512.update(h, (short) 64, (short) 32);
         mem.sha512.update(h, H_PREFIX, (short) 32);
         mem.sha512.update(h, H_ID, (short) 16);
-        mem.sha512.doFinal(n, N_CTR, (short) 4, h, (short) 0);
+        mem.sha512.doFinal(n, N_R1, (short) 4, h, (short) 0);
+        // prefix₂ is the second half of SHA-512(k_leaf), computed before the reverse below
+        // overwrites the leaf key in N[0..32)
+        byte[] p = mem.P;
+        mem.sha512.reset();
+        mem.sha512.doFinal(n, (short) 0, (short) 32, p, (short) 64);
+        // r₂ loads Zr, prefix₂, ID and N_R2 itself; the two raw digests must match
+        mem.sha512.reset();
+        mem.sha512.update(
+                Const.LABEL_ED25519_NONCE, (short) 0, (short) Const.LABEL_ED25519_NONCE.length);
+        mem.sha512.update(h, (short) 64, (short) 32);
+        mem.sha512.update(p, (short) 96, (short) 32);
+        mem.sha512.update(h, H_ID, (short) 16);
+        mem.sha512.doFinal(n, N_R2, (short) 4, p, (short) 0);
+        if (Bytes.equal(h, (short) 0, p, (short) 0, (short) 64) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        // the nonce must not be the hash of only label ‖ ID ‖ N (rule C)
+        mem.sha512.reset();
+        mem.sha512.update(
+                Const.LABEL_ED25519_NONCE, (short) 0, (short) Const.LABEL_ED25519_NONCE.length);
+        mem.sha512.update(h, H_ID, (short) 16);
+        mem.sha512.doFinal(n, N_R1, (short) 4, p, (short) 64);
+        if (Bytes.equal(h, (short) 0, p, (short) 64, (short) 64) != Const.CHECK_FAIL) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        Bytes.wipe(p, (short) 0, (short) 128);
         Bytes.reverse(h, (short) 0, n, (short) 0, (short) 64);
         modArith.reduce512(n, (short) 0, ed, ED_R);
         wei.mulBase(ed, ED_R, ed, ED_PT_R); // R = r·G_W — the doFinal reset left
@@ -176,7 +213,7 @@ final class Ed25519 {
         modArith.share(ModArith.MOD_L, ed, ED_A, h, (short) 0, h, (short) 32);
         modArith.mulMasked(ModArith.MOD_L, h, F_R, F_K, (short) 0, (short) 32, F_S, F_TMP);
         // self-verify (§16.2 item 6): c = ℓ − k, V = S·G_W + c·A must equal R — twice
-        modArith.negateIf(ModArith.MOD_L, h, F_K, (short) 1);
+        modArith.negate(ModArith.MOD_L, h, F_K); // c = ℓ − k; k ∈ [1, ℓ−1]
         wei.mul(h, F_K, ed, ED_PT_A, p, (short) 0);
         wei.mulAdd(h, F_S, p, (short) 0, p, (short) 65);
         if (Bytes.equal(p, (short) 65, ed, ED_PT_R, Const.POINT_LEN) != Const.CHECK_OK) {
@@ -198,6 +235,16 @@ final class Ed25519 {
         Bytes.wipe(ed, (short) 0, (short) ed.length);
         Bytes.wipe(h, (short) 0, (short) h.length);
         return (short) 32;
+    }
+
+    /** Increments the big-endian u32 at {@code off}; the FF pre-check bounds the carry. */
+    private static void inc(byte[] n, short off) {
+        for (short i = (short) (off + 3); ; i--) {
+            n[i]++;
+            if (n[i] != 0) {
+                break;
+            }
+        }
     }
 
     /**

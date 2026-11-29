@@ -160,27 +160,28 @@ final class ModArithTest {
     }
 
     @Test
-    void negateIfSelectsTheAdditiveInverse() {
+    void negateComputesMMinusXInOnePass() {
         ModArith m = modArith();
         byte[] moduli = {ModArith.MOD_P, ModArith.MOD_N, ModArith.MOD_L};
         BigInteger[] mods = {P, N, L};
         for (int mi = 0; mi < moduli.length; mi++) {
             BigInteger mod = mods[mi];
             byte[][] cases = {
-                new byte[32],
                 toBytes(BigInteger.ONE),
                 toBytes(mod.subtract(BigInteger.ONE)),
-                toBytes(of(random32()).mod(mod)),
+                toBytes(of(random32()).mod(mod).add(BigInteger.ONE).mod(mod)),
             };
             for (byte[] x : cases) {
-                byte[] keep = x.clone();
-                m.negateIf(moduli[mi], keep, (short) 0, (short) 0);
-                assertArrayEquals(x, keep, "negateIf bit 0 keeps x");
+                if (of(x).signum() == 0) {
+                    continue;
+                }
                 byte[] neg = x.clone();
-                m.negateIf(moduli[mi], neg, (short) 0, (short) 1);
-                assertArrayEquals(
-                        toBytes(of(x).negate().mod(mod)), neg, "negateIf bit 1 gives m - x");
+                m.negate(moduli[mi], neg, (short) 0);
+                assertArrayEquals(toBytes(mod.subtract(of(x))), neg, "negate gives m - x");
             }
+            byte[] zero = new byte[32];
+            m.negate(moduli[mi], zero, (short) 0);
+            assertArrayEquals(toBytes(mod), zero, "zero produces the rejected modulus");
         }
     }
 

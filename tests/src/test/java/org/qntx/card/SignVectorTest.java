@@ -137,6 +137,13 @@ final class SignVectorTest {
             Rng.fix(Vecs.hex(c, "aux"));
             Response r = inner(0x32, 0, data);
             Rng.reset();
+            if ("aux-zero".equals(c.get("name"))) {
+                // rule C: a zero random input is a detected fault, never a signature
+                assertEquals(0x6F00, r.sw(), (String) c.get("name"));
+                assertEquals(0, r.data().length, (String) c.get("name"));
+                verified();
+                continue;
+            }
             assertEquals(0x9000, r.sw(), (String) c.get("name"));
             assertArrayEquals(Vecs.hex(c, "signature"), r.data(), (String) c.get("name"));
             assertTrue(
