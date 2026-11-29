@@ -43,8 +43,16 @@ final class Mem {
      */
     static final short W_KDF = 216;
 
-    final Cipher aesCbc;
-    final Signature cmac;
+    /** Operation-local AES engines of §16.2 item 4, re-initialised before every use. */
+    final Cipher storeCbc;
+
+    final Signature storeMac;
+    final Cipher verifyCbc;
+    final Signature verifyMac;
+    final Cipher xferCbc;
+    final Cipher xferCbc2;
+    final Signature xferMac;
+    final Signature xferMac2;
     final MessageDigest sha256;
     final MessageDigest sha512;
     final RandomData random;
@@ -83,8 +91,15 @@ final class Mem {
     final byte[] sender;
 
     Mem() {
-        aesCbc = Cipher.getInstance(Cipher.ALG_AES_BLOCK_128_CBC_NOPAD, false);
-        cmac = Signature.getInstance(Signature.ALG_AES_CMAC_128, false);
+        storeCbc = Cipher.getInstance(Cipher.ALG_AES_BLOCK_128_CBC_NOPAD, false);
+        storeMac = Signature.getInstance(Signature.ALG_AES_CMAC_128, false);
+        verifyCbc = Cipher.getInstance(Cipher.ALG_AES_BLOCK_128_CBC_NOPAD, false);
+        verifyMac = Signature.getInstance(Signature.ALG_AES_CMAC_128, false);
+        xferCbc = Cipher.getInstance(Cipher.ALG_AES_BLOCK_128_CBC_NOPAD, false);
+        xferCbc2 = Cipher.getInstance(Cipher.ALG_AES_BLOCK_128_CBC_NOPAD, false);
+        xferMac = Signature.getInstance(Signature.ALG_AES_CMAC_128, false);
+        xferMac2 = Signature.getInstance(Signature.ALG_AES_CMAC_128, false);
+        burn = JCSystem.makeTransientByteArray((short) 32, JCSystem.CLEAR_ON_DESELECT);
         sha256 = MessageDigest.getInstance(MessageDigest.ALG_SHA_256, false);
         sha512 = MessageDigest.getInstance(MessageDigest.ALG_SHA_512, false);
         random = RandomData.getInstance(RandomData.ALG_KEYGENERATION);

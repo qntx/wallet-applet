@@ -309,9 +309,9 @@ final class Wallet {
         }
         // step 8: match() has just read the stored ct into W_CT for the CMAC — the
         // freshest read is already in place, a second read could only be stale
-        mem.aesCbc.init(mem.kEnc, Cipher.MODE_DECRYPT, Const.ZEROS, (short) 0, (short) 16);
-        mem.aesCbc.doFinal(w, W_CT, (short) 64, mem.seed, (short) 0);
-        if (fingerprint() != Const.CHECK_OK) {
+        mem.verifyCbc.init(mem.kEnc, Cipher.MODE_DECRYPT, Const.ZEROS, (short) 0, (short) 16);
+        mem.verifyCbc.doFinal(w, W_CT, (short) 64, mem.seed, (short) 0);
+        if (fingerprint(w, W_FP, (byte) 0xA5) != Const.CHECK_OK) {
             Bytes.wipe(mem.seed, (short) 0, (short) mem.seed.length);
             ISOException.throwIt(Const.SW_FAULT);
         }
@@ -557,13 +557,14 @@ final class Wallet {
      */
     private void wrap(byte[] w, byte[] seed, short sOff) {
         mem.kMac.setKey(w, W_NEWKEY);
-        Kdf.kdf108(mem, mem.kMac, Const.LABEL_WRAP, w, W_H, Const.HASH_LEN, w, W_KEYS);
+        Kdf.kdf108(
+                mem, mem.storeMac, mem.kMac, Const.LABEL_WRAP, w, W_H, Const.HASH_LEN, w, W_KEYS);
         mem.kEnc.setKey(w, W_KEYS);
         mem.kMac.setKey(w, (short) (W_KEYS + 16));
-        mem.aesCbc.init(mem.kEnc, Cipher.MODE_ENCRYPT, Const.ZEROS, (short) 0, (short) 16);
-        mem.aesCbc.doFinal(seed, sOff, (short) 64, w, W_CT);
-        mem.cmac.init(mem.kMac, Signature.MODE_SIGN);
-        mem.cmac.sign(w, W_CT, (short) 64, w, W_TAG);
+        mem.storeCbc.init(mem.kEnc, Cipher.MODE_ENCRYPT, Const.ZEROS, (short) 0, (short) 16);
+        mem.storeCbc.doFinal(seed, sOff, (short) 64, w, W_CT);
+        mem.storeMac.init(mem.kMac, Signature.MODE_SIGN);
+        mem.storeMac.sign(w, W_CT, (short) 64, w, W_TAG);
         fpHash(seed, sOff, w, W_FP);
     }
 

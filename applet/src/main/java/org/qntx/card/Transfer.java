@@ -299,10 +299,22 @@ final class Transfer {
         if (session.pendingExportShadow() != Const.PENDING_EXPORT) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        mem.aesCbc.init(mem.kTe, Cipher.MODE_ENCRYPT, Const.ZEROS, (short) 0, (short) 16);
-        mem.aesCbc.doFinal(h, (short) 0, ctLen, buf, (short) 0);
-        mem.cmac.init(mem.kTm, Signature.MODE_SIGN);
-        mem.cmac.sign(buf, (short) 0, ctLen, buf, ctLen);
+        mem.xferCbc.init(mem.kTe, Cipher.MODE_ENCRYPT, Const.ZEROS, (short) 0, (short) 16);
+        mem.xferCbc.doFinal(h, (short) 0, ctLen, buf, (short) 0);
+        Util.arrayFillNonAtomic(mem.W, (short) 0, ctLen, (byte) 0xA5);
+        mem.xferCbc2.init(mem.kTe, Cipher.MODE_ENCRYPT, Const.ZEROS, (short) 0, (short) 16);
+        mem.xferCbc2.doFinal(h, (short) 0, ctLen, mem.W, (short) 0);
+        if (Util.arrayCompare(mem.W, (short) 0, buf, (short) 0, ctLen) != 0) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        mem.xferMac.init(mem.kTm, Signature.MODE_SIGN);
+        mem.xferMac.sign(buf, (short) 0, ctLen, buf, ctLen);
+        Util.arrayFillNonAtomic(mem.W, ctLen, (short) 16, (byte) 0x5A);
+        mem.xferMac2.init(mem.kTm, Signature.MODE_SIGN);
+        mem.xferMac2.sign(mem.W, (short) 0, ctLen, mem.W, ctLen);
+        if (Util.arrayCompare(mem.W, ctLen, buf, ctLen, (short) 16) != 0) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         return (short) (ctLen + 16);
     }
 
@@ -350,7 +362,7 @@ final class Transfer {
         linkPublic.getW(n, N_POINT);
         hashM(buf, dataOff, h, H_A, n, N_POINT, buf, eOff, H_TH);
         short sigOff = (short) (eOff + Const.POINT_LEN);
-        if (secp.verifyHash(peer[slot], h, H_TH, buf, sigOff) != Const.CHECK_OK) {
+        if (identity.verifyHash(peer[slot], h, H_TH, buf, sigOff) != Const.CHECK_OK) {
             ISOException.throwIt(ISO7816.SW_WRONG_DATA);
         }
         if (secp.onCurve(buf, eOff) != Const.CHECK_OK) {
@@ -364,7 +376,7 @@ final class Transfer {
         identity.identity(h, H_A);
         linkPublic.getW(n, N_POINT);
         hashM(buf, dataOff, h, H_A, n, N_POINT, buf, eOff, H_SCALAR);
-        if (secp.verifyHash(peer[slot], h, H_SCALAR, buf, sigOff) != Const.CHECK_OK) {
+        if (identity.verifyHash(peer[slot], h, H_SCALAR, buf, sigOff) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         // the transfer keys are derived twice (§16.2 item 4): two ECDH products in
@@ -588,7 +600,7 @@ final class Transfer {
      */
     private short offerSignature(byte[] buf, short lkOff, short slot, short hOff) {
         hash(Const.LABEL_OFFER, buf, lkOff, Const.POINT_LEN, mem.H, hOff);
-        return secp.verifyHash(peer[slot], mem.H, hOff, buf, (short) (lkOff + Const.POINT_LEN));
+        return identity.verifyHash(peer[slot], mem.H, hOff, buf, (short) (lkOff + Const.POINT_LEN));
     }
 
     /** Constant-time membership test of the 16-byte ID at {@code id[iOff]} in {@code ids}. */

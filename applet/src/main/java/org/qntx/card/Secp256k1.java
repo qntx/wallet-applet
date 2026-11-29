@@ -14,7 +14,7 @@ import javacard.security.Signature;
 /**
  * secp256k1 domain (SEC 2 v2 §2.4.1), scalar multiplication through the shared {@link Mem#plainXy}
  * {@code ALG_EC_SVDP_DH_PLAIN_XY} engine, compression, the explicit on-curve check of §16.5 and the
- * DER ⇄ {@code r ‖ s} codec of §1. Owns the shared {@code ALG_ECDSA_SHA_256} engine and the
+ * DER ⇄ {@code r ‖ s} codec of §1. Owns the wallet-signing {@code ALG_ECDSA_SHA_256} engine and the
  * transient private key every scalar multiplication is loaded into.
  */
 final class Secp256k1 {
@@ -98,7 +98,7 @@ final class Secp256k1 {
     private final Mem mem;
     private final ModArith modArith;
 
-    /** Shared with {@link Identity}: the only ECDSA engine (architecture.md §5.1). */
+    /** The wallet-signing ECDSA engine; only {@link Ecdsa} may use it (§16.2 item 4). */
     final Signature ecdsa;
 
     /** Single-use scalar slot of {@link #mul}; wiped by {@link #wipeScalar}. */
@@ -206,15 +206,16 @@ final class Secp256k1 {
      * coded result through two independent conditionals ({@link Const#CHECK_STEP_1}/{@link
      * Const#CHECK_STEP_2}), so a single skipped branch cannot yield {@code CHECK_OK}.
      */
-    short verifyHash(ECPublicKey key, byte[] hash, short hOff, byte[] rs, short rsOff) {
+    short verifyHash(
+            Signature engine, ECPublicKey key, byte[] hash, short hOff, byte[] rs, short rsOff) {
         short derLen = rsToDer(rs, rsOff, mem.W, Mem.W_DER);
         if (derLen == 0) {
             return Const.CHECK_MALFORMED;
         }
         try {
-            ecdsa.init(key, Signature.MODE_VERIFY);
+            engine.init(key, Signature.MODE_VERIFY);
             boolean valid =
-                    ecdsa.verifyPreComputedHash(
+                    engine.verifyPreComputedHash(
                             hash, hOff, Const.HASH_LEN, mem.W, Mem.W_DER, derLen);
             // the coded result is derived through two independent conditionals, so
             // one skipped branch yields CHECK_FAIL ^ STEP_i, never CHECK_OK

@@ -73,18 +73,21 @@ final class Session {
     private final AESKey krm;
 
     /**
-     * The record layer's own engines (§8.3–8.4): {@code ceEnc}/{@code ceDec} on {@code kce}, {@code
-     * reEnc} on {@code kre} and the CMACs {@code cm}/{@code rm}. {@link #initEngines} sets them up
-     * once per session in {@link #open} and once per teardown with the zeroed keys — {@code
-     * Cipher.doFinal}/{@code Signature.sign} reset an engine to its initialised state, so a record
-     * costs no {@code init} at all (architecture §5.1).
+     * The record layer's own engines (§8.3–8.4): {@code ceEnc}/{@code ceDec} on {@code kce},
+     * duplicated {@code reEnc}/{@code reEnc2} on {@code kre} and duplicated CMAC pairs. {@link
+     * #initEngines} sets them up once per session in {@link #open} and once per teardown with the
+     * random replacement keys — {@code Cipher.doFinal}/{@code Signature.sign} reset an engine to
+     * its initialised state, so a record costs no {@code init} at all (architecture §5.1).
      */
     private final Cipher ceEnc;
 
     private final Cipher ceDec;
     private final Cipher reEnc;
+    private final Cipher reEnc2;
     private final Signature cm;
+    private final Signature cm2;
     private final Signature rm;
+    private final Signature rm2;
     private final byte[] words;
 
     Session(Mem mem, State state, Secp256k1 secp, Identity identity) {
@@ -99,8 +102,11 @@ final class Session {
         ceEnc = Cipher.getInstance(Cipher.ALG_AES_BLOCK_128_CBC_NOPAD, false);
         ceDec = Cipher.getInstance(Cipher.ALG_AES_BLOCK_128_CBC_NOPAD, false);
         reEnc = Cipher.getInstance(Cipher.ALG_AES_BLOCK_128_CBC_NOPAD, false);
+        reEnc2 = Cipher.getInstance(Cipher.ALG_AES_BLOCK_128_CBC_NOPAD, false);
         cm = Signature.getInstance(Signature.ALG_AES_CMAC_128, false);
+        cm2 = Signature.getInstance(Signature.ALG_AES_CMAC_128, false);
         rm = Signature.getInstance(Signature.ALG_AES_CMAC_128, false);
+        rm2 = Signature.getInstance(Signature.ALG_AES_CMAC_128, false);
         words = JCSystem.makeTransientByteArray((short) 14, JCSystem.CLEAR_ON_DESELECT);
     }
 
@@ -110,13 +116,16 @@ final class Session {
                         KeyBuilder.TYPE_AES_TRANSIENT_DESELECT, KeyBuilder.LENGTH_AES_128, false);
     }
 
-    /** Initialises the five record engines on whatever the four session keys currently hold. */
+    /** Initialises the eight record engines on whatever the four session keys currently hold. */
     private void initEngines() {
         ceEnc.init(kce, Cipher.MODE_ENCRYPT);
         ceDec.init(kce, Cipher.MODE_DECRYPT);
         reEnc.init(kre, Cipher.MODE_ENCRYPT);
+        reEnc2.init(kre, Cipher.MODE_ENCRYPT);
         cm.init(kcm, Signature.MODE_SIGN);
+        cm2.init(kcm, Signature.MODE_SIGN);
         rm.init(krm, Signature.MODE_SIGN);
+        rm2.init(krm, Signature.MODE_SIGN);
     }
 
     /**
@@ -275,18 +284,36 @@ final class Session {
         byte[] w = mem.W;
         Util.setShort(buf, dataLen, sw);
         short plen = Bytes.pad(buf, (short) 0, (short) (dataLen + 2));
+        short plen2 = (short) ((((short) (dataLen + 2) >> 4) + 1) << 4);
+        if (plen != plen2 || plen > 192) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         // zero-IV CBC over the first-block-xored plaintext is CBC with the IV of §8.4
         initIv(w, (byte) 0x02);
         reEnc.doFinal(w, W_IVSEED, (short) 16, w, W_IV);
         for (short i = 15; i >= 0; i--) {
             buf[i] ^= w[(short) (W_IV + i)];
         }
-        reEnc.doFinal(buf, (short) 0, plen, buf, (short) 0);
-        Util.setShort(w, W_CTR, getWord(O_CTR));
-        rm.update(w, W_CTR, (short) 2);
+        Util.arrayFillNonAtomic(w, W_CT, plen, (byte) 0xA5);
+        reEnc.doFinal(buf, (short) 0, plen, w, W_CT);
+        reEnc2.doFinal(buf, (short) 0, plen, buf, (short) 0);
+        if (Util.arrayCompare(w, W_CT, buf, (short) 0, plen) != 0) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        Util.setShort(w, W_CTR1, getWord(O_CTR));
+        Util.arrayFillNonAtomic(w, W_TAG1, (short) 8, (byte) 0xA5);
+        rm.update(w, W_CTR1, (short) 2);
         rm.update(buf, (short) 0, plen);
-        rm.sign(w, (short) 0, (short) 0, w, W_TAG);
-        Util.arrayCopyNonAtomic(w, W_TAG, buf, plen, (short) 8);
+        rm.sign(w, (short) 0, (short) 0, w, W_TAG1);
+        Util.setShort(w, W_CTR2, getWord(O_CTR));
+        Util.arrayFillNonAtomic(w, W_TAG2, (short) 8, (byte) 0x5A);
+        rm2.update(w, W_CTR2, (short) 2);
+        rm2.update(w, W_CT, plen);
+        rm2.sign(w, (short) 0, (short) 0, w, W_TAG2);
+        if (Util.arrayCompare(w, W_TAG1, w, W_TAG2, (short) 8) != 0) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        Util.arrayCopyNonAtomic(w, W_TAG1, buf, plen, (short) 8);
         short used = (short) (plen + 8);
         Bytes.wipe(buf, used, (short) (buf.length - used));
         return used;
@@ -300,7 +327,18 @@ final class Session {
         if (sw == Const.SW_FAULT || getWord(O_CTR) == (short) 0xFFFF) {
             teardown();
         } else {
-            setWord(O_CTR, (short) (getWord(O_CTR) + 1));
+            short c1 = (short) (getWord(O_CTR) + 1);
+            short c2 = (short) (getWord(O_CTR) + 1);
+            if (c1 != c2) {
+                teardown();
+                return;
+            }
+            setWord(O_CTR, c1);
+            short r1 = getWord(O_CTR);
+            short r2 = getWord(O_CTR);
+            if (r1 != c1 || r2 != c2) {
+                teardown();
+            }
         }
     }
 
