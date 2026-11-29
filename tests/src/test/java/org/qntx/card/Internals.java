@@ -139,6 +139,11 @@ public final class Internals {
         return (javacard.security.MessageDigest) get(mem(applet), "sha512");
     }
 
+    /** Any private object field, for simulator-only engine oracle assertions. */
+    public static Object objectField(Object target, String name) {
+        return get(target, name);
+    }
+
     /** A {@code private static final short} offset constant of {@link Session}. */
     public static int sessionOffset(String field) {
         try {

@@ -4,6 +4,7 @@ package org.qntx.card;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
@@ -343,9 +344,9 @@ final class FaultMutantTest {
         Fault.arm("Wallet.fingerprint", 1, Const.CHECK_FAIL);
         assertEquals(0x6F00, verify(Vecs.accessHash()).sw());
         assertEquals(
-                14,
+                22,
                 Fault.calls("Bytes.wipe"),
-                "the fingerprint-fault path wiped seed, caches and scratch");
+                "the fingerprint-fault path wiped seed, caches, scratch and rule-B burn");
         assertArrayEquals(new byte[64], Internals.seedBytes(applet()));
 
         loaded();
@@ -353,9 +354,9 @@ final class FaultMutantTest {
         Fault.arm("Wallet.fingerprint", 2, Const.CHECK_FAIL);
         assertEquals(0x6F00, verify(Vecs.accessHash()).sw());
         assertEquals(
-                14,
+                22,
                 Fault.calls("Bytes.wipe"),
-                "the second fingerprint-fault path wiped seed, caches and scratch");
+                "the second fingerprint-fault path wiped seed, caches, scratch and rule-B burn");
         assertArrayEquals(new byte[64], Internals.seedBytes(applet()));
     }
 
@@ -545,8 +546,8 @@ final class FaultMutantTest {
         assertEquals(51, r.data().length);
         byte[] s = new byte[32];
         Internals.ephKey(applet()).getS(s, (short) 0);
-        assertArrayEquals(new byte[32], s);
-        assertEquals(8, Fault.calls("Bytes.wipe"), "every success-path wipe ran");
+        assertFalse(Arrays.equals(new byte[32], s), "rule-B scalar wipe must be random, not zero");
+        assertEquals(11, Fault.calls("Bytes.wipe"), "every success-path and rule-B burn wipe ran");
     }
 
     @Test
@@ -596,7 +597,7 @@ final class FaultMutantTest {
         Fault.armThrow("Secp256k1.mul", 1);
         assertEquals(0x6A80, inner(0x30, 0, Vecs.pathSecpEvm()).sw());
         assertEquals(1, Fault.calls("Secp256k1.wipeScalar"), "the catch wiped the scalar");
-        assertEquals(6, Fault.calls("Bytes.wipe"), "node and scratch wipes ran");
+        assertEquals(9, Fault.calls("Bytes.wipe"), "node, scratch and rule-B burn wipes ran");
         assertArrayEquals(new byte[64], Arrays.copyOf(Internals.nBytes(applet()), 64));
     }
 
@@ -606,13 +607,13 @@ final class FaultMutantTest {
         Fault.countCalls();
         assertEquals(0x9000, inner(0x30, 0, Vecs.pathSecpEvm()).sw());
         assertEquals(3, Fault.calls("Secp256k1.wipeScalar"), "every mul scalar wiped");
-        assertEquals(6, Fault.calls("Bytes.wipe"), "P and scratch wipes ran");
+        assertEquals(11, Fault.calls("Bytes.wipe"), "P, scratch and rule-B burn wipes ran");
         assertArrayEquals(new byte[130], Internals.pBytes(applet()));
 
         verified();
         Fault.countCalls();
         assertEquals(0x9000, inner(0x30, 1, Vecs.pathEdSolana()).sw());
-        assertEquals(8, Fault.calls("Bytes.wipe"), "H, P and scratch wipes ran");
+        assertEquals(11, Fault.calls("Bytes.wipe"), "H, P, scratch and rule-B burn wipes ran");
         assertArrayEquals(new byte[96], Arrays.copyOf(Internals.hBytes(applet()), 96));
         assertArrayEquals(new byte[130], Internals.pBytes(applet()));
     }
@@ -622,7 +623,7 @@ final class FaultMutantTest {
         loaded();
         Fault.countCalls();
         assertEquals(0x9000, inner(0x25, 0, new byte[0]).sw());
-        assertEquals(7, Fault.calls("Bytes.wipe"), "waitUnit and scratch wipes ran");
+        assertEquals(9, Fault.calls("Bytes.wipe"), "waitUnit, scratch and rule-B burn wipes ran");
         assertArrayEquals(new byte[32], Arrays.copyOf(Internals.wBytes(applet()), 32));
         assertEquals(1, Util.getShort(Internals.words(applet()), (short) 8));
         // the counter saturates at WAIT_UNITS

@@ -76,7 +76,16 @@ final class KdfTest {
             byte[] label = Vecs.hex(c, "label");
             byte[] ctx = Vecs.hex(c, "ctx");
             Arrays.fill(out, (byte) 0xAA);
-            Kdf.kdf108(mem, key, label, ctx, (short) 0, (short) ctx.length, out, (short) 0);
+            Kdf.kdf108(
+                    mem,
+                    mem.verifyMac,
+                    key,
+                    label,
+                    ctx,
+                    (short) 0,
+                    (short) ctx.length,
+                    out,
+                    (short) 0);
             assertArrayEquals(Vecs.hex(c, "out"), out);
         }
     }
@@ -95,9 +104,9 @@ final class KdfTest {
         for (Map<String, Object> c : Vecs.list(doc, "cmac")) {
             key.setKey(Vecs.hex(c, "key"), (short) 0);
             byte[] msg = Vecs.hex(c, "message");
-            mem.cmac.init(key, Signature.MODE_SIGN);
-            mem.cmac.update(msg, (short) 0, (short) msg.length);
-            short got = mem.cmac.sign(msg, (short) 0, (short) 0, tag, (short) 0);
+            mem.verifyMac.init(key, Signature.MODE_SIGN);
+            mem.verifyMac.update(msg, (short) 0, (short) msg.length);
+            short got = mem.verifyMac.sign(msg, (short) 0, (short) 0, tag, (short) 0);
             assertArrayEquals(
                     Vecs.hex(c, "tag"), Arrays.copyOf(tag, got), (String) c.get("message"));
         }

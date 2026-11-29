@@ -390,7 +390,10 @@ final class SignFaultTest {
         Fault.countCalls();
         Response r = inner(0x33, 2, new byte[] {9});
         assertEquals(0x9000, r.sw());
-        assertEquals(9, Fault.calls("Bytes.wipe"), "3 finish + 2 endPending + 4 scratch");
+        assertEquals(
+                15,
+                Fault.calls("Bytes.wipe"),
+                "3 finish + 2 endPending + 4 scratch + rule-B burn wipes");
     }
 
     @Test
@@ -400,14 +403,20 @@ final class SignFaultTest {
         verified();
         Fault.countCalls();
         assertEquals(0x9000, inner(0x31, 0, ecdsaData(hardened)).sw());
-        assertEquals(1, Fault.calls("Secp256k1.wipeScalar"), "hardened leaf scalar wipe");
+        assertEquals(
+                2,
+                Fault.calls("Secp256k1.wipeScalar"),
+                "hardened leaf scalar wipes in callee and caller");
         verified();
         Fault.countCalls();
         assertEquals(
                 0x9000,
                 inner(0x32, 0, bip340Data(Vecs.message(), Vecs.tweakBip86(), Vecs.pathSecpEvm()))
                         .sw());
-        assertEquals(5, Fault.calls("Secp256k1.wipeScalar"), "every scalar slot wiped");
+        assertEquals(
+                7,
+                Fault.calls("Secp256k1.wipeScalar"),
+                "every scalar slot wiped, including callee/caller finally wipes");
     }
 
     @Test

@@ -591,6 +591,52 @@ tasks.test {
     finalizedBy(memoryReport)
 }
 
+// The whole suite a second time with card-A key semantics: engines re-read the
+// key object's current value at use and refuse it after clearKey.
+val testReadKey by tasks.registering(Test::class) {
+    description = "Full test suite with -Dqntx.sim.keySemantics=read."
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform()
+    dependsOn(":applet:cap", ":sim:shadowJar")
+    inputs.file(cap).withPropertyName("cap")
+    inputs.files(agent).withPropertyName("agent")
+    systemProperty("qntx.sim.keySemantics", "read")
+    systemProperty(
+        "qntx.simJar",
+        project(":sim")
+            .layout.buildDirectory
+            .file("libs/card-sim.jar")
+            .get()
+            .asFile.absolutePath,
+    )
+    jvmArgumentProviders.add {
+        listOf("-javaagent:${agent.singleFile.absolutePath}=org/qntx/card")
+    }
+    filter {
+        excludeTestsMatching("org.qntx.card.GateSweepTest")
+        excludeTestsMatching("org.qntx.card.GateSweepPredicateTest")
+    }
+    systemProperty("qntx.cap", cap.get().asFile.absolutePath)
+    systemProperty("qntx.vectors", rootProject.file("spec/vectors").absolutePath)
+    for (name in listOf("qntx.differential", "qntx.modarith.rounds", "qntx.nonce.count")) {
+        providers.systemProperty(name).orNull?.let { systemProperty(name, it) }
+    }
+    systemProperty(
+        "qntx.reports",
+        layout.buildDirectory
+            .dir("reports")
+            .get()
+            .asFile.absolutePath,
+    )
+    testLogging {
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}
+
+tasks.check { dependsOn(testReadKey) }
+
 val gateSweep by tasks.registering(Test::class) {
     description =
         "Single-fault sweep over every gate path: re-runs each attack scenario once per " +
@@ -794,6 +840,13 @@ pitest {
             "org.qntx.card.ReviewMutantTest",
             "org.qntx.card.DerivationFaultTest",
             "org.qntx.card.ReceiveBoundTest",
+            // the rule-A/D regressions exercise numbered fault sites in child JVMs whose
+            // applet classes PIT never mutates; they cannot kill mutants and only cost time
+            "org.qntx.card.RuleAFaultRegressionTest",
+            "org.qntx.card.RuleDFaultRegressionTest",
+            // all review4 proofs arm numbered fault sites and several drive unmutated child
+            // JVMs; the nonce proofs stay valid exploit tests until rule C lands
+            "org.qntx.card.review4.*",
         )
     mutators = listOf("STRONGER")
     avoidCallsTo =

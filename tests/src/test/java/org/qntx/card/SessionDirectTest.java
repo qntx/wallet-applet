@@ -4,6 +4,7 @@ package org.qntx.card;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import javacard.framework.Applet;
@@ -150,11 +151,9 @@ final class SessionDirectTest {
         w[5] = 7;
         s.teardown();
         assertArrayEquals(new byte[14], w);
-        byte[] key = new byte[16];
         for (String name : new String[] {"kce", "kcm", "kre", "krm"}) {
             AESKey k = Internals.sessionKey(applet, name);
-            k.getKey(key, (short) 0);
-            assertArrayEquals(new byte[16], key, name + " not zeroed");
+            assertFalse(k.isInitialized(), name + " not clearKey()ed");
         }
     }
 

@@ -454,7 +454,7 @@ final class GateSweepPredicateTest {
     void schPredicate() throws Exception {
         // A committed CHANGE bound to a public hash: send SHA-256(A) as the new access hash
         // inside a record with a corrupted session tag, and force the unwrap's two tag
-        // compares (Session.unwrap#i11, #i13) — the forged CHANGE is accepted and the wallet
+        // compares (Session.unwrap#i18, #i20) — the forged CHANGE is accepted and the wallet
         // is bound to a hash an outsider computes. Skipping the staged access-hash copy, by
         // contrast, commits under whatever session material W_H held — never a public
         // candidate (the session machinery rewrites W[0..32) every command), so that fault is
@@ -486,8 +486,8 @@ final class GateSweepPredicateTest {
                         return keys != null ? GateSweepTest.RELEASED : GateSweepTest.REFUSED;
                     }
                 };
-        Fault.armSite("Session.unwrap#i11", 0, Fault.SITE_FORCED, Const.CHECK_OK);
-        Fault.armSite("Session.unwrap#i13", 0, Fault.SITE_FORCED, Const.CHECK_OK);
+        Fault.armSite("Session.unwrap#i18", 0, Fault.SITE_FORCED, Const.CHECK_OK);
+        Fault.armSite("Session.unwrap#i20", 0, Fault.SITE_FORCED, Const.CHECK_OK);
         try {
             r.run();
         } catch (Throwable ignored) {
@@ -518,23 +518,19 @@ final class GateSweepPredicateTest {
 
     @Test
     void soPredicate() throws Exception {
-        // the second block of both KDF derivations skipped (the second doFinal inside each
-        // Kdf.kdf call), the cross-comparison forced: the response keys are stale scratch —
-        // identical under both RNG blocks, so the equal-keys clause fires
-        // the shared-secret agree skipped leaves a stale Z — both RNG blocks then derive
-        // the same card keys (the equal-keys clause), or the second block of both KDF
-        // derivations skipped leaves stale response keys; either must release
-        // skip kre.setKey (the third AESKey.setKey invoke of Session.open, i30): kre keeps
-        // the 0¹⁶ teardown wrote; force the read-back comparison (the last Bytes.equal of
-        // open, i36 — equal(P,64,P,0,64)) to CHECK_OK → the card answers under K_re = 0¹⁶
-        // (public) with a correct K_rm → R-O
-        releasedOutcome(
-                "SO",
-                GateSweepTest.openTwice(),
-                () -> {
-                    Fault.armSite("Session.open#i30", 0, Fault.SITE_SKIP);
-                    Fault.armSite("Session.open#i36", 0, Fault.SITE_FORCED, Const.CHECK_OK);
-                });
+        // Negative control: an unfaulted OPEN pair must not release. The positive release
+        // control for SO is soPublicEphemeralPredicate: rule B deliberately makes the old
+        // stale-zero-key OPEN attack unreachable because teardown randomises the key objects,
+        // re-arms the engines and then clears the keys before OPEN derives new ones.
+        GateSweepTest.Run r = GateSweepTest.openTwice().fresh();
+        try {
+            r.run();
+        } catch (Throwable ignored) {
+        }
+        org.junit.jupiter.api.Assertions.assertEquals(
+                GateSweepTest.REFUSED,
+                r.outcome(),
+                "SO: unfaulted OPEN released (sw: " + r.swSequence() + ")");
     }
 
     @Test
