@@ -5,7 +5,11 @@ package org.qntx.card.review4;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.MethodModel;
+import java.lang.classfile.TypeKind;
+import java.lang.classfile.instruction.ArrayLoadInstruction;
+import java.lang.classfile.instruction.ConstantInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
+import java.lang.classfile.instruction.LoadInstruction;
 import java.lang.management.ManagementFactory;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
@@ -23,12 +27,12 @@ import java.util.concurrent.TimeUnit;
  * the untouched class bytes with java.lang.classfile, parsing the child's {@code KEY=value} lines
  * and persisting its stdout as review evidence.
  */
-final class Poc4 {
+public final class Poc4 {
 
     /** A resolved instruction site: the {@code Fault.armSite} key plus the instruction it names. */
-    record Site(String key, String owner, String name, String desc) {
+    public record Site(String key, String owner, String name, String desc) {
 
-        String target() {
+        public String target() {
             return owner + "." + name + "(" + desc + ")";
         }
     }
@@ -39,7 +43,7 @@ final class Poc4 {
      * The repository's bytecode agent jar: the {@code -javaagent} argument of this JVM if present,
      * else the {@code sim-agent-*.jar} sibling of the {@code qntx.simJar} shadow jar.
      */
-    static String agentJar() {
+    public static String agentJar() {
         for (String arg : ManagementFactory.getRuntimeMXBean().getInputArguments()) {
             if (arg.startsWith("-javaagent:")) {
                 String spec = arg.substring("-javaagent:".length());
@@ -70,12 +74,21 @@ final class Poc4 {
      * mode on this JVM's classpath and {@code qntx.*} system properties. Waits at most 120 s and
      * returns the exit code with the merged stdout/stderr.
      */
-    static ChildOut child(Class<?> main) throws Exception {
+    public static ChildOut child(Class<?> main) throws Exception {
         return child(main, "");
     }
 
     /** Like {@link #child(Class)}, with extra agent tokens such as {@code ;dsa=Ed25519}. */
-    static ChildOut child(Class<?> main, String extraAgentTokens) throws Exception {
+    public static ChildOut child(Class<?> main, String extraAgentTokens) throws Exception {
+        return child(main, extraAgentTokens, null);
+    }
+
+    /**
+     * Like {@link #child(Class, String)}, with an explicit simulator key-semantics mode for the
+     * child ({@code copy} or {@code read}); {@code null} inherits the parent property.
+     */
+    public static ChildOut child(Class<?> main, String extraAgentTokens, String keySemantics)
+            throws Exception {
         String java =
                 ProcessHandle.current()
                         .info()
@@ -87,9 +100,13 @@ final class Poc4 {
         cmd.add("-cp");
         cmd.add(System.getProperty("java.class.path"));
         for (String name : new java.util.TreeSet<>(System.getProperties().stringPropertyNames())) {
-            if (name.startsWith("qntx.")) {
+            if (name.startsWith("qntx.")
+                    && !(keySemantics != null && name.equals("qntx.sim.keySemantics"))) {
                 cmd.add("-D" + name + "=" + System.getProperty(name));
             }
+        }
+        if (keySemantics != null) {
+            cmd.add("-Dqntx.sim.keySemantics=" + keySemantics);
         }
         cmd.add(main.getName());
         Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
@@ -101,10 +118,10 @@ final class Poc4 {
         return new ChildOut(p.exitValue(), out);
     }
 
-    record ChildOut(int exit, String out) {
+    public record ChildOut(int exit, String out) {
 
         /** The {@code KEY=value} lines of the child's stdout. */
-        Map<String, String> values() {
+        public Map<String, String> values() {
             Map<String, String> m = new TreeMap<>();
             for (String line : out.split("\\R")) {
                 int eq = line.indexOf('=');
@@ -121,7 +138,7 @@ final class Poc4 {
      * build/reports}) and under {@code qntx.poc.evidence} when set — the review run points it at
      * $A/out/evidence/poc.
      */
-    static void saveEvidence(String test, String stdout) throws Exception {
+    public static void saveEvidence(String test, String stdout) throws Exception {
         String base = System.getProperty("qntx.poc.evidence");
         if (base != null) {
             Path dir = Path.of(base);
@@ -191,7 +208,8 @@ final class Poc4 {
      * {@code binaryName} — e.g. {@code site("org.qntx.card.Session", "wrap",
      * "javacardx/crypto/Cipher", "doFinal", 2)}.
      */
-    static Site site(String binaryName, String method, String owner, String name, int which) {
+    public static Site site(
+            String binaryName, String method, String owner, String name, int which) {
         String[] prefix = new String[1];
         for (Inv inv : invokes(binaryName, method, prefix)) {
             if (inv.owner().equals(owner) && inv.name().equals(name) && --which == 0) {
@@ -204,11 +222,70 @@ final class Poc4 {
     }
 
     /**
+     * Locates the {@code which}-th (1-based) int-category load of local variable slot {@code slot}
+     * inside {@code method}, numbered exactly as the agent numbers {@code #d<k>} data sites. Used
+     * to fault one length argument to zero without a descriptor-specific argument rewrite.
+     */
+    public static Site dataSite(String binaryName, String method, int slot, int which) {
+        String resource = binaryName.replace('.', '/') + ".class";
+        byte[] bytes;
+        try (var in = Poc4.class.getClassLoader().getResourceAsStream(resource)) {
+            if (in == null) throw new IllegalStateException("no resource " + resource);
+            bytes = in.readAllBytes();
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException(e);
+        }
+        ClassModel model = ClassFile.of().parse(bytes);
+        String simple = binaryName.substring(binaryName.lastIndexOf('.') + 1);
+        int overloads = 0;
+        for (MethodModel m : model.methods()) {
+            if (m.methodName().stringValue().equals(method)) overloads++;
+        }
+        for (MethodModel m : model.methods()) {
+            if (!m.methodName().stringValue().equals(method)) continue;
+            String prefix =
+                    simple
+                            + "."
+                            + method
+                            + (overloads > 1
+                                    ? "#d"
+                                            + Integer.toHexString(
+                                                    m.methodType().stringValue().hashCode())
+                                    : "");
+            int dataIndex = 0;
+            for (var el : m.code().orElseThrow().elementList()) {
+                boolean intValue =
+                        switch (el) {
+                            case LoadInstruction l -> l.typeKind().asLoadable() == TypeKind.INT;
+                            case ArrayLoadInstruction a ->
+                                    switch (a.opcode()) {
+                                        case BALOAD, SALOAD, CALOAD, IALOAD -> true;
+                                        default -> false;
+                                    };
+                            case ConstantInstruction c -> c.constantValue() instanceof Integer;
+                            default -> false;
+                        };
+                if (!intValue) continue;
+                dataIndex++;
+                if (el instanceof LoadInstruction l
+                        && l.typeKind().asLoadable() == TypeKind.INT
+                        && l.slot() == slot
+                        && --which == 0) {
+                    return new Site(prefix + "#d" + dataIndex, "local", "load", "slot" + slot);
+                }
+            }
+            break;
+        }
+        throw new IllegalStateException(
+                "no data load of slot " + slot + " in " + binaryName + "." + method);
+    }
+
+    /**
      * Locates the first invoke of {@code owner.name} that follows the {@code anchorOccurrence}-th
      * invoke of {@code anchorOwner.anchorName} inside {@code method} of {@code binaryName} — e.g.
      * "the {@code MessageDigest.update} that immediately follows the second {@code Bip340.tagged}".
      */
-    static Site siteAfter(
+    public static Site siteAfter(
             String binaryName,
             String method,
             String anchorOwner,
@@ -248,7 +325,7 @@ final class Poc4 {
     }
 
     /** Reads a private field by name — the review4 oracle for the card's stored wrap key. */
-    static Object field(Object o, String name) {
+    public static Object field(Object o, String name) {
         try {
             Field f = o.getClass().getDeclaredField(name);
             f.setAccessible(true);

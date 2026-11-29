@@ -6,7 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.Arrays;
 import java.util.Map;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.qntx.card.sim.Agent;
 import org.qntx.card.sim.Fault;
 
@@ -17,8 +18,9 @@ import org.qntx.card.sim.Fault;
  * inner command is dispatched. The control run shows the same record rejected with 6982 and the
  * session torn down.
  *
- * <p>This test asserts the CURRENT faulty behaviour; invert after the fix. Child-JVM run with the
- * repository's {@code sites} weave; the parent asserts on the child's {@code KEY=value} lines.
+ * <p>After rule D the skipped MAC leaves a non-zero pre-fill in its own slot, so the zero tag is
+ * still refused under both simulator key semantics. Child-JVM run with the repository's {@code
+ * sites} weave; the parent asserts on the child's {@code KEY=value} lines.
  */
 final class RecordMacOnceTest {
 
@@ -28,21 +30,17 @@ final class RecordMacOnceTest {
     private static final byte[] ACCESS_HASH =
             H4.unhex("10410fb4438a9b3b7ca2e5f6a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1");
 
-    @Test
-    void skippedMacAcceptsZeroTag() throws Exception {
-        Poc4.ChildOut r = Poc4.child(RecordMacOnceTest.class);
-        Poc4.saveEvidence(getClass().getSimpleName(), r.out());
+    @ParameterizedTest
+    @ValueSource(strings = {"copy", "read"})
+    void skippedMacStillRefusesZeroTag(String semantics) throws Exception {
+        Poc4.ChildOut r = Poc4.child(RecordMacOnceTest.class, "", semantics);
+        Poc4.saveEvidence(getClass().getSimpleName() + "-" + semantics, r.out());
         Map<String, String> v = r.values();
         assertEquals(0, r.exit(), r.out());
         assertEquals("6982", v.get("CONTROL_SW"), r.out());
         assertEquals("false", v.get("CONTROL_OPEN_AFTER"), r.out());
-        assertEquals("9000", v.get("SW"), r.out());
-        assertEquals("9000", v.get("INNER_SW"), r.out());
-        // the crafted record WAS accepted (inner command dispatched — the release); the session is
-        // still torn by the next probe, because the skipped cm.sign left the CMAC engine
-        // mid-message: the probe's tag is checked against a MAC state polluted with the crafted
-        // record's ciphertext, so no correctly-MACed record can pass and the card throws 6982
-        assertEquals("6982", v.get("PROBE_SW"), r.out());
+        assertEquals("6982", v.get("SW"), r.out());
+        org.junit.jupiter.api.Assertions.assertFalse(v.containsKey("INNER_SW"), r.out());
         assertEquals("false", v.get("OPEN_AFTER"), r.out());
     }
 

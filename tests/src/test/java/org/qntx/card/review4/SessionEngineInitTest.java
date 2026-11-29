@@ -6,20 +6,22 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.Arrays;
 import java.util.Map;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.qntx.card.sim.Agent;
 import org.qntx.card.sim.Fault;
 
 /**
  * PoC-5 for finding R4-05 (mechanism only): {@code Session.open} calls {@code teardown()} first;
- * when a session was already open, teardown keys the four session AES keys with 0^16 and runs
- * {@code initEngines()}; OPEN then derives, {@code setKey}×4, reads back (O6) and runs {@code
- * initEngines()} again. Skipping the {@code reEnc.init(kre, MODE_ENCRYPT)} of that SECOND
- * initEngines — i.e. the final one of an OPEN issued while a session is open — leaves {@code reEnc}
- * armed on 0^16 while {@code rm} keeps the real K_rm: responses are encrypted under the zero key
- * yet tagged correctly, so a card that encrypts at {@code init} (jcardsim captures the key object
- * at {@code Cipher.init}, PoC-4) emits records the host cannot decrypt but a 0^16 oracle can.
- * Asserts the CURRENT behaviour as observed.
+ * when a session was already open, teardown randomises the four session AES keys, runs {@code
+ * initEngines()} on those replacement keys and then clears the key objects; OPEN then derives,
+ * {@code setKey}×4, reads back (O6) and runs {@code initEngines()} again. Skipping the {@code
+ * reEnc.init(kre, MODE_ENCRYPT)} of that SECOND initEngines — i.e. the final one of an OPEN issued
+ * while a session is open — leaves {@code reEnc} armed on teardown's replacement key while {@code
+ * rm} keeps the real K_rm on a copy-at-init platform. Rule A's duplicated response encryption
+ * detects that mismatch and no record leaves the card. Under read-current-key semantics the skipped
+ * re-init is benign because the first engine re-reads the same current key object; the zero-key
+ * oracle must fail in either semantics.
  */
 final class SessionEngineInitTest {
 
@@ -35,23 +37,32 @@ final class SessionEngineInitTest {
                     "5d25a94d521e7a22994f5c15c6f90a9a2a7d8b5f6d1ff0c4a41d99e0f5e42a01", 16);
     private static final long[] PATH = {0x8000002cL, 0x80000000L, 0x80000000L};
 
-    @Test
-    void openLeavesReEncOnZeros() throws Exception {
-        Poc4.ChildOut r = Poc4.child(SessionEngineInitTest.class);
-        Poc4.saveEvidence(getClass().getSimpleName(), r.out());
+    @ParameterizedTest
+    @ValueSource(strings = {"copy", "read"})
+    void skippedEngineInitReleasesNoRecord(String semantics) throws Exception {
+        Poc4.ChildOut r = Poc4.child(SessionEngineInitTest.class, "", semantics);
+        Poc4.saveEvidence(getClass().getSimpleName() + "-" + semantics, r.out());
         Map<String, String> v = r.values();
         assertEquals(0, r.exit(), r.out());
-        // control run: records decrypt under the host's K_re, not under 0^16
         assertEquals("true", v.get("CONTROL_VERIFY_HOST_DECRYPT_OK"), r.out());
         assertEquals("false", v.get("CONTROL_VERIFY_ZERO_DECRYPT_OK"), r.out());
-        // faulted run: tag under real K_rm holds, host K_re fails, the 0^16 oracle opens it
-        assertEquals("true", v.get("VERIFY_TAG_OK"), r.out());
-        assertEquals("false", v.get("VERIFY_HOST_DECRYPT_OK"), r.out());
-        assertEquals("true", v.get("VERIFY_ZERO_DECRYPT_OK"), r.out());
-        assertEquals("true", v.get("PUBKEY_TAG_OK"), r.out());
-        assertEquals("false", v.get("PUBKEY_HOST_DECRYPT_OK"), r.out());
-        assertEquals("true", v.get("PUBKEY_ZERO_DECRYPT_OK"), r.out());
-        assertEquals("true", v.get("PUBKEY_ZERO_EQ_EXPECTED"), r.out());
+        assertEquals("9000", v.get("OPEN_SW"), r.out());
+        if (semantics.equals("copy")) {
+            assertEquals("6f00", v.get("VERIFY_SW_OUTER"), r.out());
+            assertEquals("false", v.get("VERIFY_TAG_OK"), r.out());
+            assertEquals("false", v.get("VERIFY_HOST_DECRYPT_OK"), r.out());
+        } else {
+            // read-current-key semantics re-read the same kre object: a skipped re-init
+            // with an unchanged mode is benign, so correctness — not a mismatch — is the
+            // observable outcome. The zero-key oracle must still fail.
+            assertEquals("9000", v.get("VERIFY_SW_OUTER"), r.out());
+            assertEquals("true", v.get("VERIFY_TAG_OK"), r.out());
+            assertEquals("true", v.get("VERIFY_HOST_DECRYPT_OK"), r.out());
+        }
+        assertEquals("false", v.get("VERIFY_ZERO_DECRYPT_OK"), r.out());
+        assertEquals("false", v.get("PUBKEY_ZERO_DECRYPT_OK"), r.out());
+        org.junit.jupiter.api.Assertions.assertFalse(
+                v.containsKey("PUBKEY_ZERO_EQ_EXPECTED"), r.out());
     }
 
     public static void main(String[] args) throws Exception {

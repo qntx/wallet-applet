@@ -6,7 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.Arrays;
 import java.util.Map;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.qntx.card.sim.Agent;
 import org.qntx.card.sim.Fault;
 
@@ -16,12 +17,12 @@ import org.qntx.card.sim.Fault;
  * VERIFY's decrypt under {@code kEnc} of §10.1 — so the exported payload ciphertext is produced
  * under the wrong key with no detection and outer status 9000.
  *
- * <p>This test asserts the CURRENT faulty behaviour; invert after the fix. The simulator captures
- * the key material at {@code init}, so the observed ciphertext is {@code CBC⁻¹(kEnc_v,
- * M2(payload))}; on a platform that reads the key object's current content at {@code doFinal} the
- * same fault would give {@code CBC⁻¹(0¹⁶, M2(payload))} because {@code wipeScratch} clears {@code
- * kEnc} after every command — the card-A probe of Part C decides which. Child-JVM run with the
- * repository's {@code sites} weave; the parent asserts on the child's {@code KEY=value} lines.
+ * <p>After the rule-A fix the same fault is refused with {@code 6F00} under both simulator key
+ * semantics. The simulator captures the key material at {@code init}, so the unfixed ciphertext is
+ * {@code CBC⁻¹(kEnc_v, M2(payload))}; on a platform that reads the key object's current content at
+ * {@code doFinal}, the same fault instead throws {@code UNINITIALIZED_KEY} because {@code
+ * wipeScratch} random-overwrites and clears {@code kEnc} after every command. Child-JVM run with
+ * the repository's {@code sites} weave; the parent asserts on the child's {@code KEY=value} lines.
  * Oracles are recomputed by the review4 host ({@code wrapKey} is read out of the card object by
  * reflection for the kEnc oracle only).
  */
@@ -35,16 +36,17 @@ final class Export1StaleCipherTest {
     private static final byte[] ACCESS_HASH_T =
             H4.unhex("20f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3");
 
-    @Test
-    void staleCipherShipsMisSealed() throws Exception {
-        Poc4.ChildOut r = Poc4.child(Export1StaleCipherTest.class);
-        Poc4.saveEvidence(getClass().getSimpleName(), r.out());
+    @ParameterizedTest
+    @ValueSource(strings = {"copy", "read"})
+    void skippedCipherInitIsRefused(String semantics) throws Exception {
+        Poc4.ChildOut r = Poc4.child(Export1StaleCipherTest.class, "", semantics);
+        Poc4.saveEvidence(getClass().getSimpleName() + "-" + semantics, r.out());
         Map<String, String> v = r.values();
         assertEquals(0, r.exit(), r.out());
         assertEquals("true", v.get("CONTROL_CT_UNDER_KTE"), r.out());
-        assertEquals("9000", v.get("SW"), r.out());
-        assertEquals("false", v.get("CT_UNDER_KTE"), r.out());
-        assertEquals("true", v.get("CT_IS_DEC_KENC"), r.out());
+        assertEquals("6f00", v.get("SW"), r.out());
+        org.junit.jupiter.api.Assertions.assertFalse(v.containsKey("CT"), r.out());
+        org.junit.jupiter.api.Assertions.assertFalse(v.containsKey("CT_UNDER_KTE"), r.out());
     }
 
     public static void main(String[] args) {

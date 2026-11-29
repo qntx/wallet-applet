@@ -6,7 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.Arrays;
 import java.util.Map;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.qntx.card.sim.Agent;
 import org.qntx.card.sim.Fault;
 
@@ -16,9 +17,10 @@ import org.qntx.card.sim.Fault;
  * block: the tag is computed over whatever bytes remain, so a passive observer sees the inner
  * plaintext (here the whole chain code of a PUBLIC_KEY response) under a valid tag.
  *
- * <p>This test asserts the CURRENT faulty behaviour; invert after the fix. Child-JVM run with the
- * repository's {@code sites} weave; the parent asserts on the child's {@code KEY=value} lines.
- * Oracles are recomputed by the review4 host, never taken from the applet's own output.
+ * <p>After the rule-A fix the same fault is a {@code 6F00} with no record under both simulator key
+ * semantics. Child-JVM run with the repository's {@code sites} weave; the parent asserts on the
+ * child's {@code KEY=value} lines. Oracles are recomputed by the review4 host, never taken from the
+ * applet's own output.
  */
 final class RecordWrapPlaintextTest {
 
@@ -29,18 +31,19 @@ final class RecordWrapPlaintextTest {
             H4.unhex("10410fb4438a9b3b7ca2e5f6a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1");
     private static final long[] PATH = {0x8000002CL, 0x80000000L, 0x80000000L}; // m/44'/0'/0'
 
-    @Test
-    void skippedRecordEncryptLeavesPlaintext() throws Exception {
-        Poc4.ChildOut r = Poc4.child(RecordWrapPlaintextTest.class);
-        Poc4.saveEvidence(getClass().getSimpleName(), r.out());
+    @ParameterizedTest
+    @ValueSource(strings = {"copy", "read"})
+    void skippedRecordEncryptIsRefused(String semantics) throws Exception {
+        Poc4.ChildOut r = Poc4.child(RecordWrapPlaintextTest.class, "", semantics);
+        Poc4.saveEvidence(getClass().getSimpleName() + "-" + semantics, r.out());
         Map<String, String> v = r.values();
         assertEquals(0, r.exit(), r.out());
         assertEquals("true", v.get("CONTROL_TAG_OK"), r.out());
         assertEquals("false", v.get("CONTROL_CLEAR"), r.out());
         assertEquals("true", v.get("CONTROL_HOST_DECRYPT_OK"), r.out());
-        assertEquals("9000", v.get("SW_OUTER"), r.out());
-        assertEquals("true", v.get("TAG_OK"), r.out());
-        assertEquals("true", v.get("CLEAR"), r.out());
+        assertEquals("6f00", v.get("SW_OUTER"), r.out());
+        assertEquals("false", v.get("TAG_OK"), r.out());
+        assertEquals("false", v.get("CLEAR"), r.out());
         assertEquals("false", v.get("HOST_DECRYPT_OK"), r.out());
     }
 
@@ -99,20 +102,24 @@ final class RecordWrapPlaintextTest {
         int sw = Card4.sw(raw);
         byte[] body = Arrays.copyOf(raw, raw.length - 2);
         int ctLen = body.length - 8;
-        byte[] tag = Arrays.copyOfRange(body, ctLen, body.length);
-        byte[] wantTag =
-                Arrays.copyOf(H4.cmac(s.krm(), H4.cat(H4.u16(ctr), Arrays.copyOf(body, ctLen))), 8);
         System.out.println("SW_OUTER=" + String.format("%04x", sw));
         System.out.println("RECORD=" + H4.hex(raw));
-        System.out.println("TAG_OK=" + Arrays.equals(tag, wantTag));
-        // the record's bytes [16..67): everything past the IV-corrected first block is the
-        // inner plaintext — 51 bytes incl. the whole chain code, no keys needed
-        System.out.println(
-                "CLEAR="
-                        + (ctLen >= 67
-                                && Arrays.equals(
-                                        Arrays.copyOfRange(body, 16, 67),
-                                        Arrays.copyOfRange(plain, 16, 67))));
+        if (ctLen >= 0) {
+            byte[] tag = Arrays.copyOfRange(body, ctLen, body.length);
+            byte[] wantTag =
+                    Arrays.copyOf(
+                            H4.cmac(s.krm(), H4.cat(H4.u16(ctr), Arrays.copyOf(body, ctLen))), 8);
+            System.out.println("TAG_OK=" + Arrays.equals(tag, wantTag));
+            System.out.println(
+                    "CLEAR="
+                            + (ctLen >= 67
+                                    && Arrays.equals(
+                                            Arrays.copyOfRange(body, 16, 67),
+                                            Arrays.copyOfRange(plain, 16, 67))));
+        } else {
+            System.out.println("TAG_OK=false");
+            System.out.println("CLEAR=false");
+        }
         System.out.println(
                 "HOST_DECRYPT_OK=" + (Session4.unwrapRecord(s.kre(), s.krm(), ctr, body) != null));
     }
