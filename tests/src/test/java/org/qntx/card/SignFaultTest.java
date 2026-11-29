@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.qntx.card;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -26,6 +25,9 @@ import org.qntx.card.tests.Vecs;
  * a matching computation fault on the self-verify itself) is kept here as a limitation test.
  */
 final class SignFaultTest {
+
+    private static final byte[] NONCE32 =
+            Vecs.unhex("0101010101010101010101010101010101010101010101010101010101010101");
 
     private Card card;
     private Session session;
@@ -64,6 +66,11 @@ final class SignFaultTest {
                 0x6985,
                 Vecs.sw(card.transmit(session.wrap(0x20, 0, 0, new byte[0]))),
                 "session torn down");
+    }
+
+    private void resetFaults() {
+        Fault.reset();
+        Rng.reset();
     }
 
     private static byte[] ecdsaData(byte[] path) {
@@ -132,26 +139,25 @@ final class SignFaultTest {
     @Test
     void bip340NegationsSharesAndMaskedAdds() throws Exception {
         Map<String, Object> doc = Vecs.load("bip340.json");
-        // negateIf call order inside sign: d0, y(P), d, y(Q), k, c = n − e
-        int[] saw6F00 = new int[7];
         for (int ci = 0; ci < 4; ci++) {
             Map<String, Object> c = Vecs.list(doc, "cases").get(ci);
             byte[] aux = Vecs.hex(c, "aux");
-            byte[] expected = Vecs.hex(c, "signature");
             byte[] data =
                     bip340Data(Vecs.hex(c, "message"), Vecs.hex(c, "tweak"), Vecs.hex(c, "wire"));
-            for (int i = 1; i <= 6; i++) {
+            // every ModArith.negate call is a needed negation (the public parity branch only
+            // calls it for odd points; c = n − e is unconditional), so skipping any one must fault
+            verified();
+            Fault.countCalls();
+            Rng.fix(aux);
+            assertEquals(0x9000, inner(0x32, 0, data).sw());
+            int negations = Fault.calls("ModArith.negate");
+            Fault.reset();
+            assertTrue(negations > 0, "no negation was armed");
+            for (int i = 1; i <= negations; i++) {
                 verified();
                 Rng.fix(aux);
-                Fault.armSkip("ModArith.negateIf", i);
-                Response r = inner(0x32, 0, data);
-                if (r.sw() == 0x9000) {
-                    // a no-op negation (bit 0) leaves the signature exact
-                    assertArrayEquals(expected, r.data(), c.get("name") + " skip " + i);
-                } else {
-                    assertNoOutput(r);
-                    saw6F00[i]++;
-                }
+                Fault.armSkip("ModArith.negate", i);
+                assertNoOutput(inner(0x32, 0, data));
             }
             // the masked recombination and the share split break s whenever dropped
             verified();
@@ -174,33 +180,6 @@ final class SignFaultTest {
                 assertNoOutput(inner(0x32, 0, data));
             }
         }
-        // the d0, d and k negations must actually have been armed in a taken state
-        assertTrue(saw6F00[1] > 0, "d0 negation never faulted");
-        assertTrue(saw6F00[3] > 0, "d negation never faulted");
-        assertTrue(saw6F00[6] > 0, "c negation never faulted");
-        if (saw6F00[5] == 0) {
-            // every vector aux left R even; draw auxes until the k negation fires
-            Map<String, Object> c = Vecs.list(doc, "cases").get(0);
-            byte[] data =
-                    bip340Data(Vecs.hex(c, "message"), Vecs.hex(c, "tweak"), Vecs.hex(c, "wire"));
-            for (int t = 0; t < 32 && saw6F00[5] == 0; t++) {
-                byte[] aux = new byte[32];
-                Vecs.RND.nextBytes(aux);
-                verified();
-                Rng.fix(aux);
-                Fault.armSkip("ModArith.negateIf", 5);
-                Response r = inner(0x32, 0, data);
-                if (r.sw() != 0x9000) {
-                    saw6F00[5]++;
-                    assertNoOutput(r);
-                } else {
-                    assertTrue(
-                            org.qntx.card.host.Bip340.verify(
-                                    Vecs.hex(c, "outputKey"), Vecs.message(), r.data()));
-                }
-            }
-        }
-        assertTrue(saw6F00[5] > 0, "k negation never faulted");
     }
 
     @Test
@@ -233,6 +212,120 @@ final class SignFaultTest {
             Internals.edStreamBytes(applet())[off] ^= 1;
             assertNoOutput(inner(0x33, 2, stream));
         }
+    }
+
+    @Test
+    void bip340RuleCNonceDuplication() throws Exception {
+        Map<String, Object> doc = Vecs.load("bip340.json");
+        Map<String, Object> vec = Vecs.list(doc, "cases").get(0); // p-even-q-even: no parity move
+        byte[] aux = Vecs.hex(vec, "aux");
+        byte[] data =
+                bip340Data(Vecs.hex(vec, "message"), Vecs.hex(vec, "tweak"), Vecs.hex(vec, "wire"));
+        byte[] d = Vecs.hex(vec, "tweakedKey");
+        byte[] taux = org.qntx.card.host.Bip340.taggedHash("BIP0340/aux", aux);
+        for (int i = 0; i < 32; i++) {
+            taux[i] ^= d[i];
+        }
+        // an all-zero aux draw is a fault before either nonce run starts
+        verified();
+        Rng.fix(new byte[32]);
+        assertNoOutput(inner(0x32, 0, data));
+        resetFaults();
+        // ARG-style length faults on exactly the t_aux update of run 1 are refused
+        for (short len : new short[] {0, -1}) {
+            verified();
+            Rng.fix(aux);
+            Fault.armDigestLength(taux, len);
+            assertNoOutput(inner(0x32, 0, data));
+            resetFaults();
+        }
+        // every tagged-hash invocation of the nonce calculation is load-bearing: skipping any
+        // one must be caught by the duplicated run, the public-input exclusion or self-verify
+        verified();
+        Fault.countCalls();
+        Rng.fix(aux);
+        assertEquals(0x9000, inner(0x32, 0, data).sw());
+        int tagged = Fault.calls("Bip340.tagged");
+        resetFaults();
+        assertTrue(tagged >= 5, "nonce/challenge tagged hashes not woven");
+        for (int i = 1; i <= 4; i++) {
+            verified();
+            Rng.fix(aux);
+            Fault.armSkip("Bip340.tagged", i);
+            assertNoOutput(inner(0x32, 0, data));
+            resetFaults();
+        }
+        // each Bytes.equal of rule C refuses independently when its comparison is faulted false;
+        // the first two equals of the record are the inbound tag checks, so begin with the third
+        verified();
+        Fault.countCalls();
+        Rng.fix(aux);
+        assertEquals(0x9000, inner(0x32, 0, data).sw());
+        int equals = Fault.calls("Bytes.equal");
+        resetFaults();
+        assertTrue(equals >= 6, "nonce/self-verify equality checks not woven");
+        for (int i : new int[] {3, 5, 6}) {
+            verified();
+            Rng.fix(aux);
+            Fault.arm("Bytes.equal", i, Const.CHECK_FAIL);
+            assertNoOutput(inner(0x32, 0, data));
+            resetFaults();
+        }
+        // compare 4 is the negative public-input check: it must answer FAIL, so forcing OK
+        // is the dangerous direction and must fault.
+        verified();
+        Rng.fix(aux);
+        Fault.arm("Bytes.equal", 4, Const.CHECK_OK);
+        assertNoOutput(inner(0x32, 0, data));
+        resetFaults();
+    }
+
+    @Test
+    void ed25519RuleCNonceDuplication() throws Exception {
+        // an all-zero Zr draw is a fault before either r computation starts
+        verified();
+        Rng.fix(new byte[32]);
+        assertNoOutput(inner(0x33, 0, Vecs.pathEdSolana()));
+        resetFaults();
+        // every byte equality of the duplicated counter/nonce computation refuses independently;
+        // the first two equals of the record are the inbound tag checks, so begin with the third
+        verified();
+        Fault.countCalls();
+        Rng.fix(NONCE32);
+        assertEquals(0x9000, inner(0x33, 0, Vecs.pathEdSolana()).sw());
+        int equals = Fault.calls("Bytes.equal");
+        resetFaults();
+        assertTrue(equals >= 7, "counter/nonce equality checks not woven");
+        // 3..6 are the duplicated counter/readback/nonce equality checks; 7 is the negative
+        // public-input check, whose correct answer is FAIL.
+        for (int i = 3; i <= 6; i++) {
+            verified();
+            Rng.fix(NONCE32);
+            Fault.arm("Bytes.equal", i, Const.CHECK_FAIL);
+            assertNoOutput(inner(0x33, 0, Vecs.pathEdSolana()));
+            resetFaults();
+        }
+        verified();
+        Rng.fix(NONCE32);
+        Fault.arm("Bytes.equal", 7, Const.CHECK_OK);
+        assertNoOutput(inner(0x33, 0, Vecs.pathEdSolana()));
+        resetFaults();
+        // constant Zr plus a zero-length counter input in r₁ must still be refused: run 2
+        // loads the counter itself and disagrees before a repeated nonce can be output
+        verified();
+        Rng.fix(NONCE32);
+        Fault.armDigestLength(new byte[] {0, 0, 0, 1}, (short) 0);
+        assertNoOutput(inner(0x33, 0, Vecs.pathEdSolana()));
+        resetFaults();
+        // the duplicated counter increments are committed in one transaction: skipping either
+        // increment helper's commit path or the write itself is already covered by the exact
+        // tEdctr tests above; here the read-back value must be the incremented counter
+        verified();
+        int before = edCounter();
+        Rng.fix(NONCE32);
+        assertEquals(0x9000, inner(0x33, 0, Vecs.pathEdSolana()).sw());
+        assertEquals(before + 1, edCounter(), "one begin commits exactly one counter increment");
+        resetFaults();
     }
 
     @Test
