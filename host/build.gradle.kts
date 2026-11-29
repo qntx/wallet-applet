@@ -5,7 +5,6 @@ plugins {
 description = "Reference host library written from spec/protocol.md (stage core)"
 
 dependencies {
-    implementation(project(":applet"))
     implementation(libs.bouncycastle.prov)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
