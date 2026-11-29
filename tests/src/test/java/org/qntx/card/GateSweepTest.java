@@ -1681,6 +1681,41 @@ final class GateSweepTest {
         }
     }
 
+    /** {@link #sessionKeys} for the harden4 scenarios ({@link GateSweep4Test}). */
+    static byte[] hostKeys(Session session) {
+        return sessionKeys(session);
+    }
+
+    /** {@link #recordOpens} for the harden4 scenarios. */
+    static boolean opens(byte[] rapdu, byte[] kre) {
+        return recordOpens(rapdu, kre);
+    }
+
+    /**
+     * The private scalar of the identity ({@code idKey}) or link ({@code linkKey}) key pair, read
+     * by reflection for the leak predicate of {@link GateSweep4Test}; {@code null} when unset.
+     */
+    static byte[] privateS(Card card, String which) {
+        try {
+            Object applet = card.applet(Spec.WALLET_AID);
+            java.lang.reflect.Field f =
+                    applet.getClass()
+                            .getDeclaredField(which.equals("idKey") ? "identity" : "transfer");
+            f.setAccessible(true);
+            Object owner = f.get(applet);
+            java.lang.reflect.Field k = owner.getClass().getDeclaredField(which);
+            k.setAccessible(true);
+            javacard.security.ECPrivateKey priv =
+                    (javacard.security.ECPrivateKey)
+                            ((javacard.security.KeyPair) k.get(owner)).getPrivate();
+            byte[] out = new byte[33];
+            short n = priv.getS(out, (short) 0);
+            return Arrays.copyOf(out, n);
+        } catch (Exception | Error e) {
+            return null;
+        }
+    }
+
     /** The card session's four derived keys {@code kCe ‖ kCm ‖ kRe ‖ kRm} (read-back). */
     // ── the sweep engine ─────────────────────────────────────────────────────
 
@@ -1745,9 +1780,22 @@ final class GateSweepTest {
     }
 
     /** The modes swept for a site kind: {@code int[]{site-mode, value, sampled-never}}. */
-    private static List<int[]> siteModes(String kind) {
+    private static List<int[]> siteModes(String key, String kind) {
         List<int[]> out = new ArrayList<>();
         switch (kind.charAt(0)) {
+            // review4 modes (agent argument ext): argument operands like data loads, skip2
+            // pairs skipped, handle sites substituted by every same-type field of the owner
+            case 'g' -> {
+                out.add(new int[] {Fault.SITE_ZERO, 0});
+                out.add(new int[] {Fault.SITE_ONES, 0});
+                out.add(new int[] {Fault.SITE_FLIP, 0});
+            }
+            case 'k' -> out.add(new int[] {Fault.SITE_SKIP, 0});
+            case 'h' -> {
+                for (int c = 1; c <= Fault.handleCount(key); c++) {
+                    out.add(new int[] {Fault.SITE_HANDLE, c});
+                }
+            }
             case 'b' -> {
                 out.add(new int[] {Fault.SITE_TAKE, 0});
                 out.add(new int[] {Fault.SITE_FALL, 0});
@@ -1774,7 +1822,9 @@ final class GateSweepTest {
 
     private static String modeName(String kind, int mode, int value) {
         return switch (mode) {
-            case Fault.SITE_SKIP -> kind.charAt(0) == 'a' ? "left" : "skip";
+            case Fault.SITE_SKIP ->
+                    kind.charAt(0) == 'a' ? "left" : kind.charAt(0) == 'k' ? "skip2" : "skip";
+            case Fault.SITE_HANDLE -> "handle=" + value;
             case Fault.SITE_TAKE -> "take";
             case Fault.SITE_FALL -> "fall";
             case Fault.SITE_FORCED -> "ret=0x" + String.format("%04x", value & 0xFFFF);
@@ -1785,7 +1835,7 @@ final class GateSweepTest {
         };
     }
 
-    private void sweep(String name, Factory factory) throws Exception {
+    void sweep(String name, Factory factory) throws Exception {
         // CI shards the sweep rows across matrix jobs (-Dqntx.sweepShard=i/N): every
         // (site, occurrence, mode) attempt is hashed to a shard, so the split is balanced
         // by attempt count — a heavy scenario like SIn spreads over all shards instead of
@@ -1804,6 +1854,16 @@ final class GateSweepTest {
         int countBuckets = Integer.parseInt(System.getProperty("qntx.sweepCount", "0"));
         int buckets = countBuckets > 0 ? countBuckets : Math.max(1, shardCnt);
         long[] shardRows = countBuckets > 0 ? new long[buckets] : null;
+        // qntx.sweepSample=k/m keeps a deterministic k-in-m share of the data, store,
+        // arithmetic, argument, handle and skip2 attempts (CI); branch, invoke and forced-
+        // return attempts are never sampled
+        String sample = System.getProperty("qntx.sweepSample", "");
+        int sampleK = 1;
+        int sampleM = 1;
+        if (sample.indexOf('/') > 0) {
+            sampleK = Integer.parseInt(sample.substring(0, sample.indexOf('/')));
+            sampleM = Integer.parseInt(sample.substring(sample.indexOf('/') + 1));
+        }
         // the counting run: unfaulted, must be refused
         Run probe = once(factory);
         Fault.countCalls();
@@ -1832,6 +1892,7 @@ final class GateSweepTest {
         long watchdog = Math.max(1, hits) * 50;
 
         Map<String, String> kinds = org.qntx.card.sim.Agent.siteKinds();
+        Map<String, Long> kindRows = new TreeMap<>();
         List<String> rows = new ArrayList<>();
         int[] counts = new int[OUTCOME.length];
         int runs = 0;
@@ -1845,14 +1906,24 @@ final class GateSweepTest {
                 continue;
             }
             for (int[] o : occurrences(e.getValue(), kind.charAt(0))) {
-                for (int[] m : siteModes(kind)) {
+                for (int[] m : siteModes(key, kind)) {
                     String mode = modeName(kind, m[0], m[1]);
+                    if (sampleM > 1
+                            && "dsaghk".indexOf(kind.charAt(0)) >= 0
+                            && Math.floorMod(
+                                            ("sample|" + name + '|' + key + '|' + o[0] + '|' + mode)
+                                                    .hashCode(),
+                                            sampleM)
+                                    >= sampleK) {
+                        continue;
+                    }
                     int bucket =
                             Math.floorMod(
                                     (name + '|' + key + '|' + o[0] + '|' + mode).hashCode(),
                                     buckets);
                     if (shardRows != null) {
                         shardRows[bucket]++;
+                        kindRows.merge(kind.substring(0, 1), 1L, Long::sum);
                         continue;
                     }
                     if (shardCnt > 1 && bucket != shardIdx) {
@@ -1953,9 +2024,13 @@ final class GateSweepTest {
                         "sweep-count %s shard %d/%d: %d attempts%n",
                         name, i, shardRows.length, shardRows[i]);
             }
+            System.out.printf("sweep-kinds %s: %s%n", name, kindRows);
             return;
         }
-        Path dir = Path.of(System.getProperty("qntx.reports", "build/reports"), "gate-sweep");
+        Path dir =
+                Path.of(
+                        System.getProperty("qntx.reports", "build/reports"),
+                        "gate-sweep-" + System.getProperty("qntx.sim.keySemantics", "copy"));
         Files.createDirectories(dir);
         Files.write(
                 dir.resolve(name + ".csv"),

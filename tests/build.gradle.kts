@@ -659,23 +659,23 @@ val gateSweep by tasks.registering(Test::class) {
             .asFile.absolutePath,
     )
     jvmArgumentProviders.add {
-        // the dsa set gates where data/store/arithmetic sites weave (architecture §6);
-        // '|' joins the list because the PIT launcher splits agent args on ','
-        listOf(
-            "-javaagent:${agent.singleFile.absolutePath}=org/qntx/card;sites;" +
-                "dsa=Transfer|Session|Kdf|Bytes|State|Wallet|Identity|" +
-                "Secp256k1.agree|Secp256k1.decompress|Secp256k1.verifyHash|" +
-                "Secp256k1.onCurve|Secp256k1.randomScalar|Secp256k1.mul|" +
-                "Secp256k1.inRange|Secp256k1.compare|Secp256k1.rsToDer|" +
-                "Secp256k1.derToRs|WalletApplet.process|WalletApplet.dispatch|" +
-                "WalletApplet.receiveAll|Derivation.master",
-        )
+        // the sweep weaves every mode of architecture §6: data/store/arithmetic and the
+        // review4 skip2/handle sites in every applet class but ModArith and Wei25519 (dsa=*),
+        // argument sites everywhere (ext)
+        listOf("-javaagent:${agent.singleFile.absolutePath}=org/qntx/card;sites;ext;dsa=*")
     }
     systemProperty("qntx.cap", cap.get().asFile.absolutePath)
     systemProperty("qntx.vectors", rootProject.file("spec/vectors").absolutePath)
     // optional scenario shard "i/N" — the CI sweep job runs it as a matrix
     providers.systemProperty("qntx.sweepShard").orNull?.let {
         systemProperty("qntx.sweepShard", it)
+    }
+    // copy (default) or read: the platform key semantics the simulator models (§3 item 11)
+    providers.systemProperty("qntx.sim.keySemantics").orNull?.let {
+        systemProperty("qntx.sim.keySemantics", it)
+    }
+    providers.systemProperty("qntx.sweepSample").orNull?.let {
+        systemProperty("qntx.sweepSample", it)
     }
     providers.systemProperty("qntx.sweepCount").orNull?.let {
         systemProperty("qntx.sweepCount", it)
@@ -688,13 +688,9 @@ val gateSweep by tasks.registering(Test::class) {
             .asFile.absolutePath,
     )
     filter {
-        // ReviewMutantTest's persistent site faults need the same weave; it self-skips
-        // in the unwoven `test` task, as do the site-armed fault tests
+        // the woven fault tests with numbered sites run under faultGates' narrower weave
         includeTestsMatching("org.qntx.card.GateSweepTest")
-        includeTestsMatching("org.qntx.card.ReviewMutantTest")
-        includeTestsMatching("org.qntx.card.GateSweepPredicateTest")
-        includeTestsMatching("org.qntx.card.DerivationFaultTest")
-        includeTestsMatching("org.qntx.card.ReceiveBoundTest")
+        includeTestsMatching("org.qntx.card.GateSweep4Test")
     }
     testLogging {
         events("failed", "passed")
