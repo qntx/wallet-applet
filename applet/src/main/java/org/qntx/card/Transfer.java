@@ -711,16 +711,16 @@ final class Transfer {
      * pending keys at all.
      */
     private void loadKeys() {
-        byte[] h = mem.H;
-        byte[] p = mem.P;
-        if (Bytes.equal(h, H_K1, h, H_K2, Const.HASH_LEN) != Const.CHECK_OK) {
+        // every operand loads mem.H/mem.P itself: one substituted array reference makes the
+        // operands differ instead of comparing one stale buffer with itself (§16.2 item 10)
+        if (Bytes.equal(mem.H, H_K1, mem.H, H_K2, Const.HASH_LEN) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        mem.kTe.setKey(h, H_K1);
-        mem.kTm.setKey(h, (short) (H_K1 + Const.AES_KEY_LEN));
-        mem.kTe.getKey(p, P_PROD);
-        mem.kTm.getKey(p, (short) (P_PROD + Const.AES_KEY_LEN));
-        if (Bytes.equal(p, P_PROD, h, H_K2, Const.HASH_LEN) != Const.CHECK_OK) {
+        mem.kTe.setKey(mem.H, H_K1);
+        mem.kTm.setKey(mem.H, (short) (H_K1 + Const.AES_KEY_LEN));
+        mem.kTe.getKey(mem.P, P_PROD);
+        mem.kTm.getKey(mem.P, (short) (P_PROD + Const.AES_KEY_LEN));
+        if (Bytes.equal(mem.P, P_PROD, mem.H, H_K2, Const.HASH_LEN) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
     }
