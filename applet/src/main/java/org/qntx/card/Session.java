@@ -294,7 +294,11 @@ final class Session {
      * OFFSET_CDATA} must not survive the command (§16.3 item 3). Returns the R-APDU length.
      */
     short wrap(APDU apdu, short dataLen, short sw) {
-        byte[] buf = apdu.getBuffer();
+        return wrapBuffer(apdu.getBuffer(), dataLen, sw);
+    }
+
+    /** The record wrap of {@link #wrap(APDU, short, short)}, direct on a plaintext buffer. */
+    short wrapBuffer(byte[] buf, short dataLen, short sw) {
         byte[] w = mem.W;
         Util.setShort(buf, dataLen, sw);
         short plen = Bytes.pad(buf, (short) 0, (short) (dataLen + 2));
@@ -311,7 +315,7 @@ final class Session {
         Util.arrayFillNonAtomic(w, W_CT, plen, (byte) 0xA5);
         reEnc.doFinal(buf, (short) 0, plen, w, W_CT);
         reEnc2.doFinal(buf, (short) 0, plen, buf, (short) 0);
-        if (Util.arrayCompare(w, W_CT, buf, (short) 0, plen) != 0) {
+        if (Bytes.equalCopy(w, W_CT, buf, (short) 0, plen) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         Util.setShort(w, W_CTR1, getWord(O_CTR));
@@ -324,7 +328,7 @@ final class Session {
         rm2.update(w, W_CTR2, (short) 2);
         rm2.update(w, W_CT, plen);
         rm2.sign(w, (short) 0, (short) 0, w, W_TAG2);
-        if (Util.arrayCompare(w, W_TAG1, w, W_TAG2, (short) 8) != 0) {
+        if (Bytes.equalCopy(w, W_TAG1, w, W_TAG2, (short) 8) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         Util.arrayCopyNonAtomic(w, W_TAG1, buf, plen, (short) 8);

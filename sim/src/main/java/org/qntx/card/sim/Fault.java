@@ -34,6 +34,7 @@ public final class Fault {
     private static final class Slot {
         int calls;
         final Set<Integer> nth = new HashSet<>();
+        final Map<Integer, Short> values = new HashMap<>();
         short value;
         boolean throwing;
         boolean skipping;
@@ -116,6 +117,7 @@ public final class Fault {
         s.calls = 0;
         s.nth.add(nth);
         s.value = value;
+        s.values.put(nth, value);
         s.throwing = false;
         s.skipping = false;
         active = true;
@@ -387,6 +389,6 @@ public final class Fault {
         if (s.throwing) {
             CryptoException.throwIt(CryptoException.ILLEGAL_VALUE);
         }
-        return s.value;
+        return s.values.getOrDefault(s.calls, s.value);
     }
 }

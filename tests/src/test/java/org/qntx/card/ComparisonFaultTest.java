@@ -3,6 +3,8 @@
 package org.qntx.card;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
@@ -42,6 +44,7 @@ final class ComparisonFaultTest {
     private static final int INS_IMPORT = 0x42;
     private static final int INS_OFFER = 0x40;
     private static final String EQUAL = "Bytes.equal";
+    private static final String EQUALCOPY = "Bytes.equalCopy";
     private static final String ISZERO = "Bytes.isZero";
     private static final String INRANGE = "Secp256k1.inRange";
     private static final String AGREE = "Secp256k1.agree";
@@ -170,6 +173,140 @@ final class ComparisonFaultTest {
         java.util.Map<Integer, Integer> map =
                 sws(EQUAL, t, Const.CHECK_FAIL, () -> open(card).sw());
         assertEquals("{1=28416, 2=28416}", map.toString(), "open equal");
+    }
+
+    // ── Session.wrap/export1: the duplicated output comparisons ────────────
+
+    @Test
+    void responsePadMismatchIsFault() throws Exception {
+        Card card = Vecs.blankSelf();
+        Vecs.open(card);
+        org.qntx.card.Session session = Internals.session(card.applet(Spec.WALLET_AID));
+        Fault.arm("Bytes.pad", 1, (short) 0);
+        try {
+            ISOException e =
+                    assertThrows(
+                            ISOException.class,
+                            () -> session.wrapBuffer(new byte[261], (short) 0, (short) 0x9000));
+            assertEquals(Const.SW_FAULT, e.getReason());
+        } finally {
+            Fault.reset();
+        }
+    }
+
+    @Test
+    void responseLengthOver192IsFault() throws Exception {
+        Card card = Vecs.blankSelf();
+        Vecs.open(card);
+        org.qntx.card.Session session = Internals.session(card.applet(Spec.WALLET_AID));
+        ISOException e =
+                assertThrows(
+                        ISOException.class,
+                        () -> session.wrapBuffer(new byte[261], (short) 200, (short) 0x9000));
+        assertEquals(Const.SW_FAULT, e.getReason());
+    }
+
+    @Test
+    void responseCiphertextMismatchIsFault() throws Exception {
+        responseCopyFault(1);
+    }
+
+    @Test
+    void responseTagMismatchIsFault() throws Exception {
+        responseCopyFault(2);
+    }
+
+    @Test
+    void exportCiphertextMismatchIsFault() throws Exception {
+        exportCopyFault(1);
+    }
+
+    @Test
+    void exportTagMismatchIsFault() throws Exception {
+        exportCopyFault(2);
+    }
+
+    @Test
+    void counterIncrementMismatchTearsDown() throws Exception {
+        Card card = Vecs.blankSelf();
+        Vecs.open(card);
+        var applet = card.applet(Spec.WALLET_AID);
+        org.qntx.card.Session session = Internals.session(applet);
+        short c = counter(applet);
+        Fault.arm("Session.getWord", 3, (short) (c + 1));
+        Fault.arm("Session.getWord", 5, (short) (c + 2));
+        try {
+            session.afterResponse((short) 0x9000);
+        } finally {
+            Fault.reset();
+        }
+        assertFalse(
+                Internals.sessionKey(applet, "kce").isInitialized(),
+                "counter mismatch did not tear down");
+    }
+
+    @Test
+    void firstCounterReadbackMismatchTearsDown() throws Exception {
+        counterReadbackMismatchTearsDown(4);
+    }
+
+    @Test
+    void secondCounterReadbackMismatchTearsDown() throws Exception {
+        counterReadbackMismatchTearsDown(5);
+    }
+
+    private static void responseCopyFault(int nth) throws Exception {
+        Card card = Vecs.blankSelf();
+        Vecs.open(card);
+        org.qntx.card.Session session = Internals.session(card.applet(Spec.WALLET_AID));
+        Fault.arm(EQUALCOPY, nth, Const.CHECK_FAIL);
+        try {
+            ISOException e =
+                    assertThrows(
+                            ISOException.class,
+                            () -> session.wrapBuffer(new byte[261], (short) 0, (short) 0x9000));
+            assertEquals(Const.SW_FAULT, e.getReason());
+        } finally {
+            Fault.reset();
+        }
+    }
+
+    private static void exportCopyFault(int nth) throws Exception {
+        EmuMember target = new EmuMember();
+        Side source = loaded(target);
+        assertEquals(0x9000, source.inner(INS_EXPORT, 0, target.exportRequest()).sw());
+        Fault.arm(EQUALCOPY, nth, Const.CHECK_FAIL);
+        try {
+            Response r = source.inner(INS_EXPORT, 1, Vecs.accessHashNew());
+            assertEquals(0x6F00, r.sw());
+            assertEquals(0, r.data().length, "faulted export released data");
+        } catch (org.qntx.card.host.SessionBrokenException torn) {
+            // a fault escaping the record layer is the same refusal: no export payload exists
+        } finally {
+            Fault.reset();
+        }
+    }
+
+    private static void counterReadbackMismatchTearsDown(int nth) throws Exception {
+        Card card = Vecs.blankSelf();
+        Vecs.open(card);
+        var applet = card.applet(Spec.WALLET_AID);
+        org.qntx.card.Session session = Internals.session(applet);
+        short c = counter(applet);
+        Fault.arm("Session.getWord", nth, (short) (c + 2));
+        try {
+            session.afterResponse((short) 0x9000);
+        } finally {
+            Fault.reset();
+        }
+        assertFalse(
+                Internals.sessionKey(applet, "kce").isInitialized(),
+                "counter readback mismatch did not tear down");
+    }
+
+    private static short counter(Object applet) {
+        byte[] words = Internals.words((javacard.framework.Applet) applet);
+        return (short) (((words[4] & 0xFF) << 8) | (words[5] & 0xFF));
     }
 
     // ── CREATE: zero checks and staged copies ────────────────────────────────

@@ -34,7 +34,7 @@ final class RuleAFaultRegressionTest {
         Poc4.ChildOut r =
                 Poc4.child(
                         RuleAFaultRegressionTest.class,
-                        ";dsa=Session.wrap|Transfer.export1",
+                        ";dsa=Session.wrapBuffer|Transfer.export1",
                         semantics);
         Poc4.saveEvidence(getClass().getSimpleName() + "-" + semantics, r.out());
         Map<String, String> v = r.values();
@@ -74,30 +74,46 @@ final class RuleAFaultRegressionTest {
         sessionCase(
                 "SESSION_CT1",
                 Poc4.site(
-                        "org.qntx.card.Session", "wrap", "javacardx/crypto/Cipher", "doFinal", 2));
+                        "org.qntx.card.Session",
+                        "wrapBuffer",
+                        "javacardx/crypto/Cipher",
+                        "doFinal",
+                        2));
         sessionCase(
                 "SESSION_CT2",
                 Poc4.site(
-                        "org.qntx.card.Session", "wrap", "javacardx/crypto/Cipher", "doFinal", 3));
+                        "org.qntx.card.Session",
+                        "wrapBuffer",
+                        "javacardx/crypto/Cipher",
+                        "doFinal",
+                        3));
         sessionCase(
                 "SESSION_TAG1",
                 Poc4.site(
-                        "org.qntx.card.Session", "wrap", "javacard/security/Signature", "sign", 1));
+                        "org.qntx.card.Session",
+                        "wrapBuffer",
+                        "javacard/security/Signature",
+                        "sign",
+                        1));
         sessionCase(
                 "SESSION_TAG2",
                 Poc4.site(
-                        "org.qntx.card.Session", "wrap", "javacard/security/Signature", "sign", 2));
+                        "org.qntx.card.Session",
+                        "wrapBuffer",
+                        "javacard/security/Signature",
+                        "sign",
+                        2));
         sessionCase(
                 "SESSION_PLEN",
-                Poc4.site("org.qntx.card.Session", "wrap", "org/qntx/card/Bytes", "pad", 1));
+                Poc4.site("org.qntx.card.Session", "wrapBuffer", "org/qntx/card/Bytes", "pad", 1));
         counterReplayCase();
         sessionCase(
                 "SESSION_LEN1",
-                Poc4.dataSite("org.qntx.card.Session", "wrap", 6, 4),
+                Poc4.dataSite("org.qntx.card.Session", "wrapBuffer", 5, 4),
                 Fault.SITE_ZERO);
         sessionCase(
                 "SESSION_LEN2",
-                Poc4.dataSite("org.qntx.card.Session", "wrap", 6, 5),
+                Poc4.dataSite("org.qntx.card.Session", "wrapBuffer", 5, 5),
                 Fault.SITE_ZERO);
 
         exportCase("CONTROL", null);

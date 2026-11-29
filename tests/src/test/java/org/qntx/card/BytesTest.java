@@ -93,6 +93,23 @@ final class BytesTest {
     }
 
     @Test
+    void equalCopyComparesExactlyTheWindow() {
+        byte[] a = new byte[80];
+        byte[] b = new byte[80];
+        Vecs.RND.nextBytes(a);
+        System.arraycopy(a, 0, b, 0, a.length);
+        for (int len = 1; len <= 64; len++) {
+            assertEquals(Const.CHECK_OK, Bytes.equalCopy(a, (short) 8, b, (short) 8, (short) len));
+            b[8 + len - 1] ^= 1;
+            assertEquals(
+                    Const.CHECK_FAIL, Bytes.equalCopy(a, (short) 8, b, (short) 8, (short) len));
+            b[8 + len - 1] ^= 1;
+        }
+        b[8 + 32] ^= 1;
+        assertEquals(Const.CHECK_OK, Bytes.equalCopy(a, (short) 8, b, (short) 8, (short) 32));
+    }
+
+    @Test
     void isZeroReportsAllZeroOnly() {
         byte[] buf = new byte[80];
         for (int len = 1; len <= 64; len++) {

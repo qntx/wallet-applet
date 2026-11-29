@@ -304,7 +304,7 @@ final class Transfer {
         Util.arrayFillNonAtomic(mem.W, (short) 0, ctLen, (byte) 0xA5);
         mem.xferCbc2.init(mem.kTe, Cipher.MODE_ENCRYPT, Const.ZEROS, (short) 0, (short) 16);
         mem.xferCbc2.doFinal(h, (short) 0, ctLen, mem.W, (short) 0);
-        if (Util.arrayCompare(mem.W, (short) 0, buf, (short) 0, ctLen) != 0) {
+        if (Bytes.equalCopy(mem.W, (short) 0, buf, (short) 0, ctLen) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         mem.xferMac.init(mem.kTm, Signature.MODE_SIGN);
@@ -312,7 +312,7 @@ final class Transfer {
         Util.arrayFillNonAtomic(mem.W, ctLen, (short) 16, (byte) 0x5A);
         mem.xferMac2.init(mem.kTm, Signature.MODE_SIGN);
         mem.xferMac2.sign(mem.W, (short) 0, ctLen, mem.W, ctLen);
-        if (Util.arrayCompare(mem.W, ctLen, buf, ctLen, (short) 16) != 0) {
+        if (Bytes.equalCopy(mem.W, ctLen, buf, ctLen, (short) 16) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         return (short) (ctLen + 16);
@@ -411,12 +411,12 @@ final class Transfer {
         short life = state.life();
         byte[] h = mem.H;
         short ctLen = (short) (dataLen - 16);
-        if (mac(buf, dataOff, ctLen, false) != Const.CHECK_OK) {
+        if (macFirst(buf, dataOff, ctLen) != Const.CHECK_OK) {
             ISOException.throwIt(ISO7816.SW_WRONG_DATA);
         }
         // the second, independent MAC recomputed immediately before decryption:
         // decryption is in place, so ct is gone afterwards (§16.2 item 4)
-        if (mac(buf, dataOff, ctLen, true) != Const.CHECK_OK) {
+        if (macSecond(buf, dataOff, ctLen) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         mem.xferCbc.init(mem.kTe, Cipher.MODE_DECRYPT, Const.ZEROS, (short) 0, (short) 16);
@@ -589,10 +589,18 @@ final class Transfer {
      * first computation {@code H[0..16)} with {@code xferMac}, the second {@code H[16..32)} with
      * {@code xferMac2} — each compared with the received tag in constant time (§16.2 item 4).
      */
-    private short mac(byte[] buf, short ctOff, short ctLen, boolean second) {
-        short out = second ? (short) 16 : (short) 0;
-        Util.arrayFillNonAtomic(mem.H, out, (short) 16, second ? (byte) 0x5A : (byte) 0xA5);
-        Signature engine = second ? mem.xferMac2 : mem.xferMac;
+    private short macFirst(byte[] buf, short ctOff, short ctLen) {
+        return mac(buf, ctOff, ctLen, (short) 0, (byte) 0xA5, mem.xferMac);
+    }
+
+    /** The independent second {@link #macFirst} computation at {@code H[16..32)}. */
+    private short macSecond(byte[] buf, short ctOff, short ctLen) {
+        return mac(buf, ctOff, ctLen, (short) 16, (byte) 0x5A, mem.xferMac2);
+    }
+
+    private short mac(
+            byte[] buf, short ctOff, short ctLen, short out, byte prefill, Signature engine) {
+        Util.arrayFillNonAtomic(mem.H, out, (short) 16, prefill);
         engine.init(mem.kTm, Signature.MODE_SIGN);
         engine.sign(buf, ctOff, ctLen, mem.H, out);
         return Bytes.equal(mem.H, out, buf, (short) (ctOff + ctLen), (short) 16);

@@ -401,11 +401,27 @@ final class TransferCommandTest {
         Side t = new Side();
         Side s = new Side();
         s.create(Ids.cardId(t.a));
-        byte[][] e = new byte[2][];
-        s.exportTo(t, t.offer(), Vecs.accessHash(), Vecs.accessHashNew(), e);
+        byte[] offer = t.offer();
+        s.session = Vecs.open(s.card);
+        assertEquals(0x9000, s.inner(INS_VERIFY, 0, Vecs.accessHash()).sw());
+        byte[] data = new byte[226];
+        System.arraycopy(Vecs.certFor(t.a), 0, data, 0, 97);
+        System.arraycopy(offer, 0, data, 97, 129);
+        byte[] rolling = new byte[96];
+        Arrays.fill(rolling, 0, 32, (byte) 0x01);
+        Arrays.fill(rolling, 32, 64, (byte) 0x77);
+        Arrays.fill(rolling, 64, 96, (byte) 0x33);
+        org.qntx.card.sim.Rng.fixRolling(rolling);
+        try {
+            assertEquals(0x9000, s.inner(INS_EXPORT, 0, data).sw());
+        } finally {
+            org.qntx.card.sim.Rng.reset();
+        }
         byte[] sbuf = new byte[32];
         assertEquals(32, Internals.ephKey(s.card.applet(Spec.WALLET_AID)).getS(sbuf, (short) 0));
-        assertFalse(Arrays.equals(new byte[32], sbuf), "ephemeral scalar not random-overwritten");
+        byte[] wipe = new byte[32];
+        Arrays.fill(wipe, (byte) 0x77);
+        assertArrayEquals(wipe, sbuf, "ephemeral scalar not random-overwritten");
     }
 
     @Test

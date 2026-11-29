@@ -79,12 +79,25 @@ final class KeyWipeRegressionTest {
     @Test
     void wipeScalarLeavesRandomNotZero() throws Exception {
         Card card = Vecs.blankSelf();
-        Rng.fix(new byte[] {0x77});
+        Rng.fixRolling(scalarThenWipe());
         Vecs.open(card);
         Rng.reset();
         byte[] s = new byte[32];
         Internals.ephKey(card.applet(Spec.WALLET_AID)).getS(s, (short) 0);
         assertArrayEquals(byteFill32(0x77), s, "scalar wipe is not the fixed random overwrite");
+    }
+
+    @Test
+    void invalidOpenWipesTheScalar() throws Exception {
+        Card card = Vecs.blankSelf();
+        byte[] eph = Vecs.hex(Vecs.load("session.json"), "hostEph");
+        eph[64] ^= 1;
+        Rng.fixRolling(scalarThenWipe());
+        assertEquals(0x6A80, Vecs.sw(card.transmit(openApdu(eph))));
+        Rng.reset();
+        byte[] s = new byte[32];
+        Internals.ephKey(card.applet(Spec.WALLET_AID)).getS(s, (short) 0);
+        assertArrayEquals(byteFill32(0x77), s, "rejected OPEN left the ephemeral scalar");
     }
 
     private static byte[] aesCbc(byte[] key, byte[] block) throws Exception {
@@ -106,5 +119,26 @@ final class KeyWipeRegressionTest {
         byte[] out = new byte[32];
         java.util.Arrays.fill(out, (byte) b);
         return out;
+    }
+
+    private static byte[] scalarThenWipe() {
+        // OPEN first tears down: two pending-transfer keys and four session keys draw 16 bytes
+        // each. The session scalar is then bytes [96,128), its OPEN overwrite [128,160), and
+        // the signing overwrite that follows a successful OPEN [160,192).
+        byte[] out = new byte[192];
+        java.util.Arrays.fill(out, 0, 96, (byte) 0x55);
+        java.util.Arrays.fill(out, 96, 128, (byte) 0x01);
+        java.util.Arrays.fill(out, 128, 160, (byte) 0x77);
+        java.util.Arrays.fill(out, 160, 192, (byte) 0x33);
+        return out;
+    }
+
+    private static byte[] openApdu(byte[] eph) {
+        byte[] apdu = new byte[71];
+        apdu[0] = (byte) 0x80;
+        apdu[1] = 0x10;
+        apdu[4] = 0x41;
+        System.arraycopy(eph, 0, apdu, 5, 65);
+        return apdu;
     }
 }
