@@ -274,6 +274,9 @@ tasks.register<Test>("realCard") {
     providers.gradleProperty("realCardPrims").orNull?.let {
         systemProperty("qntx.realcard.prims", it)
     }
+    providers.gradleProperty("realCardDepthSweep").orNull?.let {
+        systemProperty("qntx.realcard.depthSweep", "true")
+    }
     providers.gradleProperty("realCardKeep").orNull?.let {
         systemProperty("qntx.realcard.keep", "true")
     }

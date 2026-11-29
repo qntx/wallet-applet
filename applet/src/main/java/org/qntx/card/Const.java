@@ -7,8 +7,11 @@ package org.qntx.card;
  * RM(1,4) code set of design/evidence/coded.py), the inner dispatch rule table (§9.2) and field
  * sizes. Static tables only; no state.
  */
-final class Const {
+public final class Const {
     private Const() {}
+
+    /** Maximum valid derivation depth of §9.2; shared with the host and timing tests. */
+    public static final byte MAX_DEPTH = 10;
 
     /** Proprietary class byte of every command after SELECT (§2). */
     static final byte CLA = (byte) 0x80;

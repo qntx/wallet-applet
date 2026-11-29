@@ -99,6 +99,22 @@ final class TimingRealCardTest {
     private static final byte[] SECP_D5 = Vecs.pathSecpEvm(); // m/44'/60'/0'/0/0
     private static final byte[] ED_D3 = Vecs.unhex("038000002c800001f580000000"); // m/44'/501'/0'
     private static final byte[] ED_D5 = Vecs.unhex("058000000080000001800000028000000380000004");
+    private static final byte[] SECP_D10 = depthPath(org.qntx.card.Const.MAX_DEPTH, false);
+    private static final byte[] ED_D10 = depthPath(org.qntx.card.Const.MAX_DEPTH, true);
+
+    /** depth u32 indices 0..depth−1, optionally every index hardened — the worst-case shapes. */
+    private static byte[] depthPath(int depth, boolean hardened) {
+        byte[] out = new byte[1 + 4 * depth];
+        out[0] = (byte) depth;
+        for (int i = 0; i < depth; i++) {
+            long v = (hardened ? 0x80000000L : 0) + i;
+            out[1 + 4 * i] = (byte) (v >>> 24);
+            out[2 + 4 * i] = (byte) (v >>> 16);
+            out[3 + 4 * i] = (byte) (v >>> 8);
+            out[4 + 4 * i] = (byte) v;
+        }
+        return out;
+    }
 
     @Test
     @Order(1)
@@ -168,6 +184,11 @@ final class TimingRealCardTest {
             sample("VERIFY wrong", timedInner(s, 0x22, Vecs.accessHashWrong()));
             sample("VERIFY right", timedInner(s, 0x22, Vecs.accessHash()));
             sample("STATUS", timedInner(s, 0x20, new byte[0]));
+            sample("CHANGE", timedInner(s, 0x23, Vecs.accessHashNew()));
+            assertEquals(
+                    0x9000,
+                    s.unwrap(Fixture.card().transmit(s.wrap(0x23, 0, 0, Vecs.accessHash()))).sw(),
+                    "CHANGE back");
             cold(s);
             publicKey(s, "secp depth3", SECP_D3, 0);
             cold(s);
@@ -177,11 +198,25 @@ final class TimingRealCardTest {
             cold(s);
             publicKey(s, "ed25519 depth5", ED_D5, 1);
             cold(s);
-            signEcdsa(s, "depth5");
+            signEcdsa(s, "depth5", SECP_D5);
             cold(s);
             signBip340(s, "untweaked", new byte[32], bip86wire);
             cold(s);
             signBip340(s, "tweak", rndTweak, bip86wire);
+            if (i < 10) {
+                cold(s);
+                publicKey(s, "secp depth10 worst", SECP_D10, 0);
+                cold(s);
+                publicKey(s, "ed25519 depth10 worst", ED_D10, 1);
+                cold(s);
+                signEcdsa(s, "depth10 worst", SECP_D10);
+                cold(s);
+                signBip340(s, "depth10 t0", new byte[32], SECP_D10);
+                cold(s);
+                signBip340(s, "depth10 tweak", rndTweak, SECP_D10);
+                cold(s);
+                signEd(s, 64, "depth10 cold", encodedA, ED_D10);
+            }
             for (int size : new int[] {64, 1232, 4032}) {
                 cold(s);
                 signEd(s, size, "cold", encodedA);
@@ -220,10 +255,10 @@ final class TimingRealCardTest {
         assertTrue(t.nanos() <= LIMIT_NS, "PUBLIC_KEY warm " + t.nanos());
     }
 
-    private static void signEcdsa(Session s, String name) throws Exception {
-        byte[] data = new byte[32 + SECP_D5.length];
+    private static void signEcdsa(Session s, String name, byte[] wire) throws Exception {
+        byte[] data = new byte[32 + wire.length];
         System.arraycopy(Vecs.digest(), 0, data, 0, 32);
-        System.arraycopy(SECP_D5, 0, data, 32, SECP_D5.length);
+        System.arraycopy(wire, 0, data, 32, wire.length);
         byte[] apdu = s.wrap(0x31, 0, 0, data);
         RealCard.Timed t = timedFull(apdu);
         s.unwrap(t.rapdu());
@@ -252,11 +287,16 @@ final class TimingRealCardTest {
 
     private static void signEd(Session s, int size, String phase, byte[] encodedA)
             throws Exception {
+        signEd(s, size, phase, encodedA, Vecs.pathEdSolana());
+    }
+
+    private static void signEd(Session s, int size, String phase, byte[] encodedA, byte[] path)
+            throws Exception {
         byte[] message = new byte[size];
         Vecs.RND.nextBytes(message);
         long total = 0;
         RealCard.Timed t;
-        byte[] apdu = s.wrap(0x33, 0, 0, Vecs.pathEdSolana());
+        byte[] apdu = s.wrap(0x33, 0, 0, path);
         t = timedFull(apdu);
         total += t.nanos();
         Response begin = s.unwrap(t.rapdu());
@@ -282,8 +322,49 @@ final class TimingRealCardTest {
         sample("SIGN_ED25519 " + size + "B total " + phase, total);
     }
 
+    /**
+     * Optional cold depth sweep for the §7 maximum-depth decision, enabled by {@code
+     * -PrealCardDepthSweep}: depths 5..10, n = 10, maxima reported with every other row.
+     */
     @Test
     @Order(3)
+    void depthSweep() throws Exception {
+        Fixture.require();
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                Boolean.parseBoolean(System.getProperty("qntx.realcard.depthSweep", "false")),
+                "not run: no -PrealCardDepthSweep");
+        Fixture.ensureLoaded();
+        byte[] encodedA =
+                org.qntx.card.host.Wei25519Map.encode(
+                        org.qntx.card.host.Slip10.wei(
+                                org.qntx.card.host.Slip10.derive(Vecs.seed(), "m/44'/501'/0'/0'")
+                                        .privateKey()));
+        byte[] tweak = new byte[32];
+        tweak[31] = 1;
+        Session s = Fixture.verified();
+        for (int depth = 5; depth <= org.qntx.card.Const.MAX_DEPTH; depth++) {
+            byte[] secp = depthPath(depth, false);
+            byte[] ed = depthPath(depth, true);
+            for (int i = 0; i < 10; i++) {
+                cold(s);
+                publicKey(s, "sweep secp d" + depth, secp, 0);
+                cold(s);
+                publicKey(s, "sweep ed d" + depth, ed, 1);
+                cold(s);
+                signEcdsa(s, "sweep d" + depth, secp);
+                cold(s);
+                signBip340(s, "sweep tweak d" + depth, tweak, secp);
+                cold(s);
+                signBip340(s, "sweep t0 d" + depth, new byte[32], secp);
+                cold(s);
+                signEd(s, 64, "sweep d" + depth + " cold", encodedA, ed);
+            }
+        }
+        s.close();
+    }
+
+    @Test
+    @Order(4)
     void createEraseTimings() throws Exception {
         Fixture.require();
         for (int i = 0; i < RUNS; i++) {
@@ -320,7 +401,7 @@ final class TimingRealCardTest {
     }
 
     @Test
-    @Order(4)
+    @Order(5)
     void offerTimings() throws Exception {
         Fixture.require();
         // a fresh imported wallet guarantees offer = NONE for the T-OFFER row
@@ -352,7 +433,7 @@ final class TimingRealCardTest {
      * re-offers the card, ships a sealed payload and restores BLANK.
      */
     @Test
-    @Order(5)
+    @Order(6)
     void transferTimings() throws Exception {
         Fixture.require();
         // EXPORT: card A LOADED with members {A, M}; CREATE leaves this session verified (§9.4)
@@ -429,7 +510,7 @@ final class TimingRealCardTest {
     }
 
     @Test
-    @Order(6)
+    @Order(7)
     void selectTimings() throws Exception {
         Fixture.require();
         Fixture.ensureSelected();
@@ -450,7 +531,7 @@ final class TimingRealCardTest {
     }
 
     @Test
-    @Order(7)
+    @Order(8)
     void writeReportAndAssertBounds() throws Exception {
         Fixture.require();
         StringBuilder md =

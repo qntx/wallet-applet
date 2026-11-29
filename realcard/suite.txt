@@ -3,6 +3,7 @@ org.qntx.card.real.CoreRealCardTest
 org.qntx.card.real.DifferentialRealCardTest
 org.qntx.card.real.FlowRealCardTest
 org.qntx.card.real.InstallRealCardTest
+org.qntx.card.real.KeySemanticsRealCardTest
 org.qntx.card.real.MemoryRealCardTest
 org.qntx.card.real.NvmRealCardTest
 org.qntx.card.real.PrimitiveRealCardTest

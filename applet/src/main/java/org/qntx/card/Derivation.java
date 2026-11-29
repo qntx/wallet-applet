@@ -258,7 +258,7 @@ final class Derivation {
         byte[] n = mem.N;
         byte[] cache = curve == CURVE_SECP ? mem.secpCache : mem.edCache;
         short depth = (short) (buf[dataOff] & 0xFF);
-        if (depth < 1 || depth > 10) {
+        if (depth < 1 || depth > Const.MAX_DEPTH) {
             ISOException.throwIt(ISO7816.SW_WRONG_DATA);
         }
         if (curve == CURVE_ED) {
