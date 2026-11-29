@@ -587,7 +587,7 @@ final class Transfer {
     /**
      * §9.14 check 1: {@code CMAC(K_tm, ct)} into a differently pre-filled {@link Mem#H} slot — the
      * first computation {@code H[0..16)} with {@code xferMac}, the second {@code H[16..32)} with
-     * {@code xferMac2} — each compared with the received tag in constant time (§16.2 item 4).
+     * {@code xferMac2} — each compared with the received tag in constant time (§16.2 item 10).
      */
     private short macFirst(byte[] buf, short ctOff, short ctLen) {
         return mac(buf, ctOff, ctLen, (short) 0, (byte) 0xA5, mem.xferMac);

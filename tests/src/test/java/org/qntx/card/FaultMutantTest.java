@@ -509,7 +509,7 @@ final class FaultMutantTest {
                 new byte[49], Arrays.copyOfRange(p, State.OFF_MEMBERS, State.OFF_MEMBERS + 49));
         assertEquals(Const.OFFER_NONE, Util.getShort(p, State.OFF_OFFER));
         assertArrayEquals(new byte[64], Internals.seedBytes(applet()));
-        assertArrayEquals(new byte[170], Internals.secpCacheBytes(applet()));
+        assertArrayEquals(new byte[154], Internals.secpCacheBytes(applet()));
         // the verified word itself is cleared — a skipped clearVerified is observable
         assertEquals(Const.VERIFIED_NO, Util.getShort(Internals.words(applet()), (short) 2));
     }
@@ -668,9 +668,9 @@ final class FaultMutantTest {
     void publicKeyDepthBoundsAreInclusive() throws Exception {
         verified();
         assertEquals(0x9000, inner(0x30, 0, Vecs.unhex("018000002c")).sw());
-        assertEquals(0x9000, inner(0x30, 0, Vecs.unhex("0a" + "8000002c".repeat(10))).sw());
+        assertEquals(0x9000, inner(0x30, 0, Vecs.unhex("07" + "8000002c".repeat(7))).sw());
         assertEquals(0x6A80, inner(0x30, 0, Vecs.unhex("00")).sw());
-        assertEquals(0x6A80, inner(0x30, 0, Vecs.unhex("0b" + "8000002c".repeat(11))).sw());
+        assertEquals(0x6A80, inner(0x30, 0, Vecs.unhex("08" + "8000002c".repeat(8))).sw());
     }
 
     @Test
@@ -797,7 +797,7 @@ final class FaultMutantTest {
 
     @Test
     void depthTwoWarmLeafCostsOneMul() throws Exception {
-        // depth ∈ [2, 10] hits the node cache: a second depth-2 call is one HMAC + one mul
+        // depth ∈ [2, 7] hits the node cache: a second depth-2 call is one HMAC + one mul
         verified();
         byte[] path = Vecs.unhex("028000002c8000003c");
         assertEquals(0x9000, inner(0x30, 0, path).sw());
@@ -852,8 +852,8 @@ final class FaultMutantTest {
         System.arraycopy(Vecs.accessHash(), 0, data, 0, 32);
         System.arraycopy(Vecs.seed(), 0, data, 32, 64);
         assertEquals(0x9000, inner(0x21, 1, data).sw());
-        assertArrayEquals(new byte[170], Internals.secpCacheBytes(applet()));
-        assertArrayEquals(new byte[105], Internals.edCacheBytes(applet()));
+        assertArrayEquals(new byte[154], Internals.secpCacheBytes(applet()));
+        assertArrayEquals(new byte[89], Internals.edCacheBytes(applet()));
     }
 
     @Test

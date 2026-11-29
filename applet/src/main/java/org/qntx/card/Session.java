@@ -253,7 +253,7 @@ final class Session {
         short ctLen = (short) (lc - 8);
         // tag = CMAC(K_cm, u16(ctr) ‖ ct)[0..8), computed twice independently:
         // each side loads the counter and the record length itself into its own
-        // pre-filled output slot (§16.2 items 3–4)
+        // pre-filled output slot (§16.2 item 10)
         Util.setShort(w, W_CTR1, getWord(O_CTR));
         Util.arrayFillNonAtomic(w, W_TAG1, (short) 8, (byte) 0xA5);
         cm.update(w, W_CTR1, (short) 2);
@@ -301,6 +301,7 @@ final class Session {
     short wrapBuffer(byte[] buf, short dataLen, short sw) {
         byte[] w = mem.W;
         Util.setShort(buf, dataLen, sw);
+        // the padded length is recomputed independently and bounded (§16.2 item 10)
         short plen = Bytes.pad(buf, (short) 0, (short) (dataLen + 2));
         short plen2 = (short) ((((short) (dataLen + 2) >> 4) + 1) << 4);
         if (plen != plen2 || plen > 192) {
@@ -339,7 +340,8 @@ final class Session {
 
     /**
      * §8.4: advances {@code ctr} after the response was sent; the response carrying {@code ctr =
-     * 0xFFFF} and any inner {@code 6F00} tear the session down (§8.5).
+     * 0xFFFF} and any inner {@code 6F00} tear the session down (§8.5). The increment is duplicated
+     * and read back twice (§16.2 item 10).
      */
     void afterResponse(short sw) {
         if (sw == Const.SW_FAULT || getWord(O_CTR) == (short) 0xFFFF) {
@@ -364,7 +366,7 @@ final class Session {
      * §8.5: wipes, in spec order, the {@code verified} flag, the session seed, the derivation
      * caches, the pending state (its transfer keys overwritten with fresh random values, §16.2 item
      * 4), {@code waited}, the four session keys (random-overwritten, engines re-armed, then {@code
-     * clearKey()}; §16.2 item 2), {@code ctr} and the open flag. If a session was open, {@link
+     * clearKey()}; §16.2 item 10), {@code ctr} and the open flag. If a session was open, {@link
      * #initEngines} re-arms the record engines on the random replacement keys before the key
      * objects are cleared, so no engine keeps a session-key schedule past the session (§16.3); a
      * teardown with nothing to tear down (e.g. a bare SELECT) skips it. Idempotent; also runs in
@@ -574,7 +576,8 @@ final class Session {
     }
 
     /**
-     * Random-overwrites a session key without clearing it (teardown's engine re-arm, §16.2 item 2).
+     * Random-overwrites a session key without clearing it (teardown's engine re-arm, §16.2 item
+     * 10).
      */
     private void burnKey(AESKey key) {
         mem.random.nextBytes(mem.burn, (short) 0, Const.AES_KEY_LEN);

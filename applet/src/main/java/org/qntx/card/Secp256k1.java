@@ -98,7 +98,7 @@ final class Secp256k1 {
     private final Mem mem;
     private final ModArith modArith;
 
-    /** The wallet-signing ECDSA engine; only {@link Ecdsa} may use it (§16.2 item 4). */
+    /** The wallet-signing ECDSA engine; only {@link Ecdsa} may use it (§16.2 item 10). */
     final Signature ecdsa;
 
     /** Single-use scalar slot of {@link #mul}; wiped by {@link #wipeScalar}. */
@@ -161,7 +161,7 @@ final class Secp256k1 {
         return mem.plainXy.generateSecret(point, pOff, Const.POINT_LEN, out, oOff);
     }
 
-    /** Random-overwrites the transient scalar slot (§16.2 item 2). */
+    /** Random-overwrites the transient scalar slot (§16.2 item 10). */
     void wipeScalar() {
         mem.random.nextBytes(mem.burn, (short) 0, (short) 32);
         ephKey.setS(mem.burn, (short) 0, (short) 32);

@@ -33,7 +33,7 @@ final class Identity {
     private final ECPublicKey idPublic;
     private final ECPublicKey caKey;
 
-    /** The identity/transfer ECDSA engine, disjoint from wallet signing (§16.2 item 4). */
+    /** The identity/transfer ECDSA engine, disjoint from wallet signing (§16.2 item 10). */
     private final Signature ecdsa;
 
     Identity(Mem mem, State state, Secp256k1 secp) {

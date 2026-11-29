@@ -99,8 +99,8 @@ final class TimingRealCardTest {
     private static final byte[] SECP_D5 = Vecs.pathSecpEvm(); // m/44'/60'/0'/0/0
     private static final byte[] ED_D3 = Vecs.unhex("038000002c800001f580000000"); // m/44'/501'/0'
     private static final byte[] ED_D5 = Vecs.unhex("058000000080000001800000028000000380000004");
-    private static final byte[] SECP_D10 = depthPath(org.qntx.card.Const.MAX_DEPTH, false);
-    private static final byte[] ED_D10 = depthPath(org.qntx.card.Const.MAX_DEPTH, true);
+    private static final byte[] SECP_MAX = depthPath(org.qntx.card.host.Paths.MAX_DEPTH, false);
+    private static final byte[] ED_MAX = depthPath(org.qntx.card.host.Paths.MAX_DEPTH, true);
 
     /** depth u32 indices 0..depth−1, optionally every index hardened — the worst-case shapes. */
     private static byte[] depthPath(int depth, boolean hardened) {
@@ -205,17 +205,17 @@ final class TimingRealCardTest {
             signBip340(s, "tweak", rndTweak, bip86wire);
             if (i < 10) {
                 cold(s);
-                publicKey(s, "secp depth10 worst", SECP_D10, 0);
+                publicKey(s, "secp max-depth worst", SECP_MAX, 0);
                 cold(s);
-                publicKey(s, "ed25519 depth10 worst", ED_D10, 1);
+                publicKey(s, "ed25519 max-depth worst", ED_MAX, 1);
                 cold(s);
-                signEcdsa(s, "depth10 worst", SECP_D10);
+                signEcdsa(s, "max-depth worst", SECP_MAX);
                 cold(s);
-                signBip340(s, "depth10 t0", new byte[32], SECP_D10);
+                signBip340(s, "max-depth t0", new byte[32], SECP_MAX);
                 cold(s);
-                signBip340(s, "depth10 tweak", rndTweak, SECP_D10);
+                signBip340(s, "max-depth tweak", rndTweak, SECP_MAX);
                 cold(s);
-                signEd(s, 64, "depth10 cold", encodedA, ED_D10);
+                signEd(s, 64, "max-depth cold", encodedA, ED_MAX);
             }
             for (int size : new int[] {64, 1232, 4032}) {
                 cold(s);
@@ -324,7 +324,7 @@ final class TimingRealCardTest {
 
     /**
      * Optional cold depth sweep for the §7 maximum-depth decision, enabled by {@code
-     * -PrealCardDepthSweep}: depths 5..10, n = 10, maxima reported with every other row.
+     * -PrealCardDepthSweep}: depths 5..MAX_DEPTH, n = 10, maxima reported with every other row.
      */
     @Test
     @Order(3)
@@ -342,7 +342,7 @@ final class TimingRealCardTest {
         byte[] tweak = new byte[32];
         tweak[31] = 1;
         Session s = Fixture.verified();
-        for (int depth = 5; depth <= org.qntx.card.Const.MAX_DEPTH; depth++) {
+        for (int depth = 5; depth <= org.qntx.card.host.Paths.MAX_DEPTH; depth++) {
             byte[] secp = depthPath(depth, false);
             byte[] ed = depthPath(depth, true);
             for (int i = 0; i < 10; i++) {

@@ -485,8 +485,12 @@ successful `IMPORT` `P1 = 0x01` and teardown.
 
 **Paths.** `path = depth(1) ‖ u32(index₁) ‖ … ‖ u32(index_depth)`. A command whose last field is
 a path has a length that MUST equal the fixed part plus `1 + 4·depth`, where `depth` is the
-first byte of the path (else `6700`); `depth ∉ [1, 10]` returns `6A80`; for ed25519 every index
-MUST be hardened (else `6A80`).
+first byte of the path (else `6700`); `depth ∉ [1, 7]` returns `6A80`. The bound keeps every command within §16.6's 1500 ms on the
+baseline chip: a cold non-hardened secp256k1 level costs about 88 ms on card A, and
+`SIGN_BIP340` with a tweak measured 1 314 ms at depth 7 and 1 412 ms at depth 8 (worst of 10,
+cold), so 7 is the largest depth with at least 100 ms of margin. Every standard path fits
+(BIP-44/49/84/86 depth 5, BIP-48 depth 6, SLIP-10 ed25519 paths depth ≤ 5). For ed25519 every
+index MUST be hardened (else `6A80`).
 
 **WalletInfo.** `CREATE`, `VERIFY` and `IMPORT` return
 
@@ -508,10 +512,10 @@ check at that position). The command sections give the effects.
 | `CHANGE` | `LOADED` | `00 00` | 32 | required | — | — |
 | `ERASE` | `LOADED` | `00 00` | 0 | required | — | — |
 | `WAIT` | `LOADED` | `00 00` | 0 | — | — | — |
-| `PUBLIC_KEY` | `LOADED` | `P1 ∈ {00, 01}`, `P2 = 00` | `1 + 4d` | required | — | `d ∈ [1, 10]`; (ed25519) all indices hardened; every BIP-32 child valid |
-| `SIGN_ECDSA` | `LOADED` | `00 00` | `33 + 4d` | required | — | `d ∈ [1, 10]`; every child valid |
-| `SIGN_BIP340` | `LOADED` | `00 00` | `65 + 4d` | required | — | `d ∈ [1, 10]`; every child valid; `int(tweak) < n`; tweaked key ≠ 0 |
-| `SIGN_ED25519` begin | `LOADED` | `P1 ∈ {00, 01, 02}`, `P2 = 00` | `1 + 4d` | required | `edCounter ≠ 0xFFFFFFFF` | `d ∈ [1, 10]`; all indices hardened |
+| `PUBLIC_KEY` | `LOADED` | `P1 ∈ {00, 01}`, `P2 = 00` | `1 + 4d` | required | — | `d ∈ [1, 7]`; (ed25519) all indices hardened; every BIP-32 child valid |
+| `SIGN_ECDSA` | `LOADED` | `00 00` | `33 + 4d` | required | — | `d ∈ [1, 7]`; every child valid |
+| `SIGN_BIP340` | `LOADED` | `00 00` | `65 + 4d` | required | — | `d ∈ [1, 7]`; every child valid; `int(tweak) < n`; tweaked key ≠ 0 |
+| `SIGN_ED25519` begin | `LOADED` | `P1 ∈ {00, 01, 02}`, `P2 = 00` | `1 + 4d` | required | `edCounter ≠ 0xFFFFFFFF` | `d ∈ [1, 7]`; all indices hardened |
 | `SIGN_ED25519` update | `LOADED` | as above | 1–236 | required | active stream | — |
 | `SIGN_ED25519` finish | `LOADED` | as above | 1–236 | required | active stream | — |
 | `OFFER` | `BLANK`, `LOADED` | `00 00` | 0 | — | — | — |

@@ -21,8 +21,8 @@ final class Bytes {
     }
 
     /**
-     * The duplicated public-output comparison of §16.2 item 4, keyed separately from {@link #equal}
-     * so a fault test can force exactly that comparison without moving every secret-compare
+     * The duplicated public-output comparison of §16.2 item 10, keyed separately from {@link
+     * #equal} so a fault test can force exactly that comparison without moving every secret-compare
      * ordinal.
      */
     static short equalCopy(byte[] a, short aOff, byte[] b, short bOff, short len) {

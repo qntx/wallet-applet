@@ -306,7 +306,7 @@ final class Wallet {
             gateFail();
         }
         // step 7: two independent KDF108+CMAC computations into differently
-        // pre-filled output slots (§16.2 items 3–4)
+        // pre-filled output slots (§16.2 item 10)
         if (match(w, W_TAG, (byte) 0xA5) != Const.CHECK_OK) {
             mismatch(fb);
         }

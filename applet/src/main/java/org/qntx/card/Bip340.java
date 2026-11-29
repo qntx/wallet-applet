@@ -78,7 +78,7 @@ final class Bip340 {
             modArith.negate(ModArith.MOD_N, h, (short) 0);
             modArith.negate(ModArith.MOD_P, p, (short) 98);
         }
-        // aux is drawn into a wiped slot and must be non-zero (§16.2 item 5, rule C)
+        // aux is drawn into a wiped slot and must be non-zero (§16.2 item 11, rule C)
         Bytes.wipe(h, (short) 96, (short) 32);
         mem.random.nextBytes(h, (short) 96, (short) 32);
         if (Bytes.isZero(h, (short) 96, (short) 32) != Const.CHECK_FAIL) {
@@ -109,7 +109,7 @@ final class Bip340 {
         if (Bytes.equal(h, (short) 32, n, (short) 64, (short) 32) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        // the raw nonce must not be the hash of only its public inputs (rule C)
+        // the raw nonce must not be the hash of only its public inputs (§16.2 item 11, rule C)
         tagged(Const.TAG_NONCE);
         mem.sha256.update(p, (short) 66, (short) 32);
         mem.sha256.doFinal(buf, dataOff, (short) 32, p, (short) 0);

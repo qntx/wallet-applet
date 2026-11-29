@@ -111,7 +111,7 @@ final class Ed25519 {
         if (session.verifiedShadow() != Const.VERIFIED_YES) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        // two increments of two independent reads, compared before commit (rule C)
+        // two increments of two independent reads, compared before commit (§16.2 item 11, rule C)
         state.read(State.OFF_EDCOUNTER, n, N_X, (short) 4);
         inc(n, N_X);
         state.read(State.OFF_EDCOUNTER, n, N_Y, (short) 4);
@@ -130,7 +130,7 @@ final class Ed25519 {
                 || Bytes.equal(n, N_R2, n, N_X, (short) 4) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        // Zr is drawn into a wiped slot and must be non-zero (rule C)
+        // Zr is drawn into a wiped slot and must be non-zero (§16.2 item 11, rule C)
         Bytes.wipe(h, (short) 64, (short) 32);
         mem.random.nextBytes(h, (short) 64, (short) 32);
         if (Bytes.isZero(h, (short) 64, (short) 32) != Const.CHECK_FAIL) {
@@ -160,7 +160,7 @@ final class Ed25519 {
         if (Bytes.equal(h, (short) 0, p, (short) 0, (short) 64) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        // the nonce must not be the hash of only label ‖ ID ‖ N (rule C)
+        // the nonce must not be the hash of only label ‖ ID ‖ N (§16.2 item 11, rule C)
         mem.sha512.reset();
         mem.sha512.update(
                 Const.LABEL_ED25519_NONCE, (short) 0, (short) Const.LABEL_ED25519_NONCE.length);

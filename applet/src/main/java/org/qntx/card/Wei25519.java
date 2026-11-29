@@ -98,7 +98,7 @@ final class Wei25519 {
         scalarKey.setK((short) 1);
     }
 
-    /** Random-overwrites the transient scalar slot (§16.2 item 2). */
+    /** Random-overwrites the transient scalar slot (§16.2 item 10). */
     private void wipeScalar() {
         mem.random.nextBytes(mem.burn, (short) 0, (short) 32);
         scalarKey.setS(mem.burn, (short) 0, (short) 32);

@@ -104,12 +104,12 @@ public final class Internals {
         return (byte[]) get(mem(applet), "seed");
     }
 
-    /** The transient {@code Mem.secpCache[138]} node cache, for wipe assertions. */
+    /** The transient {@code Mem.secpCache[154]} node cache, for wipe assertions. */
     public static byte[] secpCacheBytes(Applet applet) {
         return (byte[]) get(mem(applet), "secpCache");
     }
 
-    /** The transient {@code Mem.edCache[105]} node cache, for wipe assertions. */
+    /** The transient {@code Mem.edCache[89]} node cache, for wipe assertions. */
     public static byte[] edCacheBytes(Applet applet) {
         return (byte[]) get(mem(applet), "edCache");
     }

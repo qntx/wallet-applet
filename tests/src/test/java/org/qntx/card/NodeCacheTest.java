@@ -128,13 +128,13 @@ final class NodeCacheTest {
         assertNotZero(Internals.edCacheBytes(applet()));
         // a fresh VERIFY wipes both caches (step 1)
         assertEquals(0x9000, Vecs.roundtrip(card, session, 0x22, 0, 0, Vecs.accessHash()).sw());
-        assertArrayEquals(new byte[170], Internals.secpCacheBytes(applet()));
-        assertArrayEquals(new byte[105], Internals.edCacheBytes(applet()));
+        assertArrayEquals(new byte[154], Internals.secpCacheBytes(applet()));
+        assertArrayEquals(new byte[89], Internals.edCacheBytes(applet()));
 
         assertEquals(0x9000, pk(0, "m/44'/60'/0'/0/0").sw());
         assertNotZero(Internals.secpCacheBytes(applet()));
         assertEquals(0x9000, Vecs.roundtrip(card, session, 0x24, 0, 0, new byte[0]).sw());
-        assertArrayEquals(new byte[170], Internals.secpCacheBytes(applet()));
+        assertArrayEquals(new byte[154], Internals.secpCacheBytes(applet()));
 
         // teardown: verified again on a fresh wallet, derive, then deselect
         session = Vecs.open(card);
@@ -142,8 +142,8 @@ final class NodeCacheTest {
         assertEquals(0x9000, pk(0, "m/44'/60'/0'/0/0").sw());
         assertNotZero(Internals.secpCacheBytes(applet()));
         card.transmit(Spec.SELECT);
-        assertArrayEquals(new byte[170], Internals.secpCacheBytes(applet()));
-        assertArrayEquals(new byte[105], Internals.edCacheBytes(applet()));
+        assertArrayEquals(new byte[154], Internals.secpCacheBytes(applet()));
+        assertArrayEquals(new byte[89], Internals.edCacheBytes(applet()));
     }
 
     private static byte[] createData() {

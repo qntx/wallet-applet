@@ -137,13 +137,6 @@ final class SignVectorTest {
             Rng.fix(Vecs.hex(c, "aux"));
             Response r = inner(0x32, 0, data);
             Rng.reset();
-            if ("aux-zero".equals(c.get("name"))) {
-                // rule C: a zero random input is a detected fault, never a signature
-                assertEquals(0x6F00, r.sw(), (String) c.get("name"));
-                assertEquals(0, r.data().length, (String) c.get("name"));
-                verified();
-                continue;
-            }
             assertEquals(0x9000, r.sw(), (String) c.get("name"));
             assertArrayEquals(Vecs.hex(c, "signature"), r.data(), (String) c.get("name"));
             assertTrue(
@@ -209,7 +202,7 @@ final class SignVectorTest {
     void ed25519StreamsTheExactVectorSignatures() throws Exception {
         Map<String, Object> doc = Vecs.load("ed25519.json");
         // chunk schedules exercise arbitrary splits: the long message takes full 236-byte
-        // updates, depth-10 alternates odd sizes and ends mid-chunk
+        // updates, depth-7 alternates odd sizes and ends mid-chunk
         int[][] schedules = {
             {160}, {60, 100}, {128}, {236, 236, 236, 236, 236, 66}, {160}, {37, 191}
         };
