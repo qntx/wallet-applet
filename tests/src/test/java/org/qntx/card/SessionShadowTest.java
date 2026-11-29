@@ -98,6 +98,45 @@ final class SessionShadowTest {
     }
 
     /**
+     * R4-12 m22: the non-member {@code 0xFFFF} in the verified word is a fault, never YES. Every
+     * verified-only command answers {@code 6F00}, releases nothing and tears the session down.
+     */
+    @Test
+    void corruptVerifiedffffIsFaultForEveryVerifiedOnlyCommand() throws Exception {
+        byte[] bip340 = new byte[69];
+        bip340[63] = 1;
+        bip340[64] = 0x01;
+        byte[] ecdsa = new byte[37];
+        ecdsa[32] = 0x01;
+        EmuMember target = new EmuMember();
+        Object[][] commands = {
+            {"SIGN_ECDSA", INS_SIGN_ECDSA, 0, ecdsa},
+            {"SIGN_BIP340", INS_SIGN_BIP340, 0, bip340},
+            {"SIGN_ED25519 begin", INS_SIGN_ED25519, 0, new byte[] {0x01, (byte) 0x80, 0, 0, 0}},
+            {"PUBLIC_KEY", INS_PUBLIC_KEY, 0, new byte[] {0x01, 0, 0, 0, 0}},
+            {"CHANGE", INS_CHANGE, 0, new byte[32]},
+            {"ERASE", INS_ERASE, 0, new byte[0]},
+            {"EXPORT P1=0", INS_EXPORT, 0, target.exportRequest()},
+        };
+        for (Object[] c : commands) {
+            Card card = Vecs.blankSelf();
+            Session session = Vecs.loadWallet(card);
+            assertEquals(
+                    0x9000,
+                    Vecs.roundtrip(card, session, 0x22, 0, 0, Vecs.accessHash()).sw(),
+                    "VERIFY");
+            byte[] w = words(card);
+            int o = Internals.sessionOffset("O_VERIFIED");
+            w[o] = (byte) 0xFF;
+            w[o + 1] = (byte) 0xFF;
+            Response r = Vecs.roundtrip(card, session, (int) c[1], (int) c[2], 0, (byte[]) c[3]);
+            assertEquals(0x6F00, r.sw(), c[0] + " accepted verified=FFFF");
+            assertEquals(0, r.data().length, c[0] + " produced output");
+            assertArrayEquals(new byte[14], words(card), c[0] + ": no teardown");
+        }
+    }
+
+    /**
      * Word A of {@code pending} forced to {@code PENDING_EXPORT} on a verified session that ran no
      * {@code EXPORT P1=00}: the first pending evaluation passes, the second — on the untouched
      * {@code PENDING_EXPORT_SHADOW} word — refuses {@code EXPORT P1=01} with {@code 6F00}.
