@@ -34,6 +34,7 @@ import org.bouncycastle.crypto.macs.ISO9797Alg3Mac;
 import org.bouncycastle.crypto.paddings.ISO7816d4Padding;
 import org.bouncycastle.crypto.paddings.PKCS7Padding;
 import org.bouncycastle.crypto.paddings.ZeroBytePadding;
+import org.bouncycastle.crypto.params.KeyParameter;
 import org.bouncycastle.crypto.params.ParametersWithIV;
 
 /**
@@ -51,7 +52,12 @@ public class SymmetricSignatureImpl extends Signature {
     byte cipherAlgorithm;
     byte paddingAlgorithm;
     boolean isInitialized;
-    
+
+    // Card-A read-current-key AES-CMAC model: the message is buffered, so the
+    // MAC is keyed from the key object's current bytes when sign/verify runs.
+    private SymmetricKeyImpl readKey;
+    private byte[] readMessage = new byte[0];
+
     public SymmetricSignatureImpl(byte algorithm) {
         this.algorithm = algorithm;
         this.messageDigestAlgorithm = getMessageDigestAlgorithm();
@@ -184,6 +190,10 @@ public class SymmetricSignatureImpl extends Signature {
                 break;
         }
         engine.init(cipherParams);
+        if (readAlgorithm()) {
+            readKey = (SymmetricKeyImpl) theKey;
+            readMessage = new byte[0];
+        }
         isInitialized = true;
     }
     
@@ -202,6 +212,11 @@ public class SymmetricSignatureImpl extends Signature {
         if (!isInitialized) {
             CryptoException.throwIt(CryptoException.INVALID_INIT);
         }
+        if (useReadModel()) {
+            refreshReadKey();
+            appendRead(inBuff, inOffset, inLength);
+            return;
+        }
         engine.update(inBuff, inOffset, inLength);
     }
     
@@ -212,6 +227,12 @@ public class SymmetricSignatureImpl extends Signature {
         if ((algorithm == ALG_DES_MAC8_NOPAD || algorithm == ALG_DES_MAC4_NOPAD)
             && ((inLength % 8) != 0)) {
             CryptoException.throwIt(CryptoException.ILLEGAL_USE);
+        }
+        if (useReadModel()) {
+            Mac current = currentReadMac(inBuff, inOffset, inLength);
+            short processedBytes = (short) current.doFinal(sigBuff, sigOffset);
+            readMessage = new byte[0];
+            return processedBytes;
         }
         engine.update(inBuff, inOffset, inLength);
         short processedBytes = (short) engine.doFinal(sigBuff, sigOffset);
@@ -227,11 +248,48 @@ public class SymmetricSignatureImpl extends Signature {
             && ((inLength % 8) != 0)) {
             CryptoException.throwIt(CryptoException.ILLEGAL_USE);
         }
+        if (useReadModel()) {
+            Mac current = currentReadMac(inBuff, inOffset, inLength);
+            byte[] sig = new byte[getLength()];
+            current.doFinal(sig, (short) 0);
+            readMessage = new byte[0];
+            return Util.arrayCompare(sig, (short) 0, sigBuff, sigOffset, (short) sig.length) == 0;
+        }
         engine.update(inBuff, inOffset, inLength);
         byte[] sig = new byte[getLength()];
         engine.doFinal(sig, (short) 0);
         engine.reset();
         return Util.arrayCompare(sig, (short) 0, sigBuff, sigOffset, (short) sig.length) == 0;
+    }
+
+    private boolean readAlgorithm() {
+        return algorithm == ALG_AES_CMAC_128 && KeySemantics.readCurrentKeys();
+    }
+
+    private boolean useReadModel() {
+        return readAlgorithm() && readKey != null;
+    }
+
+    /** Re-reads the key object; getParameters throws UNINITIALIZED_KEY after clearKey. */
+    private KeyParameter refreshReadKey() {
+        return (KeyParameter) readKey.getParameters();
+    }
+
+    private void appendRead(byte[] inBuff, short inOffset, short inLength) {
+        byte[] grown = new byte[readMessage.length + inLength];
+        System.arraycopy(readMessage, 0, grown, 0, readMessage.length);
+        System.arraycopy(inBuff, inOffset, grown, readMessage.length, inLength);
+        readMessage = grown;
+    }
+
+    /** Builds the MAC at finalization time from the key object's current value. */
+    private Mac currentReadMac(byte[] inBuff, short inOffset, short inLength) {
+        KeyParameter params = refreshReadKey();
+        Mac current = new CMac(readKey.getCipher(), 128);
+        current.init(params);
+        current.update(readMessage, 0, readMessage.length);
+        current.update(inBuff, inOffset, inLength);
+        return current;
     }
 
     /**

@@ -19,12 +19,22 @@ public final class Card {
     private final Simulator simulator;
 
     public Card() {
+        this(com.licel.jcardsim.crypto.KeySemantics.propertyDefault());
+    }
+
+    /**
+     * A card whose crypto engines either copy key bytes at {@code init} ({@code false}, the
+     * jcardsim default) or re-read the key object's current value at every use ({@code true}, card
+     * A's observed semantics). The no-arg constructor takes the mode from {@code
+     * qntx.sim.keySemantics} ({@code copy} unless set to {@code read}).
+     */
+    public Card(boolean readCurrentKeys) {
         if (!Agent.installed()) {
             throw new IllegalStateException(
                     "qntx card simulator requires the bytecode agent;"
                             + " run tests with -javaagent:<path>/sim-agent.jar");
         }
-        runtime = new CardRuntime();
+        runtime = new CardRuntime(readCurrentKeys);
         simulator = new Simulator(runtime);
         Fault.reset();
     }

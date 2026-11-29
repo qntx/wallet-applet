@@ -16,6 +16,7 @@
 package com.licel.jcardsim.crypto;
 
 import javacard.framework.*;
+import java.util.Arrays;
 import javacard.security.CryptoException;
 import javacard.security.Key;
 import javacard.security.KeyBuilder;
@@ -28,6 +29,7 @@ import org.bouncycastle.crypto.paddings.ISO7816d4Padding;
 import org.bouncycastle.crypto.paddings.PKCS7Padding;
 import org.bouncycastle.crypto.paddings.PaddedBufferedBlockCipher;
 import org.bouncycastle.crypto.paddings.ZeroBytePadding;
+import org.bouncycastle.crypto.params.KeyParameter;
 import org.bouncycastle.crypto.params.ParametersWithIV;
 
 /**
@@ -41,6 +43,19 @@ public class SymmetricCipherImpl extends Cipher {
     BufferedBlockCipher engine;
     boolean isInitialized;
 
+    // State of the card-A read-current-key AES-CBC/NOPAD model. The raw AESEngine
+    // is stateless apart from its schedule, so re-keying it preserves the CBC chain.
+    private SymmetricKeyImpl readKey;
+    private AESEngine readEngine;
+    private boolean readEncrypt;
+    private byte[] readInitialIv;
+    private byte[] readChain;
+    private byte[] readPending;
+    private short readPendingLen;
+    private byte[] readKeyBytes;
+    private final byte[] readInBlock = new byte[16];
+    private final byte[] readOutBlock = new byte[16];
+
 
     public SymmetricCipherImpl(byte algorithm) {
         this.algorithm = algorithm;
@@ -48,7 +63,11 @@ public class SymmetricCipherImpl extends Cipher {
 
     public void init(Key theKey, byte theMode) throws CryptoException {
         selectCipherEngine(theKey);
-        engine.init(theMode == MODE_ENCRYPT, ((SymmetricKeyImpl) theKey).getParameters());
+        if (useReadModel()) {
+            initReadModel((SymmetricKeyImpl) theKey, theMode, null, (short) 0, (short) 0);
+        } else {
+            engine.init(theMode == MODE_ENCRYPT, ((SymmetricKeyImpl) theKey).getParameters());
+        }
         isInitialized = true;
     }
 
@@ -74,7 +93,11 @@ public class SymmetricCipherImpl extends Cipher {
         // internal temporary: not charged applet transient memory (architecture section 8, patch 6)
         byte[] iv = new byte[bLen];
         Util.arrayCopyNonAtomic(bArray, bOff, iv, (short) 0, bLen);
-        engine.init(theMode == MODE_ENCRYPT, new ParametersWithIV(((SymmetricKeyImpl) theKey).getParameters(), iv));
+        if (useReadModel()) {
+            initReadModel((SymmetricKeyImpl) theKey, theMode, iv, (short) 0, (short) iv.length);
+        } else {
+            engine.init(theMode == MODE_ENCRYPT, new ParametersWithIV(((SymmetricKeyImpl) theKey).getParameters(), iv));
+        }
         isInitialized = true;
     }
 
@@ -87,6 +110,9 @@ public class SymmetricCipherImpl extends Cipher {
             CryptoException.throwIt(CryptoException.INVALID_INIT);
         }
 
+        if (useReadModel()) {
+            return doFinalRead(inBuff, inOffset, inLength, outBuff, outOffset);
+        }
         short processedBytes = (short) engine.processBytes(inBuff, inOffset, inLength, outBuff, outOffset);
         try {
             return (short) (engine.doFinal(outBuff, outOffset + processedBytes) + processedBytes);
@@ -100,7 +126,106 @@ public class SymmetricCipherImpl extends Cipher {
         if (!isInitialized) {
             CryptoException.throwIt(CryptoException.INVALID_INIT);
         }
+        if (useReadModel()) {
+            return updateRead(inBuff, inOffset, inLength, outBuff, outOffset);
+        }
         return (short) engine.processBytes(inBuff, inOffset, inLength, outBuff, outOffset);
+    }
+
+    private boolean useReadModel() {
+        return algorithm == ALG_AES_BLOCK_128_CBC_NOPAD && KeySemantics.readCurrentKeys();
+    }
+
+    private void initReadModel(SymmetricKeyImpl key, byte mode, byte[] iv, short ivOff, short ivLen) {
+        if (ivLen != 0 && ivLen != 16) {
+            CryptoException.throwIt(CryptoException.ILLEGAL_VALUE);
+        }
+        readKey = key;
+        readEngine = new AESEngine();
+        readEncrypt = mode == MODE_ENCRYPT;
+        readInitialIv = new byte[16];
+        if (ivLen != 0) {
+            Util.arrayCopyNonAtomic(iv, ivOff, readInitialIv, (short) 0, (short) 16);
+        }
+        readChain = new byte[16];
+        Util.arrayCopyNonAtomic(readInitialIv, (short) 0, readChain, (short) 0, (short) 16);
+        readPending = new byte[16];
+        readPendingLen = 0;
+        readKeyBytes = null;
+        refreshReadKey();
+    }
+
+    /** Re-reads the key object's current bytes, throwing UNINITIALIZED_KEY after clearKey. */
+    private void refreshReadKey() {
+        byte[] current = ((KeyParameter) readKey.getParameters()).getKey();
+        if (!Arrays.equals(current, readKeyBytes)) {
+            readKeyBytes = Arrays.copyOf(current, current.length);
+            readEngine.init(readEncrypt, new KeyParameter(readKeyBytes));
+        }
+    }
+
+    private short updateRead(byte[] inBuff, short inOffset, short inLength, byte[] outBuff, short outOffset) {
+        refreshReadKey();
+        return processRead(inBuff, inOffset, inLength, outBuff, outOffset);
+    }
+
+    private short doFinalRead(byte[] inBuff, short inOffset, short inLength, byte[] outBuff, short outOffset) {
+        refreshReadKey();
+        if ((short) ((readPendingLen + inLength) & 0x0F) != 0) {
+            CryptoException.throwIt(CryptoException.ILLEGAL_USE);
+        }
+        short written = processRead(inBuff, inOffset, inLength, outBuff, outOffset);
+        Util.arrayCopyNonAtomic(readInitialIv, (short) 0, readChain, (short) 0, (short) 16);
+        readPendingLen = 0;
+        return written;
+    }
+
+    /** Processes every complete block available after the pending prefix; returns written bytes. */
+    private short processRead(byte[] inBuff, short inOffset, short inLength, byte[] outBuff, short outOffset) {
+        short written = 0;
+        short pos = inOffset;
+        short left = inLength;
+        if (readPendingLen != 0) {
+            short take = (short) Math.min((short) (16 - readPendingLen), left);
+            Util.arrayCopyNonAtomic(inBuff, pos, readPending, readPendingLen, take);
+            readPendingLen += take;
+            pos += take;
+            left -= take;
+            if (readPendingLen == 16) {
+                processReadBlock(readPending, (short) 0, outBuff, outOffset);
+                written += 16;
+                readPendingLen = 0;
+            }
+        }
+        while (left >= 16) {
+            processReadBlock(inBuff, pos, outBuff, (short) (outOffset + written));
+            written += 16;
+            pos += 16;
+            left -= 16;
+        }
+        if (left != 0) {
+            Util.arrayCopyNonAtomic(inBuff, pos, readPending, (short) 0, left);
+            readPendingLen = left;
+        }
+        return written;
+    }
+
+    private void processReadBlock(byte[] inBuff, short inOffset, byte[] outBuff, short outOffset) {
+        Util.arrayCopyNonAtomic(inBuff, inOffset, readInBlock, (short) 0, (short) 16);
+        if (readEncrypt) {
+            for (short i = 0; i < 16; i++) {
+                readInBlock[i] ^= readChain[i];
+            }
+            readEngine.processBlock(readInBlock, 0, readOutBlock, 0);
+            Util.arrayCopyNonAtomic(readOutBlock, (short) 0, readChain, (short) 0, (short) 16);
+        } else {
+            readEngine.processBlock(readInBlock, 0, readOutBlock, 0);
+            for (short i = 0; i < 16; i++) {
+                readOutBlock[i] ^= readChain[i];
+            }
+            Util.arrayCopyNonAtomic(readInBlock, (short) 0, readChain, (short) 0, (short) 16);
+        }
+        Util.arrayCopyNonAtomic(readOutBlock, (short) 0, outBuff, outOffset, (short) 16);
     }
 
     private void selectCipherEngine(Key theKey) {
