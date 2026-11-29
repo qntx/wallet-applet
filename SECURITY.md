@@ -56,4 +56,7 @@ input stamped by that run. The checker only establishes that the record is consi
 this build — the CAP hash, the five git trees, the commit, the run parameters and the suite
 shape; it cannot establish that a card was used, and nothing signs the record. The `main`
 ruleset (`.github/rulesets/`) requires a pull request and green CI but no second approval, so
-nothing but the maintainer's review stands behind the commit that adds a record.
+nothing but the maintainer's review stands behind the commit that adds a record. The release job
+checks out the full history (`fetch-depth: 0`): the gate's ancestor check of the record's commit
+needs it, and `RecordGateShallowTest` runs the gate from exactly the clone shape the workflow
+declares.
