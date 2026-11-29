@@ -34,12 +34,19 @@ final class Session {
     private static final short O_VERIFIED_SHADOW = 10;
     private static final short O_PENDING_SHADOW = 12;
 
-    /** {@link Mem#W} layout used by {@link #unwrap} and {@link #wrap} (below {@link Mem#W_DER}). */
-    private static final short W_CTR = 0;
+    /**
+     * {@link Mem#W} record layout (below {@link Mem#W_DER}): independent counter loads, IV seed/IV,
+     * the two 8-byte tag slots (CMAC writes 16 bytes; only the first 8 are compared, and the tail
+     * is dead before the next use) and the duplicate ciphertext slot.
+     */
+    private static final short W_CTR1 = 0;
 
-    private static final short W_TAG = 16;
-    private static final short W_IVSEED = 32;
-    private static final short W_IV = 48;
+    private static final short W_CTR2 = 2;
+    private static final short W_IVSEED = 16;
+    private static final short W_IV = 32;
+    private static final short W_TAG1 = 48;
+    private static final short W_TAG2 = 56;
+    private static final short W_CT = 64;
 
     /** {@link Mem#W} layout of {@link #open} (all below {@link Mem#W_DER} = 184). */
     private static final short W_X = 0;
@@ -244,17 +251,24 @@ final class Session {
         }
         byte[] w = mem.W;
         short ctLen = (short) (lc - 8);
-        // tag = CMAC(K_cm, u16(ctr) ‖ ct)[0..8), compared in constant time
-        Util.setShort(w, W_CTR, getWord(O_CTR));
-        cm.update(w, W_CTR, (short) 2);
-        cm.update(buf, ISO7816.OFFSET_CDATA, ctLen);
-        cm.sign(w, (short) 0, (short) 0, w, W_TAG);
-        // the guarded check, evaluated twice, immediately before decryption (§16.2 item 4)
-        short t1 = Bytes.equal(w, W_TAG, buf, (short) (ISO7816.OFFSET_CDATA + ctLen), (short) 8);
+        // tag = CMAC(K_cm, u16(ctr) ‖ ct)[0..8), computed twice independently:
+        // each side loads the counter and the record length itself into its own
+        // pre-filled output slot (§16.2 items 3–4)
+        Util.setShort(w, W_CTR1, getWord(O_CTR));
+        Util.arrayFillNonAtomic(w, W_TAG1, (short) 8, (byte) 0xA5);
+        cm.update(w, W_CTR1, (short) 2);
+        cm.update(buf, ISO7816.OFFSET_CDATA, (short) (lc - 8));
+        cm.sign(w, (short) 0, (short) 0, w, W_TAG1);
+        Util.setShort(w, W_CTR2, getWord(O_CTR));
+        Util.arrayFillNonAtomic(w, W_TAG2, (short) 8, (byte) 0x5A);
+        cm2.update(w, W_CTR2, (short) 2);
+        cm2.update(buf, ISO7816.OFFSET_CDATA, (short) (lc - 8));
+        cm2.sign(w, (short) 0, (short) 0, w, W_TAG2);
+        short t1 = Bytes.equal(w, W_TAG1, buf, (short) (ISO7816.OFFSET_CDATA + ctLen), (short) 8);
         if (t1 != Const.CHECK_OK) {
             tearThrow(ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
         }
-        short t2 = Bytes.equal(w, W_TAG, buf, (short) (ISO7816.OFFSET_CDATA + ctLen), (short) 8);
+        short t2 = Bytes.equal(w, W_TAG2, buf, (short) (ISO7816.OFFSET_CDATA + ctLen), (short) 8);
         if (t2 != Const.CHECK_OK) {
             tearThrow(ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
         }

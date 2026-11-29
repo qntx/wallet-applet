@@ -34,11 +34,16 @@ final class Wallet {
     private static final short W_CT = 112;
     private static final short W_TAG = 176;
     private static final short W_FP = 192;
+    private static final short W_TAG2 = 224;
 
     /** {@link Mem#P} layout: stored tag/fingerprint staging and {@code ID(A)} for CREATE. */
     private static final short P_STAG = 0;
 
     private static final short P_SFP = 16;
+
+    /** VERIFY's second fingerprint output ({@code P[48..80)}), disjoint from the stored-fp read. */
+    private static final short P_FP2 = 48;
+
     private static final short P_IDA = 113;
 
     /** {@link Mem#H} slot of the 49-byte {@code members} staging block of CREATE and T-INSTALL. */
@@ -300,11 +305,12 @@ final class Wallet {
         if (gate(fc) != Const.CHECK_OK) {
             gateFail();
         }
-        // step 7: two independent KDF108+CMAC computations (§16.2 item 3)
-        if (match(w) != Const.CHECK_OK) {
+        // step 7: two independent KDF108+CMAC computations into differently
+        // pre-filled output slots (§16.2 items 3–4)
+        if (match(w, W_TAG, (byte) 0xA5) != Const.CHECK_OK) {
             mismatch(fb);
         }
-        if (match(w) != Const.CHECK_OK) {
+        if (match(w, W_TAG2, (byte) 0x5A) != Const.CHECK_OK) {
             mismatch(fb);
         }
         // step 8: match() has just read the stored ct into W_CT for the CMAC — the
@@ -315,7 +321,7 @@ final class Wallet {
             Bytes.wipe(mem.seed, (short) 0, (short) mem.seed.length);
             ISOException.throwIt(Const.SW_FAULT);
         }
-        if (fingerprint() != Const.CHECK_OK) {
+        if (fingerprint(mem.P, P_FP2, (byte) 0x5A) != Const.CHECK_OK) {
             Bytes.wipe(mem.seed, (short) 0, (short) mem.seed.length);
             ISOException.throwIt(Const.SW_FAULT);
         }
@@ -494,15 +500,17 @@ final class Wallet {
      * {@code tag}, constant time. Loads both {@code K_enc} and {@code K_mac} so a match leaves
      * {@code K_enc} ready for the decryption of step 8.
      */
-    private short match(byte[] w) {
-        Kdf.kdf108(mem, wrapKey, Const.LABEL_WRAP, w, W_H, Const.HASH_LEN, w, W_KEYS);
+    private short match(byte[] w, short tagOff, byte fill) {
+        Kdf.kdf108(
+                mem, mem.verifyMac, wrapKey, Const.LABEL_WRAP, w, W_H, Const.HASH_LEN, w, W_KEYS);
         mem.kEnc.setKey(w, W_KEYS);
         mem.kMac.setKey(w, (short) (W_KEYS + 16));
         state.read(State.OFF_CT, w, W_CT, (short) 64);
-        mem.cmac.init(mem.kMac, Signature.MODE_SIGN);
-        mem.cmac.sign(w, W_CT, (short) 64, w, W_TAG);
+        Util.arrayFillNonAtomic(w, tagOff, (short) 16, fill);
+        mem.verifyMac.init(mem.kMac, Signature.MODE_SIGN);
+        mem.verifyMac.sign(w, W_CT, (short) 64, w, tagOff);
         state.read(State.OFF_TAG, mem.P, P_STAG, (short) 16);
-        return Bytes.equal(w, W_TAG, mem.P, P_STAG, (short) 16);
+        return Bytes.equal(w, tagOff, mem.P, P_STAG, (short) 16);
     }
 
     /** VERIFY step 9–10: {@code f₁ = fb + 1} — {@code f₁ = L} erases, else {@code 63Cx}. */
@@ -519,11 +527,11 @@ final class Wallet {
      * One independent fingerprint check of VERIFY step 8: recomputes {@code SHA-256(label ‖ seed)}
      * into {@code W_FP} and compares with the stored {@code fp}, constant time.
      */
-    private short fingerprint() {
-        byte[] w = mem.W;
-        fpHash(mem.seed, (short) 0, w, W_FP);
+    private short fingerprint(byte[] out, short outOff, byte fill) {
+        Util.arrayFillNonAtomic(out, outOff, Const.HASH_LEN, fill);
+        fpHash(mem.seed, (short) 0, out, outOff);
         state.read(State.OFF_FP, mem.P, P_SFP, Const.HASH_LEN);
-        return Bytes.equal(w, W_FP, mem.P, P_SFP, Const.HASH_LEN);
+        return Bytes.equal(out, outOff, mem.P, P_SFP, Const.HASH_LEN);
     }
 
     /**

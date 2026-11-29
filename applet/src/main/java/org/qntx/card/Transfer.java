@@ -411,16 +411,16 @@ final class Transfer {
         short life = state.life();
         byte[] h = mem.H;
         short ctLen = (short) (dataLen - 16);
-        if (mac(buf, dataOff, ctLen) != Const.CHECK_OK) {
+        if (mac(buf, dataOff, ctLen, false) != Const.CHECK_OK) {
             ISOException.throwIt(ISO7816.SW_WRONG_DATA);
         }
-        // the MAC recomputed immediately before decryption: decryption is in
-        // place, so ct is gone afterwards (§16.2 item 4)
-        if (mac(buf, dataOff, ctLen) != Const.CHECK_OK) {
+        // the second, independent MAC recomputed immediately before decryption:
+        // decryption is in place, so ct is gone afterwards (§16.2 item 4)
+        if (mac(buf, dataOff, ctLen, true) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        mem.aesCbc.init(mem.kTe, Cipher.MODE_DECRYPT, Const.ZEROS, (short) 0, (short) 16);
-        mem.aesCbc.doFinal(buf, dataOff, ctLen, buf, dataOff);
+        mem.xferCbc.init(mem.kTe, Cipher.MODE_DECRYPT, Const.ZEROS, (short) 0, (short) 16);
+        mem.xferCbc.doFinal(buf, dataOff, ctLen, buf, dataOff);
         short payloadLen = Bytes.unpad(buf, dataOff, ctLen);
         // check 2: c is the payload's own count byte, not a length derivation (§9.14)
         short c = (short) (buf[(short) (dataOff + 97)] & 0xFF);
@@ -585,13 +585,17 @@ final class Transfer {
     }
 
     /**
-     * §9.14 check 1: {@code CMAC(K_tm, ct)} into {@link Mem#H}[0..16), compared with the tag in
-     * constant time.
+     * §9.14 check 1: {@code CMAC(K_tm, ct)} into a differently pre-filled {@link Mem#H} slot — the
+     * first computation {@code H[0..16)} with {@code xferMac}, the second {@code H[16..32)} with
+     * {@code xferMac2} — each compared with the received tag in constant time (§16.2 item 4).
      */
-    private short mac(byte[] buf, short ctOff, short ctLen) {
-        mem.cmac.init(mem.kTm, Signature.MODE_SIGN);
-        mem.cmac.sign(buf, ctOff, ctLen, mem.H, (short) 0);
-        return Bytes.equal(mem.H, (short) 0, buf, (short) (ctOff + ctLen), (short) 16);
+    private short mac(byte[] buf, short ctOff, short ctLen, boolean second) {
+        short out = second ? (short) 16 : (short) 0;
+        Util.arrayFillNonAtomic(mem.H, out, (short) 16, second ? (byte) 0x5A : (byte) 0xA5);
+        Signature engine = second ? mem.xferMac2 : mem.xferMac;
+        engine.init(mem.kTm, Signature.MODE_SIGN);
+        engine.sign(buf, ctOff, ctLen, mem.H, out);
+        return Bytes.equal(mem.H, out, buf, (short) (ctOff + ctLen), (short) 16);
     }
 
     /**
