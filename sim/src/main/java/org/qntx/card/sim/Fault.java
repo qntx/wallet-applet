@@ -102,6 +102,10 @@ public final class Fault {
     private static int ecdsaCalls;
     private static int verifyTrueArmed;
     private static int verifyTrueSeen;
+    private static int digestLengthArmed;
+    private static int digestLengthSeen;
+    private static short digestLengthValue;
+    private static byte[] digestLengthMatch;
     private static long hitBudget;
     private static long hits;
 
@@ -216,6 +220,50 @@ public final class Fault {
     }
 
     /**
+     * Makes the {@code nth} {@code MessageDigest.update}/{@code doFinal} call — counted since
+     * arming across the simulator's wrapped digest engines — receive {@code value} as its length
+     * argument. This is the minimal argument-fault API for nonce-input rows that zero or
+     * sign-corrupt a length; the instruction weave can skip the whole call but cannot rewrite one
+     * operand.
+     */
+    public static void armDigestLength(int nth, short value) {
+        digestLengthArmed = nth;
+        digestLengthSeen = 0;
+        digestLengthValue = value;
+        active = true;
+    }
+
+    /** Arms the first digest update/final input whose region equals {@code match} byte for byte. */
+    public static void armDigestLength(byte[] match, short value) {
+        digestLengthMatch = match.clone();
+        digestLengthValue = value;
+        active = true;
+    }
+
+    /** The digest input length after an armed argument fault, or {@code length} unchanged. */
+    static short digestLength(byte[] input, short offset, short length) {
+        if (digestLengthMatch != null
+                && length == digestLengthMatch.length
+                && regionEquals(input, offset, digestLengthMatch)) {
+            digestLengthMatch = null;
+            return digestLengthValue;
+        }
+        if (digestLengthArmed != 0 && ++digestLengthSeen == digestLengthArmed) {
+            return digestLengthValue;
+        }
+        return length;
+    }
+
+    private static boolean regionEquals(byte[] input, short offset, byte[] match) {
+        for (int i = 0; i < match.length; i++) {
+            if (input[offset + i] != match[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * Makes the {@code nth} {@code verify}/{@code verifyPreComputedHash} call — counted since
      * arming across every wrapped {@code ALG_ECDSA_SHA_256} engine — return {@code true} regardless
      * of the signature: a data fault on the verification result. {@code nth = 0} faults every call.
@@ -254,6 +302,13 @@ public final class Fault {
         return Collections.unmodifiableMap(sites);
     }
 
+    /**
+     * A stable copy of {@link #siteCounts}; the live map mutates even while test code iterates it.
+     */
+    public static Map<String, Integer> siteSnapshot() {
+        return Map.copyOf(sites);
+    }
+
     /** Disarms every method and site and clears the call and site counters. */
     public static void reset() {
         armed.clear();
@@ -265,6 +320,9 @@ public final class Fault {
         ecdsaFlipArmed = 0;
         verifyTrueArmed = 0;
         verifyTrueSeen = 0;
+        digestLengthArmed = 0;
+        digestLengthSeen = 0;
+        digestLengthMatch = null;
         hitBudget = 0;
         hits = 0;
     }
