@@ -321,8 +321,9 @@ final class Const {
     static final short HASH_LEN = 32;
 
     /**
-     * Read-only zero block for overwriting key material ({@code setKey}/{@code setS}); the platform
-     * has no {@code clearKey} (architecture.md §4). Never written.
+     * Read-only zero block for zero IVs, state clears and modular subtraction. Key material is
+     * never overwritten with it: rule-B wipes use fresh random material instead (§16.2 item 2).
+     * Never written.
      */
     static final byte[] ZEROS = new byte[32];
 }

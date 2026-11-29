@@ -161,9 +161,11 @@ final class Secp256k1 {
         return mem.plainXy.generateSecret(point, pOff, Const.POINT_LEN, out, oOff);
     }
 
-    /** Overwrites the transient scalar slot; no {@code clearKey} anywhere (architecture.md §4). */
+    /** Random-overwrites the transient scalar slot (§16.2 item 2). */
     void wipeScalar() {
-        ephKey.setS(Const.ZEROS, (short) 0, (short) 32);
+        mem.random.nextBytes(mem.burn, (short) 0, (short) 32);
+        ephKey.setS(mem.burn, (short) 0, (short) 32);
+        Bytes.wipe(mem.burn, (short) 0, (short) 32);
     }
 
     /**
@@ -179,7 +181,7 @@ final class Secp256k1 {
             mem.paceGm.init(ephKey);
             return mem.paceGm.generateSecret(h, hOff, Const.POINT_LEN, out, oOff);
         } finally {
-            ephKey.setS(Const.ZEROS, (short) 0, (short) 32);
+            wipeScalar();
         }
     }
 
@@ -195,7 +197,7 @@ final class Secp256k1 {
             short derLen = ecdsa.signPreComputedHash(hash, hOff, Const.HASH_LEN, mem.W, Mem.W_DER);
             derToRs(mem.W, Mem.W_DER, derLen, rs, rsOff);
         } finally {
-            ephKey.setS(Const.ZEROS, (short) 0, (short) 32);
+            wipeScalar();
         }
     }
 

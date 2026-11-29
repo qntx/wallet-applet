@@ -98,6 +98,13 @@ final class Wei25519 {
         scalarKey.setK((short) 1);
     }
 
+    /** Random-overwrites the transient scalar slot (§16.2 item 2). */
+    private void wipeScalar() {
+        mem.random.nextBytes(mem.burn, (short) 0, (short) 32);
+        scalarKey.setS(mem.burn, (short) 0, (short) 32);
+        Bytes.wipe(mem.burn, (short) 0, (short) 32);
+    }
+
     /**
      * {@code out = 04 ‖ X ‖ Y} of {@code scalar·G_W} (§10.4), the affine point behind {@code W(A) =
      * X ‖ Y}; {@code scalar} is a 32-byte big-endian value already reduced below {@code ℓ}. The
@@ -109,7 +116,7 @@ final class Wei25519 {
             mem.plainXy.init(scalarKey);
             return mem.plainXy.generateSecret(G, (short) 0, Const.POINT_LEN, out, oOff);
         } finally {
-            scalarKey.setS(Const.ZEROS, (short) 0, (short) 32);
+            wipeScalar();
         }
     }
 
@@ -124,7 +131,7 @@ final class Wei25519 {
             mem.plainXy.init(scalarKey);
             return mem.plainXy.generateSecret(point, pOff, Const.POINT_LEN, out, oOff);
         } finally {
-            scalarKey.setS(Const.ZEROS, (short) 0, (short) 32);
+            wipeScalar();
         }
     }
 
@@ -139,7 +146,7 @@ final class Wei25519 {
             mem.paceGm.init(scalarKey);
             return mem.paceGm.generateSecret(h, hOff, Const.POINT_LEN, out, oOff);
         } finally {
-            scalarKey.setS(Const.ZEROS, (short) 0, (short) 32);
+            wipeScalar();
         }
     }
 }

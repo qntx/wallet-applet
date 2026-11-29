@@ -80,6 +80,9 @@ final class Mem {
      */
     final byte[] edStream;
 
+    /** Random burn material for the key wipes of §16.2 item 2. */
+    final byte[] burn;
+
     /**
      * The pending export/import encryption and MAC keys of §9.13–§9.14 and the 16-byte pending
      * sender card ID (architecture.md §5.1 {@code Transfer} row). Session state like {@link
@@ -132,16 +135,28 @@ final class Mem {
     }
 
     /**
-     * Per-command scratch only: {@code P}, {@code W}, {@code H}, {@code N} and the wrap keys
-     * (overwritten, never {@code clearKey}; architecture.md §4). Session state — {@code seed} and
-     * the caches — is wiped by its owners and by teardown, not here.
+     * Per-command scratch only: {@code P}, {@code W}, {@code H}, {@code N} and the wrap keys,
+     * random-overwritten then cleared (§16.2 item 2). Session state — {@code seed} and the caches —
+     * is wiped by its owners and by teardown, not here.
      */
     void wipeScratch() {
         Bytes.wipe(P, (short) 0, (short) P.length);
         Bytes.wipe(W, (short) 0, (short) W.length);
         Bytes.wipe(H, (short) 0, (short) H.length);
         Bytes.wipe(N, (short) 0, (short) N.length);
-        kEnc.setKey(Const.ZEROS, (short) 0);
-        kMac.setKey(Const.ZEROS, (short) 0);
+        wipeKey(kEnc);
+        wipeKey(kMac);
+    }
+
+    /**
+     * Rule-B wipe of an AES key (§16.2 item 2): overwrite it with fresh random material, erase the
+     * burn copy, then clear the key object — no constant ever becomes a key value and the object is
+     * left uninitialised.
+     */
+    void wipeKey(AESKey key) {
+        random.nextBytes(burn, (short) 0, Const.AES_KEY_LEN);
+        key.setKey(burn, (short) 0);
+        Bytes.wipe(burn, (short) 0, Const.AES_KEY_LEN);
+        key.clearKey();
     }
 }

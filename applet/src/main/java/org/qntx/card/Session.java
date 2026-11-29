@@ -345,11 +345,12 @@ final class Session {
     /**
      * §8.5: wipes, in spec order, the {@code verified} flag, the session seed, the derivation
      * caches, the pending state (its transfer keys overwritten with fresh random values, §16.2 item
-     * 4), {@code waited}, the four session keys (overwritten, never {@code clearKey}; architecture
-     * §4), {@code ctr} and the open flag. If a session was open, {@link #initEngines} then re-arms
-     * the record engines on the zeroed keys so no engine keeps a session-key schedule past the
-     * session (§16.3); a teardown with nothing to tear down (e.g. a bare SELECT) skips it.
-     * Idempotent; also runs in {@code select()} and OPEN without relying on deselection.
+     * 4), {@code waited}, the four session keys (random-overwritten, engines re-armed, then {@code
+     * clearKey()}; §16.2 item 2), {@code ctr} and the open flag. If a session was open, {@link
+     * #initEngines} re-arms the record engines on the random replacement keys before the key
+     * objects are cleared, so no engine keeps a session-key schedule past the session (§16.3); a
+     * teardown with nothing to tear down (e.g. a bare SELECT) skips it. Idempotent; also runs in
+     * {@code select()} and OPEN without relying on deselection.
      */
     void teardown() {
         short wasOpen = getWord(O_OPEN);
@@ -361,15 +362,19 @@ final class Session {
         // the Ed25519 stream, the pending export and import states (§8.5)
         endPending();
         setWord(O_WAITED, (short) 0);
-        kce.setKey(Const.ZEROS, (short) 0);
-        kcm.setKey(Const.ZEROS, (short) 0);
-        kre.setKey(Const.ZEROS, (short) 0);
-        krm.setKey(Const.ZEROS, (short) 0);
+        burnKey(kce);
+        burnKey(kcm);
+        burnKey(kre);
+        burnKey(krm);
         setWord(O_CTR, (short) 0);
         setWord(O_OPEN, (short) 0);
         if (wasOpen == Const.SESSION_OPEN) {
             initEngines();
         }
+        kce.clearKey();
+        kcm.clearKey();
+        kre.clearKey();
+        krm.clearKey();
     }
 
     /** Coded read of {@code verified}: {@code 0x0000} is the safe cleared state (§16.2 item 1). */
@@ -533,10 +538,8 @@ final class Session {
         // random values, never a constant, so a pending check bypassed by a fault
         // encrypts/MACs under unknown keys (§16.2 item 4); sender stages them and
         // is wiped right after
-        mem.random.nextBytes(mem.sender, (short) 0, (short) 16);
-        mem.kTe.setKey(mem.sender, (short) 0);
-        mem.random.nextBytes(mem.sender, (short) 0, (short) 16);
-        mem.kTm.setKey(mem.sender, (short) 0);
+        mem.wipeKey(mem.kTe);
+        mem.wipeKey(mem.kTm);
         Bytes.wipe(mem.sender, (short) 0, (short) mem.sender.length);
         setWord(O_PENDING, (short) 0);
         setWord(O_PENDING_SHADOW, (short) 0);
@@ -550,6 +553,15 @@ final class Session {
         }
         ISOException.throwIt(Const.SW_FAULT);
         return 0;
+    }
+
+    /**
+     * Random-overwrites a session key without clearing it (teardown's engine re-arm, §16.2 item 2).
+     */
+    private void burnKey(AESKey key) {
+        mem.random.nextBytes(mem.burn, (short) 0, Const.AES_KEY_LEN);
+        key.setKey(mem.burn, (short) 0);
+        Bytes.wipe(mem.burn, (short) 0, Const.AES_KEY_LEN);
     }
 
     /** §8.3 steps 2–5 and corrupt coded words: teardown, then the outer status. */
