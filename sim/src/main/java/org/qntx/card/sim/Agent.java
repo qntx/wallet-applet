@@ -172,6 +172,10 @@ public final class Agent {
         private final Set<String> dsa;
         private final boolean ext;
 
+        AppletTransformer(Set<String> packages, boolean sites, Set<String> dsa) {
+            this(packages, sites, dsa, false);
+        }
+
         AppletTransformer(Set<String> packages, boolean sites, Set<String> dsa, boolean ext) {
             this.packages = packages;
             this.sites = sites;
@@ -384,7 +388,7 @@ public final class Agent {
                 if (e1 != null && e2 != null) {
                     pair = new Object[] {builder.newLabel(), builder.newLabel(), first, next};
                     String key = keyPrefix + "#k" + (++pairIndex);
-                    siteKinds.put(key, "k");
+                    siteKinds.put(key, "k:" + first.opcode() + "+" + next.opcode());
                     builder.ldc(key);
                     builder.invokestatic(
                             FAULT, "site", MethodTypeDesc.ofDescriptor("(Ljava/lang/String;)I"));
@@ -645,7 +649,8 @@ public final class Agent {
          */
         private void weaveHandle(CodeBuilder builder, FieldInstruction field) {
             String key = keyPrefix + "#h" + (++handleIndex);
-            siteKinds.put(key, "h");
+            // the kind names the field so a triaged row reads without a disassembler
+            siteKinds.put(key, "h:" + field.owner().asInternalName() + "." + field.name());
             if (field.opcode() == Opcode.GETFIELD) {
                 builder.dup();
                 builder.with(field);
