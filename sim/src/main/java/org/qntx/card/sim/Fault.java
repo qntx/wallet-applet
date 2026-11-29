@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.qntx.card.sim;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import javacard.security.CryptoException;
@@ -65,6 +67,9 @@ public final class Fault {
     public static final int SITE_FLIP = 8;
 
     /** The {@link #calls} key the ECDSA verify wrapper counts under. */
+    /** Handle site: the {@code value}-th other field of the same owner and declared type. */
+    public static final int SITE_HANDLE = 9;
+
     public static final String ECDSA_VERIFY = "ECDSA.verify";
 
     /**
@@ -94,6 +99,8 @@ public final class Fault {
     private static final Map<String, Integer> counts = new HashMap<>();
     private static final Map<String, SiteSlot> armedSites = new HashMap<>();
     private static final Map<String, Integer> sites = new HashMap<>();
+    private static final Map<String, Integer> handleCounts = new HashMap<>();
+    private static final Map<String, List<java.lang.reflect.Field>> handleFields = new HashMap<>();
     private static volatile boolean active;
     private static int storeArmed;
     private static int storeSeen;
@@ -383,6 +390,65 @@ public final class Fault {
             return s.mode;
         }
         return ++s.seen == s.nth ? s.mode : 0;
+    }
+
+    /**
+     * The woven guard of a handle site (a reference getfield/getstatic): the loaded {@code value},
+     * or on the armed {@link #SITE_HANDLE} occurrence the value of the {@code value}-th other field
+     * of {@code owner} with the same declared type and staticness (sorted by name; review4 HANDLE).
+     */
+    public static Object handle(
+            Object value, Object obj, Class<?> owner, String field, String key) {
+        if (!active) {
+            return value;
+        }
+        hit();
+        sites.merge(key, 1, Integer::sum);
+        List<java.lang.reflect.Field> cands = handleCandidates(owner, field);
+        handleCounts.putIfAbsent(key, cands.size());
+        SiteSlot s = armedSites.get(key);
+        if (s == null || s.mode != SITE_HANDLE || (s.nth != 0 && ++s.seen != s.nth)) {
+            return value;
+        }
+        int idx = s.value - 1;
+        if (idx < 0 || idx >= cands.size()) {
+            return value;
+        }
+        try {
+            return cands.get(idx).get(obj);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** The number of substitution candidates of a handle site seen executing (0 if none). */
+    public static int handleCount(String key) {
+        return handleCounts.getOrDefault(key, 0);
+    }
+
+    private static List<java.lang.reflect.Field> handleCandidates(Class<?> owner, String field) {
+        return handleFields.computeIfAbsent(
+                owner.getName() + "." + field,
+                k -> {
+                    try {
+                        java.lang.reflect.Field f = owner.getDeclaredField(field);
+                        boolean st = java.lang.reflect.Modifier.isStatic(f.getModifiers());
+                        List<java.lang.reflect.Field> out = new ArrayList<>();
+                        for (java.lang.reflect.Field c : owner.getDeclaredFields()) {
+                            if (!c.getName().equals(field)
+                                    && c.getType() == f.getType()
+                                    && java.lang.reflect.Modifier.isStatic(c.getModifiers())
+                                            == st) {
+                                c.setAccessible(true);
+                                out.add(c);
+                            }
+                        }
+                        out.sort(java.util.Comparator.comparing(java.lang.reflect.Field::getName));
+                        return out;
+                    } catch (NoSuchFieldException e) {
+                        return List.of();
+                    }
+                });
     }
 
     /**
