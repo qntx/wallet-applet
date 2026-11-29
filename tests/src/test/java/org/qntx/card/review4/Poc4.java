@@ -5,11 +5,16 @@ package org.qntx.card.review4;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.MethodModel;
+import java.lang.classfile.Opcode;
 import java.lang.classfile.TypeKind;
 import java.lang.classfile.instruction.ArrayLoadInstruction;
+import java.lang.classfile.instruction.ArrayStoreInstruction;
 import java.lang.classfile.instruction.ConstantInstruction;
+import java.lang.classfile.instruction.IncrementInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.classfile.instruction.LoadInstruction;
+import java.lang.classfile.instruction.OperatorInstruction;
+import java.lang.classfile.instruction.StoreInstruction;
 import java.lang.management.ManagementFactory;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
@@ -278,6 +283,71 @@ public final class Poc4 {
         }
         throw new IllegalStateException(
                 "no data load of slot " + slot + " in " + binaryName + "." + method);
+    }
+
+    /**
+     * Locates the first byte/short/char array-store site after the {@code occurrence}-th {@code
+     * opcode} operator, numbered exactly as the agent numbers {@code #s<k>} store sites. Used for
+     * the one-byte XOR stores of the nonce loops without hard-coding bytecode ordinals.
+     */
+    public static Site arrayStoreAfter(
+            String binaryName, String method, Opcode opcode, int occurrence) {
+        String resource = binaryName.replace('.', '/') + ".class";
+        byte[] bytes;
+        try (var in = Poc4.class.getClassLoader().getResourceAsStream(resource)) {
+            if (in == null) throw new IllegalStateException("no resource " + resource);
+            bytes = in.readAllBytes();
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException(e);
+        }
+        ClassModel model = ClassFile.of().parse(bytes);
+        String simple = binaryName.substring(binaryName.lastIndexOf('.') + 1);
+        int overloads = 0;
+        for (MethodModel m : model.methods()) {
+            if (m.methodName().stringValue().equals(method)) overloads++;
+        }
+        for (MethodModel m : model.methods()) {
+            if (!m.methodName().stringValue().equals(method)) continue;
+            String prefix =
+                    simple
+                            + "."
+                            + method
+                            + (overloads > 1
+                                    ? "#d"
+                                            + Integer.toHexString(
+                                                    m.methodType().stringValue().hashCode())
+                                    : "");
+            int storeIndex = 0;
+            int operators = 0;
+            for (var el : m.code().orElseThrow().elementList()) {
+                boolean store =
+                        switch (el) {
+                            case StoreInstruction st -> st.typeKind().asLoadable() == TypeKind.INT;
+                            case IncrementInstruction inc -> true;
+                            case ArrayStoreInstruction ast ->
+                                    ast.opcode() == Opcode.BASTORE
+                                            || ast.opcode() == Opcode.SASTORE
+                                            || ast.opcode() == Opcode.CASTORE;
+                            default -> false;
+                        };
+                if (store) storeIndex++;
+                if (el instanceof OperatorInstruction op && op.opcode() == opcode) {
+                    operators++;
+                    continue;
+                }
+                if (operators >= occurrence
+                        && el instanceof ArrayStoreInstruction ast
+                        && (ast.opcode() == Opcode.BASTORE
+                                || ast.opcode() == Opcode.SASTORE
+                                || ast.opcode() == Opcode.CASTORE)) {
+                    return new Site(
+                            prefix + "#s" + storeIndex, "array", "store", ast.opcode().name());
+                }
+            }
+            break;
+        }
+        throw new IllegalStateException(
+                "no array store after " + opcode + " in " + binaryName + "." + method);
     }
 
     /**

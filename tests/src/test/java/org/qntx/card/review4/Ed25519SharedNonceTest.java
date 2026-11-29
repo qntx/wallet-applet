@@ -38,8 +38,8 @@ final class Ed25519SharedNonceTest {
     private static final long[] PATH = {0x8000002cL, 0x800001f5L, 0x80000000L, 0x80000000L};
     private static final byte[] MSG1 = H4.sha256(H4.ascii("review4-sd-1"));
     private static final byte[] MSG2 = H4.sha256(H4.ascii("review4-sd-2"));
-    private static final String SITE = "Ed25519.begin#d36";
-    private static final int NTH = 2;
+    // the first increment call of the second begin (two calls happen in the first begin)
+    private static final int NTH = 3;
 
     @Test
     void sharedNonceReleasesTheScalar() throws Exception {
@@ -50,12 +50,13 @@ final class Ed25519SharedNonceTest {
         assertEquals("true", v.get("CONTROL_SIG1_VALID"), r.out());
         assertEquals("true", v.get("CONTROL_SIG2_VALID"), r.out());
         assertEquals("false", v.get("CONTROL_SAME_R"), r.out());
+        // the same counter fault is now refused before the second signature exists
         assertEquals("true", v.get("FAULT_SIG1_VALID"), r.out());
-        assertEquals("true", v.get("FAULT_SIG2_VALID"), r.out());
-        assertEquals("true", v.get("FAULT_SAME_R"), r.out());
-        assertEquals("true", v.get("FAULT_AREC_EQ_A"), r.out());
+        assertEquals("false", v.get("FAULT_SIG2_VALID"), r.out());
+        assertEquals("false", v.get("FAULT_SAME_R"), r.out());
+        assertEquals("false", v.get("FAULT_AREC_EQ_A"), r.out());
         assertEquals("true", v.get("REAL_SIG1_VALID"), r.out());
-        assertEquals("true", v.get("REAL_SIG2_VALID"), r.out());
+        assertEquals("false", v.get("REAL_SIG2_VALID"), r.out());
         assertEquals("false", v.get("REAL_SAME_R"), r.out());
     }
 
@@ -75,7 +76,11 @@ final class Ed25519SharedNonceTest {
 
     public static void main(String[] args) {
         System.out.println("SITE_WEAVING=" + Agent.siteWeaving());
-        System.out.println("SITE=" + SITE + " (BALOAD of n[i] in n[i]++, Ed25519.java:113)");
+        Poc4.Site counterStore =
+                Poc4.arrayStoreAfter(
+                        "org.qntx.card.Ed25519", "inc", java.lang.classfile.Opcode.IADD, 1);
+        System.out.println(
+                "SITE=" + counterStore.key() + " (BASTORE of n[i] in n[i]++, Ed25519.inc)");
         System.out.println("NTH=" + NTH);
         byte[] rng = new byte[96];
         for (int i = 0; i < rng.length; i++) rng[i] = (byte) (0xB1 + i);
@@ -95,7 +100,7 @@ final class Ed25519SharedNonceTest {
         Rng.fix(rng);
         World faulted = setup();
         Fault.reset();
-        Fault.armSite(SITE, NTH, Fault.SITE_FLIP);
+        Fault.armSite(counterStore.key(), NTH, Fault.SITE_SKIP);
         SignPair f = signPair(faulted);
         report("FAULT", f, faulted.encA);
         System.out.println("N1=" + f.n1);
@@ -109,7 +114,7 @@ final class Ed25519SharedNonceTest {
         Rng.reset();
         World real = setup();
         Fault.reset();
-        Fault.armSite(SITE, NTH, Fault.SITE_FLIP);
+        Fault.armSite(counterStore.key(), NTH, Fault.SITE_SKIP);
         SignPair q = signPair(real);
         report("REAL", q, real.encA);
         System.out.println("REAL_N1=" + q.n1);
@@ -152,15 +157,19 @@ final class Ed25519SharedNonceTest {
 
     private static void report(String tag, SignPair p, byte[] encA) {
         boolean ok = p.s1 != null && p.s2 != null;
-        System.out.println(tag + "_SIG1_VALID=" + (ok && H4.ed25519Verify(encA, MSG1, p.s1)));
-        System.out.println(tag + "_SIG2_VALID=" + (ok && H4.ed25519Verify(encA, MSG2, p.s2)));
+        System.out.println(
+                tag + "_SIG1_VALID=" + (p.s1 != null && H4.ed25519Verify(encA, MSG1, p.s1)));
+        System.out.println(
+                tag + "_SIG2_VALID=" + (p.s2 != null && H4.ed25519Verify(encA, MSG2, p.s2)));
         boolean same =
                 ok
                         && Arrays.equals(
                                 Arrays.copyOfRange(p.s1, 0, 32), Arrays.copyOfRange(p.s2, 0, 32));
         System.out.println(tag + "_SAME_R=" + same);
-        if (ok) {
+        if (p.s1 != null) {
             System.out.println(tag + "_R1=" + H4.hex(Arrays.copyOfRange(p.s1, 0, 32)));
+        }
+        if (p.s2 != null) {
             System.out.println(tag + "_R2=" + H4.hex(Arrays.copyOfRange(p.s2, 0, 32)));
         }
     }

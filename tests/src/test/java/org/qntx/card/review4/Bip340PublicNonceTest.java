@@ -18,10 +18,10 @@ import org.qntx.card.sim.Fault;
  * tweaked leaf key and, by public BIP-32 derivation, the parent key. The card's self-verification
  * does not notice: the signature is valid.
  *
- * <p>This test asserts the CURRENT faulty behaviour; invert after the fix. The scenario runs in a
- * child JVM because the {@code sites} weave is not part of the normal {@code :tests:test} run; the
- * child prints {@code KEY=value} lines (all observed values) and the assertions below check them.
- * Oracles are recomputed by the review4 host (H4), never taken from the applet's own output.
+ * <p>After rule C the same skipped update is refused: the second nonce derivation, which loads
+ * {@code t_aux} itself, disagrees before any signature exists. The scenario runs in a child JVM
+ * because the {@code sites} weave is not part of the normal {@code :tests:test} run. Oracles are
+ * recomputed by the review4 host (H4), never taken from the applet's own output.
  */
 final class Bip340PublicNonceTest {
 
@@ -35,7 +35,7 @@ final class Bip340PublicNonceTest {
 
     @Test
     void skippedNonceInputReleasesTheKeys() throws Exception {
-        Poc4.ChildOut r = Poc4.child(Bip340PublicNonceTest.class);
+        Poc4.ChildOut r = Poc4.child(Bip340PublicNonceTest.class, ";dsa=Bip340");
         Poc4.saveEvidence(getClass().getSimpleName(), r.out());
         Map<String, String> v = r.values();
         assertEquals(0, r.exit(), r.out());
@@ -44,13 +44,12 @@ final class Bip340PublicNonceTest {
         assertEquals("true", v.get("CONTROL_SIG2_VALID"), r.out());
         assertEquals("true", v.get("CONTROL_SIGS_DIFFER"), r.out());
         assertEquals("false", v.get("CONTROL_RX_EQ_KPUB"), r.out());
-        // the faulted signature: still 9000, still valid — and it releases the key
-        assertEquals("9000", v.get("SW"), r.out());
-        assertEquals("true", v.get("SIG_VALID"), r.out());
-        assertEquals("true", v.get("RX_EQ_KPUB"), r.out());
-        assertEquals("true", v.get("DREC_EQ_D"), r.out());
-        assertEquals("true", v.get("PARENT_EQ"), r.out());
-        assertEquals("true", v.get("PARENT_PUB_EQ"), r.out());
+        // the same fault now ends in 6F00 before a byte of signature exists
+        assertEquals("6f00", v.get("SW"), r.out());
+        assertEquals("<no data>", v.get("SIG"), r.out());
+        assertEquals("6f00", v.get("XOR_SW"), r.out());
+        assertEquals(null, v.get("SIG_VALID"), r.out());
+        assertEquals(null, v.get("RX_EQ_KPUB"), r.out());
     }
 
     public static void main(String[] args) {
@@ -107,6 +106,27 @@ final class Bip340PublicNonceTest {
         System.out.println(
                 "CONTROL_RX_EQ_KPUB="
                         + Arrays.equals(H4.be32(rPub.x()), Arrays.copyOfRange(sig1.data(), 0, 32)));
+
+        // constant-RNG model, first sign: skipping one byte store of the t_aux XOR loop is
+        // caught by the second derivation. The probe uses its own card because the fault tears
+        // the session down; the original update-skip probe below stays the finding's exact row.
+        Poc4.Site xorStore =
+                Poc4.arrayStoreAfter(
+                        "org.qntx.card.Bip340", "sign", java.lang.classfile.Opcode.IXOR, 1);
+        SimTransport txXor = new SimTransport(ndef());
+        Card4 cardXor = new Card4(txXor);
+        cardXor.select();
+        cardXor.factoryInit();
+        cardXor.personalize(ca);
+        Session4 sXor = new Session4(txXor);
+        sXor.open(ca.publicKey());
+        sXor.create(0x01, H4.cat(ACCESS_HASH, SEED));
+        Fault.reset();
+        Fault.armSite(xorStore.key(), 1, Fault.SITE_SKIP);
+        Session4.R4 xorSign = sXor.signBip340(MSG, tweak, PATH);
+        System.out.println("XOR_SITE=" + xorStore.key());
+        System.out.println("XOR_SW=" + String.format("%04x", xorSign.sw()));
+        Fault.reset();
 
         // the fault: the t_aux update of the nonce hash is skipped once
         Fault.armSite(site.key(), 1, Fault.SITE_SKIP);
