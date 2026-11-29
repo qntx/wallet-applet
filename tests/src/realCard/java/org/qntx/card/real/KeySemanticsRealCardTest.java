@@ -24,9 +24,9 @@ import org.qntx.card.tests.Vecs;
  */
 final class KeySemanticsRealCardTest {
     private static final byte[] K1 = Vecs.unhex("2b7e151628aed2a6abf7158809cf4f3c");
-    private static final byte[] K2 = Vecs.unhex("000102030405060708090a0b0c0d0e0f10");
+    private static final byte[] K2 = Vecs.unhex("000102030405060708090a0b0c0d0e0f");
     private static final byte[] ZERO16 = new byte[16];
-    private static final byte[] X = Vecs.unhex("6bc1bee22e409f96e93d7e117393172a10");
+    private static final byte[] X = Vecs.unhex("6bc1bee22e409f96e93d7e117393172a");
     private static final StringBuilder LOG = new StringBuilder();
 
     private static byte[] apdu(int p1, byte[] data) {
