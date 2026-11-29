@@ -56,6 +56,13 @@ final class Wallet {
      */
     private static final short H_SEED = 0;
 
+    /** {@link #wrapCheck} buffers: decrypted seed, re-derived keys, recomputed tag; second fp. */
+    private static final short H_CHK_SEED = 64;
+
+    private static final short H_CHK_KEYS = 128;
+    private static final short H_CHK_TAG = 160;
+    private static final short P_CHK_FP = 0;
+
     private final Mem mem;
     private final State state;
     private final Session session;
@@ -574,6 +581,53 @@ final class Wallet {
         mem.storeMac.init(mem.kMac, Signature.MODE_SIGN);
         mem.storeMac.sign(w, W_CT, (short) 64, w, W_TAG);
         fpHash(seed, sOff, w, W_FP);
+        wrapCheck(seed, sOff);
+    }
+
+    /**
+     * The new wrap is opened again before the transaction that stores it (§16.2 item 10): the
+     * {@code VERIFY} engines — independent of the storage engines that produced it — re-derive the
+     * keys from the staged access hash and the new wrap key, recompute the tag, decrypt the
+     * ciphertext and re-hash the fingerprint, each into its own pre-filled buffer ({@code
+     * H[64..176)}, {@code P[0..32)}, free in all three callers once the members block is staged in
+     * {@code H[0..49)}) and compared with what {@link #wrap} produced and with the seed it wrapped.
+     * Every operand loads its array itself, so one substituted reference makes the operands differ.
+     */
+    private void wrapCheck(byte[] seed, short sOff) {
+        Util.arrayFillNonAtomic(mem.H, H_CHK_SEED, (short) 112, (byte) 0xA5);
+        Util.arrayFillNonAtomic(mem.P, P_CHK_FP, Const.HASH_LEN, (byte) 0x5A);
+        mem.kMac.setKey(mem.W, W_NEWKEY);
+        Kdf.kdf108(
+                mem,
+                mem.verifyMac,
+                mem.kMac,
+                Const.LABEL_WRAP,
+                mem.W,
+                W_H,
+                Const.HASH_LEN,
+                mem.H,
+                H_CHK_KEYS);
+        if (Bytes.equal(mem.H, H_CHK_KEYS, mem.W, W_KEYS, Const.HASH_LEN) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        mem.kEnc.setKey(mem.H, H_CHK_KEYS);
+        mem.kMac.setKey(mem.H, (short) (H_CHK_KEYS + 16));
+        mem.verifyMac.init(mem.kMac, Signature.MODE_SIGN);
+        mem.verifyMac.sign(mem.W, W_CT, (short) 64, mem.H, H_CHK_TAG);
+        if (Bytes.equal(mem.H, H_CHK_TAG, mem.W, W_TAG, (short) 16) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        mem.verifyCbc.init(mem.kEnc, Cipher.MODE_DECRYPT, Const.ZEROS, (short) 0, (short) 16);
+        mem.verifyCbc.doFinal(mem.W, W_CT, (short) 64, mem.H, H_CHK_SEED);
+        if (Bytes.equal(mem.H, H_CHK_SEED, seed, sOff, (short) 64) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        fpHash(mem.H, H_CHK_SEED, mem.P, P_CHK_FP);
+        if (Bytes.equal(mem.P, P_CHK_FP, mem.W, W_FP, Const.HASH_LEN) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        Bytes.wipe(mem.H, H_CHK_SEED, (short) 112);
+        Bytes.wipe(mem.P, P_CHK_FP, Const.HASH_LEN);
     }
 
     /**

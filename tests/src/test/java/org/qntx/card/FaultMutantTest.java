@@ -969,9 +969,9 @@ final class FaultMutantTest {
         // walletInfo = pubkey(33) ‖ origin(1) ‖ c(1) ‖ ID(A)
         assertArrayEquals(Vecs.symbol("id.self", c, a), Arrays.copyOfRange(r.data(), 35, 51));
         assertEquals(
-                2,
+                3,
                 card.resets(javacard.security.MessageDigest.ALG_SHA_256),
-                "identity id + fingerprint");
+                "identity id + wrap fingerprints");
         assertEquals(
                 2,
                 card.resets(javacard.security.MessageDigest.ALG_SHA_512),

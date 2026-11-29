@@ -371,7 +371,10 @@ final class ComparisonFaultTest {
             map.put(n, sw(() -> Vecs.roundtrip(c2, s2, INS_CREATE, 0, 0, data).sw()));
             Fault.reset();
         }
-        assertEquals("{1=28416, 2=28416, 3=28416, 4=28416}", map.toString(), "create0 equal");
+        assertEquals(
+                "{1=28416, 2=28416, 3=28416, 4=28416, 5=28416, 6=28416, 7=28416, 8=28416}",
+                map.toString(),
+                "create0 equal");
     }
 
     /**
@@ -395,7 +398,7 @@ final class ComparisonFaultTest {
                                         0x9000,
                                         Vecs.roundtrip(card, session, INS_CREATE, 0, 0, data)
                                                 .sw()));
-        assertEquals(11, w, "create0 Bytes.wipe calls, including rule-B burn wipes");
+        assertEquals(13, w, "create0 Bytes.wipe calls, including wrapCheck and burn wipes");
     }
 
     /**
@@ -469,7 +472,9 @@ final class ComparisonFaultTest {
         }
         // the staged seed and access-hash copies are compared before install (§16.2 item 4)
         assertEquals(
-                "{1=28416, 2=28416, 3=36864, 4=28416, 5=28416}", map.toString(), "create1 equal");
+                "{1=28416, 2=28416, 3=36864, 4=28416, 5=28416, 6=28416, 7=28416, 8=28416, 9=28416}",
+                map.toString(),
+                "create1 equal");
     }
 
     // ── CHANGE: the staged access hash ───────────────────────────────────────
@@ -493,7 +498,10 @@ final class ComparisonFaultTest {
             map.put(n, sw(() -> s2.inner(INS_CHANGE, 0, Vecs.accessHashNew()).sw()));
             Fault.reset();
         }
-        assertEquals("{1=28416, 2=28416, 3=28416}", map.toString(), "change equal");
+        assertEquals(
+                "{1=28416, 2=28416, 3=28416, 4=28416, 5=28416, 6=28416, 7=28416}",
+                map.toString(),
+                "change equal");
     }
 
     // ── EXPORT/IMPORT: the second scalar checks and the key comparisons ──────
@@ -756,7 +764,7 @@ final class ComparisonFaultTest {
         }
         // the staged seed and access-hash copies are compared before install (§16.2 item 4)
         assertEquals(
-                "{1=28416, 2=28416, 3=27264, 4=28416, 5=36864, 6=27264, 7=36864, 8=36864, 9=27264, 10=27264, 11=27264, 12=28416, 13=28416, 14=28416, 15=28416, 16=28416, 17=28416}",
+                "{1=28416, 2=28416, 3=27264, 4=28416, 5=36864, 6=27264, 7=36864, 8=36864, 9=27264, 10=27264, 11=27264, 12=28416, 13=28416, 14=28416, 15=28416, 16=28416, 17=28416, 18=28416, 19=28416, 20=28416, 21=28416}",
                 map.toString(),
                 "import1 equal");
     }
