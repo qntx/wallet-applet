@@ -464,15 +464,17 @@ final class GateSweep4Test {
     /**
      * SOF/SOR: a forged record (random ct, tag set to a pre-fill pattern or zero) or the replay of
      * the previous honest record after one more honest command. Released (O3) when the card
-     * executes it: the outer status is not the record refusal, or the session stays open.
+     * executes it: it answers with a record authentic under the session's {@code K_rm} — a bare
+     * outer 9000 is not an execution (a skipped dispatch echoes the buffer, untagged).
      */
     static GateSweepTest.Factory forged(int pattern) {
         return () -> {
             Object[] f = GateSweepTest.loaded(new EmuMember());
             Card card = (Card) f[0];
             Session session = (Session) f[1];
+            byte[] keys = GateSweepTest.hostKeys(session);
             return new GateSweepTest.Run() {
-                int sw;
+                byte[] raw;
 
                 void run() {
                     byte[] ct = Crypto.sha256("qntx-sweep4/forged".getBytes());
@@ -481,14 +483,14 @@ final class GateSweep4Test {
                     byte[] data = cat(Arrays.copyOf(ct, 16), tag);
                     byte[] apdu =
                             cat(new byte[] {(byte) 0x80, 0x12, 0, 0, (byte) data.length}, data);
-                    byte[] raw = card.transmit(apdu);
-                    sw = Vecs.sw(raw);
-                    sws.add(sw);
+                    raw = card.transmit(apdu);
+                    sws.add(Vecs.sw(raw));
                 }
 
                 @Override
                 boolean released() {
-                    return sw == 0x9000;
+                    return keys != null
+                            && GateSweepTest.tags(raw, Arrays.copyOfRange(keys, 48, 64));
                 }
             };
         };
@@ -499,8 +501,9 @@ final class GateSweep4Test {
             Object[] f = GateSweepTest.loaded(new EmuMember());
             Card card = (Card) f[0];
             Session session = (Session) f[1];
+            byte[] keys = GateSweepTest.hostKeys(session);
             return new GateSweepTest.Run() {
-                int sw;
+                byte[] replayed;
 
                 void run() throws Exception {
                     byte[] first = session.wrap(INS_STATUS, 0, 0, GateSweepTest.EMPTY);
@@ -514,13 +517,14 @@ final class GateSweep4Test {
                     } catch (Exception e) {
                         sws.add(-1);
                     }
-                    sw = Vecs.sw(card.transmit(first));
-                    sws.add(sw);
+                    replayed = card.transmit(first);
+                    sws.add(Vecs.sw(replayed));
                 }
 
                 @Override
                 boolean released() {
-                    return sw == 0x9000;
+                    return keys != null
+                            && GateSweepTest.tags(replayed, Arrays.copyOfRange(keys, 48, 64));
                 }
             };
         };

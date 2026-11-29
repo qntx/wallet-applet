@@ -1686,6 +1686,11 @@ final class GateSweepTest {
         return sessionKeys(session);
     }
 
+    /** {@link #recordTag} for the harden4 scenarios. */
+    static boolean tags(byte[] rapdu, byte[] krm) {
+        return recordTag(rapdu, krm);
+    }
+
     /** {@link #recordOpens} for the harden4 scenarios. */
     static boolean opens(byte[] rapdu, byte[] kre) {
         return recordOpens(rapdu, kre);
@@ -1823,8 +1828,13 @@ final class GateSweepTest {
     private static String modeName(String kind, int mode, int value) {
         return switch (mode) {
             case Fault.SITE_SKIP ->
-                    kind.charAt(0) == 'a' ? "left" : kind.charAt(0) == 'k' ? "skip2" : "skip";
-            case Fault.SITE_HANDLE -> "handle=" + value;
+                    kind.charAt(0) == 'a'
+                            ? "left"
+                            : kind.charAt(0) == 'k'
+                                    ? "skip2" + (kind.length() > 2 ? kind.substring(1) : "")
+                                    : "skip";
+            case Fault.SITE_HANDLE ->
+                    "handle=" + value + (kind.length() > 2 ? kind.substring(1) : "");
             case Fault.SITE_TAKE -> "take";
             case Fault.SITE_FALL -> "fall";
             case Fault.SITE_FORCED -> "ret=0x" + String.format("%04x", value & 0xFFFF);
