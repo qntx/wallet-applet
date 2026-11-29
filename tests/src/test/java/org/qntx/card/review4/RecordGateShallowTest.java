@@ -13,11 +13,10 @@ import org.junit.jupiter.api.Test;
 import org.qntx.card.RealCardCheck;
 
 /**
- * PoC-6 for finding R4-06: {@code release.yml} checks out with no {@code fetch-depth}, so the
- * checkout is depth-1 — {@code git merge-base --is-ancestor <record-commit> HEAD} then fails on the
- * committed record's own commit and {@link RealCardCheck#violations} reports "is not an ancestor of
- * HEAD" for a record that is perfectly valid. Asserts the shallow clone rejects and the full clone
- * accepts the SAME record text.
+ * Regression for finding R4-06: {@code release.yml} must state the release checkout's {@code
+ * fetch-depth}. This test clones the repository with exactly that shape (0 means full history) and
+ * asserts the committed record whose commit is not HEAD passes the gate. A depth-1 clone remains a
+ * documented control and must reject the same record.
  */
 final class RecordGateShallowTest {
 
@@ -59,8 +58,9 @@ final class RecordGateShallowTest {
     }
 
     @Test
-    void shallowCheckoutRejectsItsOwnRecord() throws Exception {
+    void releaseCheckoutShapeAcceptsItsOwnRecord() throws Exception {
         Path root = repoRoot();
+        int fetchDepth = releaseFetchDepth(root.resolve(".github/workflows/release.yml"));
         Path recordFile =
                 root.resolve("realcard")
                         .resolve(
@@ -87,38 +87,63 @@ final class RecordGateShallowTest {
             trees.put(k, fields.get(k));
         }
 
-        List<String> full =
+        Path tmp = Files.createTempDirectory("r4-release-shape");
+        Path shaped = cloneShape(root, tmp, fetchDepth, "release-shape");
+        List<String> shapedV =
                 RealCardCheck.violations(
-                        record, fields.get("cap"), trees, c -> anc(root, c), suite);
-        System.out.println("FULL_VIOLATIONS=" + full);
-        assertEquals(List.of(), full, "the committed record must pass in the full clone");
+                        record, fields.get("cap"), trees, c -> anc(shaped, c), suite);
+        System.out.println("FETCH_DEPTH=" + fetchDepth);
+        System.out.println("SHAPED_VIOLATIONS=" + shapedV);
+        assertEquals(List.of(), shapedV, "the record must pass in the release clone shape");
 
-        Path tmp = Files.createTempDirectory("r4-shallow");
-        Process p =
-                new ProcessBuilder(
-                                "git",
-                                "clone",
-                                "--depth",
-                                "1",
-                                "file://" + root,
-                                tmp.resolve("c").toString())
-                        .redirectErrorStream(true)
-                        .start();
-        String cloneOut = new String(p.getInputStream().readAllBytes());
-        assertEquals(0, p.waitFor(), "shallow clone failed: " + cloneOut);
-        Path shallow = tmp.resolve("c");
+        Path shallow = cloneShape(root, tmp, 1, "depth-one-control");
         List<String> shallowV =
                 RealCardCheck.violations(
                         record, fields.get("cap"), trees, c -> anc(shallow, c), suite);
         System.out.println("SHALLOW_VIOLATIONS=" + shallowV);
-        boolean ancestorProblem =
+        assertTrue(
                 shallowV.stream()
                         .anyMatch(
                                 v ->
                                         v.contains(commit)
-                                                && v.contains("is not an ancestor of HEAD"));
-        assertTrue(
-                ancestorProblem,
-                "expected the ancestor violation on the shallow clone, got " + shallowV);
+                                                && v.contains("is not an ancestor of HEAD")),
+                "depth-1 control must keep rejecting the old record commit: " + shallowV);
+    }
+
+    /** The release job checkout's explicit fetch-depth; the test fails when it is absent. */
+    private static int releaseFetchDepth(Path workflow) throws Exception {
+        List<String> lines = Files.readAllLines(workflow);
+        boolean release = false;
+        boolean checkout = false;
+        for (String line : lines) {
+            if (line.equals("  release:")) {
+                release = true;
+            } else if (release
+                    && line.matches("  [a-zA-Z0-9_-]+:.*")
+                    && !line.equals("  release:")) {
+                break;
+            }
+            if (release && line.contains("actions/checkout@")) {
+                checkout = true;
+            }
+            if (checkout && line.trim().startsWith("fetch-depth:")) {
+                return Integer.parseInt(line.trim().substring("fetch-depth:".length()).trim());
+            }
+        }
+        throw new IllegalStateException("release checkout fetch-depth is absent");
+    }
+
+    private static Path cloneShape(Path root, Path tmp, int depth, String name) throws Exception {
+        java.util.List<String> cmd = new java.util.ArrayList<>(List.of("git", "clone"));
+        if (depth != 0) {
+            cmd.add("--depth");
+            cmd.add(Integer.toString(depth));
+        }
+        cmd.add("file://" + root);
+        cmd.add(tmp.resolve(name).toString());
+        Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+        String cloneOut = new String(p.getInputStream().readAllBytes());
+        assertEquals(0, p.waitFor(), "clone failed: " + cloneOut);
+        return tmp.resolve(name);
     }
 }
