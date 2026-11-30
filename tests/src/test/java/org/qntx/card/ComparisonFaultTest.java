@@ -762,9 +762,9 @@ final class ComparisonFaultTest {
             map.put(n, sw);
             target.reopen(false);
         }
-        // the staged seed and access-hash copies are compared before install (§16.2 item 4)
+        // the staged seed, access-hash and member copies are compared before install (§16.2 item 4)
         assertEquals(
-                "{1=28416, 2=28416, 3=27264, 4=28416, 5=36864, 6=27264, 7=36864, 8=36864, 9=27264, 10=27264, 11=27264, 12=28416, 13=28416, 14=28416, 15=28416, 16=28416, 17=28416, 18=28416, 19=28416, 20=28416, 21=28416}",
+                "{1=28416, 2=28416, 3=27264, 4=28416, 5=36864, 6=27264, 7=36864, 8=36864, 9=27264, 10=27264, 11=27264, 12=28416, 13=28416, 14=28416, 15=28416, 16=28416, 17=28416, 18=28416, 19=28416, 20=28416, 21=28416, 22=28416}",
                 map.toString(),
                 "import1 equal");
     }
