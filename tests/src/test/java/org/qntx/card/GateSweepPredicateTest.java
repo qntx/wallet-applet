@@ -270,10 +270,17 @@ final class GateSweepPredicateTest {
 
     @Test
     void scPredicate() throws Exception {
+        // the item-12 fingerprint check of CHANGE independently stops this release in an
+        // unverified session — mem.seed never held the wallet seed, so its fingerprint cannot
+        // match the stored fp; the calibration multi-fault therefore also forces the
+        // comparisons of the change path
         released(
                 "SC",
                 GateSweepTest.unverifiedEffect(GateSweepTest.INS_CHANGE, Vecs.accessHashNew()),
-                GateSweepPredicateTest::verifiedWords);
+                () -> {
+                    verifiedWords();
+                    forcedEquals();
+                });
     }
 
     @Test
