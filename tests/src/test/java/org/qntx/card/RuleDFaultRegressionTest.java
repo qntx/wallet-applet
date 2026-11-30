@@ -137,7 +137,11 @@ final class RuleDFaultRegressionTest {
         Arrays.fill(state, State.OFF_FP, State.OFF_FP + 32, (byte) 0xA5);
         Poc4.Site site =
                 Poc4.site(
-                        "org.qntx.card.Wallet", "verify", "org/qntx/card/Wallet", "seedFingerprint", 1);
+                        "org.qntx.card.Wallet",
+                        "verify",
+                        "org/qntx/card/Wallet",
+                        "seedFingerprint",
+                        1);
         Fault.armSite(site.key(), 1, Fault.SITE_SKIP);
         int sw = innerSw(card, host, INS_VERIFY, 0, Vecs.accessHash());
         System.out.println("VERIFY_FP_SW=" + String.format("%04x", sw));
