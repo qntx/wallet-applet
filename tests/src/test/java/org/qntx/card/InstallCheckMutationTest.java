@@ -49,7 +49,7 @@ final class InstallCheckMutationTest {
                 EmuMember.payload(
                         0x02, Vecs.seed(), Vecs.accessHashNew(), s.cardId, Ids.cardId(aY));
         byte[] record = EmuMember.sealRecord(zY, mY, pld);
-        return new Object[] {y, ys, Transfer.import1(record)};
+        return new Object[] {y, ys, Transfer.import1(record), pld};
     }
 
     private static short lifeOf(Card card) {
@@ -151,6 +151,33 @@ final class InstallCheckMutationTest {
     }
 
     /**
+     * After an honest IMPORT P1=1 the committed members block of the persistent state is exactly
+     * {@code c ‖ IDs ‖ 0^(48-16c)} of the payload layout (§9.13, §4.2), the expectation built from
+     * the payload itself: a length fault in the staging — {@code c * 16} computed once, used by the
+     * copy, the zeroing, the compare and the tail check together — commits a block of zeros instead
+     * of the transferred IDs.
+     */
+    @Test
+    void committedMembersBlockMatchesThePayload() throws Exception {
+        Object[] f = pendingImport();
+        Response r =
+                Vecs.roundtrip(
+                        (Card) f[0], (org.qntx.card.host.Session) f[1], 0x42, 1, 0, (byte[]) f[2]);
+        assertEquals(0x9000, r.sw(), "IMPORT P1=1");
+        byte[] payload = (byte[]) f[3];
+        int c = payload[97] & 0xFF;
+        byte[] expected = new byte[49];
+        expected[0] = (byte) c;
+        System.arraycopy(payload, 98, expected, 1, c * 16);
+        byte[] state = Internals.stateArray(((Card) f[0]).applet(Spec.WALLET_AID));
+        // §4.2: the members block at state offset 14 — c(1) ‖ IDs ‖ zero padding to 49
+        byte[] committed = new byte[49];
+        System.arraycopy(state, 14, committed, 0, 49);
+        org.junit.jupiter.api.Assertions.assertArrayEquals(
+                expected, committed, "committed members block is the payload's c ‖ IDs ‖ 0*");
+    }
+
+    /**
      * {@code Wallet.install} invoked directly, so the count byte of the staged members block can
      * disagree with the {@code c} parameter — a divergence no honest IMPORT produces, since both
      * are read from the same payload byte: the comparison exists for the fault that skipped or
@@ -230,33 +257,68 @@ final class InstallCheckMutationTest {
     }
 
     /**
-     * {@code wrapCheck} re-derives the wrap keys with the VERIFY engines and re-sets them into
-     * {@code kEnc}/{@code kMac} before re-computing the tag, decrypting the ciphertext and
-     * re-hashing the fingerprint (§16.2 item 10). Skipping the first derivation — {@code wrap}'s —
-     * leaves the produced seal self-consistent under wrong keys: the re-set keys are what make the
-     * recomputation independent, so CREATE must fault rather than persist a seal no honest key
-     * derivation can open.
+     * {@code wrapCheck}'s {@code kEnc}/{@code kMac} re-set is what makes the verification
+     * independent of the production keys (§16.2 item 10): with {@code wrap}'s derivation skipped
+     * the produced seal is self-consistent under stale keys, and the key and tag comparisons are
+     * forced past — then the re-set {@code kEnc} is the only thing standing between the stale
+     * ciphertext and the seed comparison. The mutant without it decrypts the stale ciphertext back
+     * to the seed and commits a seal no honest derivation opens; the original faults and the
+     * persistent state is unchanged.
      */
     @Test
-    void wrapCheckCatchesASkippedFirstDerivation() throws Exception {
+    void wrapCheckReSetEncCatchesStaleProductionKeys() throws Exception {
         byte[] create = createData();
         int kdfs = kdfCalls(create);
-        boolean sawFault = false;
-        for (int i = 1; i <= kdfs; i++) {
-            Card card = Vecs.blankSelf();
-            org.qntx.card.host.Session session = Vecs.open(card);
-            int status;
-            try {
-                Fault.armSkip("Kdf.kdf108", i);
-                status = swCreate(card, session, create);
-            } finally {
-                Fault.reset();
-            }
-            System.out.println(
-                    "skip kdf108 " + i + "/" + kdfs + ": sw=" + Integer.toHexString(status));
-            assertEquals(0x6F00, status, "skip kdf108 " + i + ": " + Integer.toHexString(status));
-            sawFault |= status == 0x6F00;
+        assertEquals(2, kdfs, "kdf108 calls per CREATE");
+        Card card = Vecs.blankSelf();
+        org.qntx.card.host.Session session = Vecs.open(card);
+        byte[] before = Internals.stateArray(card.applet(Spec.WALLET_AID)).clone();
+        int status;
+        try {
+            // occurrence 1 of kdf108 is wrap's production derivation; occurrences 4 and 5 of
+            // Bytes.equal in CREATE are wrapCheck's key and tag comparisons (measured: the
+            // unfaulted key compare is the fourth)
+            Fault.armSkip("Kdf.kdf108", 1);
+            Fault.arm("Bytes.equal", 4, Const.CHECK_OK);
+            Fault.arm("Bytes.equal", 5, Const.CHECK_OK);
+            status = swCreate(card, session, create);
+        } finally {
+            Fault.reset();
         }
-        assertEquals(true, sawFault, "at least the wrap derivation is caught");
+        assertEquals(0x6F00, status, "stale production keys: " + Integer.toHexString(status));
+        org.junit.jupiter.api.Assertions.assertArrayEquals(
+                before,
+                Internals.stateArray(card.applet(Spec.WALLET_AID)),
+                "persistent state unchanged");
+    }
+
+    /**
+     * The mirror for {@code kMac}: the tag comparison is honest (not forced), so the original
+     * faults there; the mutant with stale {@code kMac} passes it self-consistently and only the
+     * seed comparison — forced past here — stands — exactly the inversion of the re-set test above,
+     * so between them each single re-set removal is observable.
+     */
+    @Test
+    void wrapCheckReSetMacCatchesStaleProductionKeys() throws Exception {
+        byte[] create = createData();
+        Card card = Vecs.blankSelf();
+        org.qntx.card.host.Session session = Vecs.open(card);
+        byte[] before = Internals.stateArray(card.applet(Spec.WALLET_AID)).clone();
+        int status;
+        try {
+            // occurrences 4 and 6 of Bytes.equal in CREATE are wrapCheck's key and seed
+            // comparisons; the tag comparison stays honest
+            Fault.armSkip("Kdf.kdf108", 1);
+            Fault.arm("Bytes.equal", 4, Const.CHECK_OK);
+            Fault.arm("Bytes.equal", 6, Const.CHECK_OK);
+            status = swCreate(card, session, create);
+        } finally {
+            Fault.reset();
+        }
+        assertEquals(0x6F00, status, "stale production keys: " + Integer.toHexString(status));
+        org.junit.jupiter.api.Assertions.assertArrayEquals(
+                before,
+                Internals.stateArray(card.applet(Spec.WALLET_AID)),
+                "persistent state unchanged");
     }
 }
