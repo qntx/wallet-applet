@@ -671,8 +671,9 @@ final class Wallet {
         Util.arrayCopy(buf, (short) (dataOff + 1), mem.seed, (short) 0, (short) 64);
         Util.arrayCopy(buf, (short) (dataOff + 65), w, W_H, Const.HASH_LEN);
         h[H_MEMBERS] = (byte) c;
-        Util.arrayCopy(buf, (short) (dataOff + 98), h, (short) (H_MEMBERS + 1), (short) (c * 16));
-        for (short i = (short) (H_MEMBERS + 1 + c * 16); i != (short) (H_MEMBERS + 49); i++) {
+        short idsLen = (short) (c * 16);
+        Util.arrayCopy(buf, (short) (dataOff + 98), h, (short) (H_MEMBERS + 1), idsLen);
+        for (short i = (short) (H_MEMBERS + 1 + idsLen); i != (short) (H_MEMBERS + 49); i++) {
             h[i] = 0;
         }
         mem.random.nextBytes(w, W_NEWKEY, Const.AES_KEY_LEN);
@@ -689,18 +690,16 @@ final class Wallet {
         if (Bytes.equal(w, W_H, buf, (short) (dataOff + 65), Const.HASH_LEN) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        // the staged members block is compared with its payload sources too: wrapCheck
-        // owns the same scratch regions, so a substituted H reference must surface here
-        // rather than in a committed member list (§16.2 item 4)
-        if (h[H_MEMBERS] != buf[(short) (dataOff + 97)]
-                || h[H_MEMBERS] != buf[(short) (dataOff + 97)]) {
-            ISOException.throwIt(Const.SW_FAULT);
-        }
-        if (Bytes.equal(h, (short) (H_MEMBERS + 1), buf, (short) (dataOff + 98), (short) (c * 16))
+        // the staged members block is compared with its payload source in one call: the
+        // count byte c at 97 and the IDs at 98.. are contiguous in the §9.13 payload, so the
+        // staged c relates to the payload byte and the staged IDs to theirs together —
+        // wrapCheck owns the same scratch regions, so a substituted H reference must surface
+        // here rather than in a committed member list (§16.2 item 4)
+        if (Bytes.equal(h, H_MEMBERS, buf, (short) (dataOff + 97), (short) (1 + idsLen))
                 != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        if (Bytes.isZero(h, (short) (H_MEMBERS + 1 + c * 16), (short) (48 - c * 16))
+        if (Bytes.isZero(h, (short) (H_MEMBERS + 1 + idsLen), (short) (48 - idsLen))
                 != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
