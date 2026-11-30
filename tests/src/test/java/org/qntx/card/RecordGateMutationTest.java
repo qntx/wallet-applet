@@ -155,6 +155,48 @@ final class RecordGateMutationTest {
     }
 
     /**
+     * The entry {@code clearRx}, pinned with the two faults of §16.2 item 10's threat model:
+     * command 1 passes with its after-response {@code clearRx} skipped, so the authentic pair
+     * {@code (RECORD_OK, plain1)} survives in the words; command 2 — the same plaintext length —
+     * has the two {@code setWord} calls inside {@code unwrap} skipped, so nothing rewrites the
+     * pair. With the entry clear the pair is the cleared code and the gate faults; without it (the
+     * mutant) the stale pair passes both evaluations and the plaintext is dispatched — observable
+     * as a valid response record instead of the torn session.
+     */
+    @Test
+    void entryClearRxDropsTheStalePair() throws Exception {
+        Card card = Vecs.blankSelf();
+        org.qntx.card.host.Session session = Vecs.open(card);
+        try {
+            // occurrence 2 of clearRx in a passing command is afterResponse's
+            Fault.armSkip("Session.clearRx", 2);
+            Response first = Vecs.roundtrip(card, session, 0x20, 0, 0, new byte[0]);
+            assertEquals(0x9000, first.sw(), "first STATUS");
+        } finally {
+            Fault.reset();
+        }
+        byte[] words = Internals.words(appletOf(card));
+        assertEquals(
+                Const.RECORD_OK,
+                wordAt(words, O_RX_AUTH),
+                "stale pair authentic after the skipped wipe");
+        int status;
+        try {
+            // occurrences 3 and 4 of setWord in the second command are unwrap's rxLen/rxAuth
+            // writes (1-2 are the entry clearRx's): skipped, nothing rewrites the stale pair
+            Fault.armSkip("Session.setWord", 3);
+            Fault.armSkip("Session.setWord", 4);
+            status = sw(card, session, new byte[0]);
+        } finally {
+            Fault.reset();
+        }
+        assertEquals(
+                0x6F00,
+                status,
+                "stale pair with a write-less unwrap: " + Integer.toHexString(status));
+    }
+
+    /**
      * The {@code clearRx} at the head of the dispatcher is what makes a skipped {@code unwrap}
      * observable: with it, stale words left by a corruption are gone before the re-checks read
      * them, so the forced skip faults instead of passing the stale pair off as authentic.
