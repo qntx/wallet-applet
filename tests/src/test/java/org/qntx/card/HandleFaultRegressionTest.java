@@ -36,6 +36,7 @@ final class HandleFaultRegressionTest {
     private static final int INS_CHANGE = 0x23;
     private static final int INS_OFFER = 0x40;
     private static final int INS_EXPORT = 0x41;
+    private static final int INS_IMPORT = 0x42;
 
     @ParameterizedTest
     @ValueSource(strings = {"copy", "read"})
@@ -73,6 +74,7 @@ final class HandleFaultRegressionTest {
             assertFalse(v.get("FAULT_OLD_VERIFY_SW").equals("9000"), r.out());
         }
         assertFalse(v.get("FAULT_ZERO_VERIFY_SW").equals("9000"), r.out());
+        assertEquals("0", v.get("INSTALL_SEED_FAILURES"), r.out());
         assertEquals("true", v.get("COMPLETE"), r.out());
     }
 
@@ -84,6 +86,7 @@ final class HandleFaultRegressionTest {
         changeCase(false);
         changeCase(true);
         createSeedHandleMatrix();
+        installSeedHandleMatrix();
         System.out.println("COMPLETE=true");
     }
 
@@ -255,6 +258,104 @@ final class HandleFaultRegressionTest {
             return id + " stored seal is not bound to the sent hash";
         }
         byte[] st = Internals.stateArray(card.applet(org.qntx.card.tests.Spec.WALLET_AID));
+        byte[] ct = Arrays.copyOfRange(st, State.OFF_CT, State.OFF_TAG);
+        if (!Arrays.equals(GateSweepTest.unwrappedSeed(keys, ct), Vecs.seed())) {
+            return id + " stored seed differs";
+        }
+        return null;
+    }
+
+    /**
+     * Every substitution of every seed/member staging load on the IMPORT P1=01 install path must
+     * either refuse and leave the target BLANK or install exactly the source seed under the access
+     * hash carried by the genuine transfer payload.
+     */
+    private static void installSeedHandleMatrix() throws Exception {
+        List<String> sites = new ArrayList<>();
+        for (String prefix : new String[] {"Wallet.install", "Transfer.import1"}) {
+            for (Map.Entry<String, String> e : Agent.siteKinds().entrySet()) {
+                if (e.getKey().startsWith(prefix + "#h")
+                        && (e.getValue().equals("h:org/qntx/card/Mem.seed")
+                                || e.getValue().equals("h:org/qntx/card/Mem.H"))) {
+                    sites.add(e.getKey());
+                }
+            }
+        }
+        sites.sort(Comparator.comparing(HandleFaultRegressionTest::handleOrdinal));
+        int trials = 0;
+        List<String> failures = new ArrayList<>();
+        for (String site : sites) {
+            int candidates = handleCandidateCount(site);
+            for (int value = 1; value <= candidates; value++) {
+                trials++;
+                String failure = installSeedHandleTrial(site, value);
+                if (failure != null) {
+                    failures.add(failure);
+                }
+            }
+        }
+        System.out.println("INSTALL_SEED_SITES=" + sites.size());
+        System.out.println("INSTALL_SEED_TRIALS=" + trials);
+        System.out.println("INSTALL_SEED_FAILURES=" + failures.size());
+        if (!failures.isEmpty()) {
+            System.out.println("INSTALL_SEED_FIRST_FAILURE=" + failures.get(0));
+            throw new IllegalStateException(failures.get(0));
+        }
+    }
+
+    /** One faulted IMPORT P1=01 install, with a genuine export/pending-import prefix. */
+    private static String installSeedHandleTrial(String site, int value) throws Exception {
+        Side target = new Side();
+        Side source = new Side();
+        source.create(Ids.cardId(target.a));
+        byte[] offer = target.offer();
+        source.session = Vecs.open(source.card);
+        Response verify = source.inner(INS_VERIFY, 0, Vecs.accessHash());
+        if (verify.sw() != 0x9000) {
+            throw new IllegalStateException("VERIFY " + Integer.toHexString(verify.sw()));
+        }
+        byte[] export0 = new byte[226];
+        System.arraycopy(Vecs.certFor(target.a), 0, export0, 0, 97);
+        System.arraycopy(offer, 0, export0, 97, 129);
+        Response head = source.inner(INS_EXPORT, 0, export0);
+        if (head.sw() != 0x9000) {
+            throw new IllegalStateException("EXPORT0 " + Integer.toHexString(head.sw()));
+        }
+        Response payload = source.inner(INS_EXPORT, 1, Vecs.accessHashNew());
+        if (payload.sw() != 0x9000) {
+            throw new IllegalStateException("EXPORT1 " + Integer.toHexString(payload.sw()));
+        }
+        byte[] import0 = new byte[226];
+        System.arraycopy(Vecs.certFor(source.a), 0, import0, 0, 97);
+        System.arraycopy(head.data(), 0, import0, 97, 129);
+        Response pending = target.inner(INS_IMPORT, 0, import0);
+        if (pending.sw() != 0x9000) {
+            throw new IllegalStateException("IMPORT0 " + Integer.toHexString(pending.sw()));
+        }
+
+        Fault.armSite(site, 1, Fault.SITE_HANDLE, (short) value);
+        Response r = roundtripReset(target.card, target.session, INS_IMPORT, 1, payload.data());
+        Fault.reset();
+        Session probe = Vecs.open(target.card);
+        Response status = Vecs.roundtrip(target.card, probe, INS_STATUS, 0, 0, new byte[0]);
+        int life = status.data().length == 0 ? -1 : status.data()[0] & 0xFF;
+        String id =
+                site + " value=" + value + " sw=" + Integer.toHexString(r.sw()) + " life=" + life;
+        if (r.sw() == 0x6f00 && life == 1) {
+            return null;
+        }
+        if (life != 2) {
+            return id + " neither refused-blank nor loaded";
+        }
+        if (verifySw(target.card, Vecs.accessHashNew()) != 0x9000) {
+            return id + " loaded but does not open under the transferred hash";
+        }
+        byte[][] bound = new byte[1][];
+        byte[] keys = GateSweepTest.accessBound(target.card, List.of(Vecs.accessHashNew()), bound);
+        if (keys == null || !Arrays.equals(bound[0], Vecs.accessHashNew())) {
+            return id + " stored seal is not bound to the transferred hash";
+        }
+        byte[] st = Internals.stateArray(target.card.applet(org.qntx.card.tests.Spec.WALLET_AID));
         byte[] ct = Arrays.copyOfRange(st, State.OFF_CT, State.OFF_TAG);
         if (!Arrays.equals(GateSweepTest.unwrappedSeed(keys, ct), Vecs.seed())) {
             return id + " stored seed differs";
