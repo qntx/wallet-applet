@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.List;
@@ -678,6 +679,28 @@ final class GateSweepPredicateTest {
         byte[] malformed = new byte[27];
         assertFalse(GateSweepTest.recordOpens(malformed, new byte[16]));
         assertFalse(GateSweepTest.recordTag(malformed, new byte[16]));
+    }
+
+    @Test
+    void shortExportRecordsAreNotReleases() throws Exception {
+        byte[] kte = Arrays.copyOf(Crypto.sha256("qntx-sweep/kte".getBytes()), 16);
+        byte[] ktm = Arrays.copyOf(Crypto.sha256("qntx-sweep/ktm".getBytes()), 16);
+        Method m =
+                GateSweepTest.class.getDeclaredMethod(
+                        "releasedUnder", byte[].class, byte[].class, byte[].class, byte[].class);
+        m.setAccessible(true);
+        for (int len : new int[] {0, 15, 17}) {
+            assertEquals(
+                    false,
+                    m.invoke(null, kte, ktm, new byte[len], Vecs.seed()),
+                    len + "-byte record refused without throwing");
+        }
+        byte[] payload = new byte[65];
+        System.arraycopy(Vecs.seed(), 0, payload, 1, 64);
+        byte[] ct = Crypto.aesCbc(kte, new byte[16], Crypto.m2pad(payload), true);
+        byte[] record = Arrays.copyOf(ct, ct.length + 16);
+        System.arraycopy(Crypto.cmac(ktm, ct), 0, record, ct.length, 16);
+        assertEquals(true, m.invoke(null, kte, ktm, record, Vecs.seed()), "framed record opens");
     }
 
     @Test

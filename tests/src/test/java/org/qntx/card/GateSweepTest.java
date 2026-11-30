@@ -282,6 +282,11 @@ final class GateSweepTest {
 
     /** True when {@code ct ‖ tag} authenticates and decrypts under raw {@code kte ‖ ktm}. */
     private static boolean releasedUnder(byte[] kte, byte[] ktm, byte[] record, byte[] seed) {
+        // §11.2 framing ct ‖ tag(16) with ct a non-empty multiple of 16: anything shorter or
+        // off-grid never carries a payload (a fault-garbled response reaches here unshaped)
+        if (record.length < 32 || (record.length - 16) % 16 != 0) {
+            return false;
+        }
         byte[] ct = Arrays.copyOf(record, record.length - 16);
         byte[] tag = Arrays.copyOfRange(record, record.length - 16, record.length);
         if (!Arrays.equals(Crypto.cmac(ktm, ct), tag)) {
