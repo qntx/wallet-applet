@@ -528,6 +528,27 @@ final class TimingRealCardTest {
             assertEquals(0x9000, RealCard.sw(t.rapdu()), "SELECT after reset");
             sample("SELECT after reset", t.nanos());
         }
+        // the §15 NDEF applet shares the wallet's context: selecting it deselects the wallet
+        for (int i = 0; i < RUNS; i++) {
+            RealCard.Timed t = timedFull(RealCard.SELECT_NDEF);
+            assertEquals(0x9000, RealCard.sw(t.rapdu()), "NDEF SELECT");
+            sample("NDEF SELECT", t.nanos());
+        }
+        for (String[] row :
+                new String[][] {
+                    {"NDEF READ CC", "00A4000C02E103"}, {"NDEF READ FILE", "00A4000C02E104"}
+                }) {
+            for (int i = 0; i < RUNS; i++) {
+                RealCard.Timed sel = timedFull(Vecs.unhex(row[1]));
+                assertEquals(0x9000, RealCard.sw(sel.rapdu()), row[0] + " select file");
+                RealCard.Timed t = timedFull(Vecs.unhex("00B0000000"));
+                assertEquals(0x9000, RealCard.sw(t.rapdu()), row[0]);
+                sample(row[0], t.nanos());
+            }
+        }
+        // leave the wallet selected for the suites that follow
+        RealCard.Timed back = timedFull(org.qntx.card.tests.Spec.SELECT);
+        assertEquals(0x9000, RealCard.sw(back.rapdu()), "wallet re-selected after the NDEF rows");
     }
 
     @Test
