@@ -191,7 +191,7 @@ final class FaultMutantTest {
         loaded();
         Fault.arm("Wallet.match", 1, Const.CHECK_OK);
         Fault.arm("Bytes.equal", 4, Const.CHECK_OK);
-        Fault.arm("Wallet.fingerprint", 1, Const.CHECK_OK);
+        Fault.arm("Wallet.seedFingerprint", 1, Const.CHECK_OK);
         assertEquals(0x6F00, verify(Vecs.accessHashWrong()).sw());
         assertEquals(1, fails());
     }
@@ -341,7 +341,7 @@ final class FaultMutantTest {
         // either independent fingerprint evaluation forced to fail → seed wiped + 6F00
         loaded();
         Fault.countCalls();
-        Fault.arm("Wallet.fingerprint", 1, Const.CHECK_FAIL);
+        Fault.arm("Wallet.seedFingerprint", 1, Const.CHECK_FAIL);
         assertEquals(0x6F00, verify(Vecs.accessHash()).sw());
         assertEquals(
                 22,
@@ -351,7 +351,7 @@ final class FaultMutantTest {
 
         loaded();
         Fault.countCalls();
-        Fault.arm("Wallet.fingerprint", 2, Const.CHECK_FAIL);
+        Fault.arm("Wallet.seedFingerprint", 2, Const.CHECK_FAIL);
         assertEquals(0x6F00, verify(Vecs.accessHash()).sw());
         assertEquals(
                 22,

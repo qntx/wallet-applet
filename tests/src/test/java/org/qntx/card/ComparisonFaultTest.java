@@ -499,7 +499,7 @@ final class ComparisonFaultTest {
             Fault.reset();
         }
         assertEquals(
-                "{1=28416, 2=28416, 3=28416, 4=28416, 5=28416, 6=28416, 7=28416}",
+                "{1=28416, 2=28416, 3=28416, 4=28416, 5=28416, 6=28416, 7=28416, 8=28416}",
                 map.toString(),
                 "change equal");
     }
@@ -657,8 +657,9 @@ final class ComparisonFaultTest {
             map.put(n, sw);
             source.reopen(true);
         }
-        // the staged seed and access-hash copies are compared before sealing (§16.2 item 4)
-        assertEquals("{1=28416, 2=28416, 3=28416, 4=28416}", map.toString(), "export1 equal");
+        // the staged seed and access-hash copies are compared before sealing (§16.2 item 4),
+        // the staged seed's fingerprint against the stored fp before encryption (§16.2 item 12)
+        assertEquals("{1=28416, 2=28416, 3=28416, 4=28416, 5=28416}", map.toString(), "export1 equal");
     }
 
     @Test
