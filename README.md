@@ -181,9 +181,9 @@ table. It is copied to
 
 Without `-PrealCard` every test still skips as "not run"; the table below is the suite's own
 `timing.md` of the run recorded in
-[`realcard/a5388ccbb7e58f3267bd947ce1f3f1999dff6de911aadc72a19ca4ada798ac2c.txt`](realcard/a5388ccbb7e58f3267bd947ce1f3f1999dff6de911aadc72a19ca4ada798ac2c.txt)
+[`realcard/5b341e69d4e222e9a048ded64a669ebdeac4e34774a9b89a4e2ed5db4f26aa53.txt`](realcard/5b341e69d4e222e9a048ded64a669ebdeac4e34774a9b89a4e2ed5db4f26aa53.txt)
 (2026-11-30 UTC, ACS ACR1552 1S CL Reader PICC, contactless; CAP sha256
-`a5388ccbb7e58f3267bd947ce1f3f1999dff6de911aadc72a19ca4ada798ac2c`). EXPORT/IMPORT
+`5b341e69d4e222e9a048ded64a669ebdeac4e34774a9b89a4e2ed5db4f26aa53`). EXPORT/IMPORT
 are timed against a host-emulated member card (`EmuMember`, test CA) — only one card exists,
 so the peer's crypto runs on the host, off the card's clock.
 
@@ -191,64 +191,106 @@ so the peer's crypto runs on the host, off the card's clock.
 
 | command | n | min | median | p95 | max | bound ms | ≤bound |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| INIT_STEP | 7 | 31.5 | 64.5 | 134.6 | 134.6 | 500 | yes |
-| GET_IDENTITY | 1 | 31.5 | 31.5 | 31.5 | 31.5 | 1500 | yes |
-| PERSONALIZE | 1 | 608.0 | 608.0 | 608.0 | 608.0 | 1500 | yes |
-| OPEN | 20 | 388.2 | 391.3 | 391.7 | 392.0 | 1500 | yes |
-| VERIFY wrong | 20 | 93.5 | 93.8 | 94.1 | 94.3 | 1500 | yes |
-| VERIFY right | 20 | 229.5 | 230.2 | 230.6 | 230.6 | 1500 | yes |
-| STATUS | 20 | 46.5 | 46.7 | 46.9 | 46.9 | 1500 | yes |
-| CHANGE | 20 | 175.1 | 175.8 | 176.0 | 176.1 | 1500 | yes |
-| PUBLIC_KEY secp depth3 cold | 20 | 251.0 | 251.3 | 251.6 | 251.7 | 1500 | yes |
-| PUBLIC_KEY secp depth3 warm | 20 | 138.8 | 139.1 | 139.8 | 140.1 | 1500 | yes |
-| PUBLIC_KEY secp depth5 cold | 20 | 427.1 | 427.6 | 428.0 | 430.1 | 1500 | yes |
-| PUBLIC_KEY secp depth5 warm | 20 | 139.9 | 140.2 | 140.5 | 141.5 | 1500 | yes |
-| PUBLIC_KEY ed25519 depth3 cold | 20 | 226.4 | 226.7 | 227.1 | 227.2 | 1500 | yes |
-| PUBLIC_KEY ed25519 depth3 warm | 20 | 165.9 | 166.2 | 166.5 | 167.4 | 1500 | yes |
-| PUBLIC_KEY ed25519 depth5 cold | 20 | 268.7 | 269.0 | 269.3 | 269.7 | 1500 | yes |
-| PUBLIC_KEY ed25519 depth5 warm | 20 | 167.0 | 167.3 | 167.7 | 167.7 | 1500 | yes |
-| SIGN_ECDSA depth5 cold | 20 | 620.9 | 622.0 | 624.9 | 625.4 | 1500 | yes |
-| SIGN_ECDSA depth5 warm | 20 | 330.7 | 331.6 | 334.4 | 336.6 | 1500 | yes |
-| SIGN_BIP340 untweaked cold | 20 | 941.2 | 944.8 | 948.6 | 948.7 | 1500 | yes |
-| SIGN_BIP340 untweaked warm | 20 | 650.3 | 650.8 | 657.0 | 660.1 | 1500 | yes |
-| SIGN_BIP340 tweak cold | 20 | 984.3 | 985.7 | 992.0 | 992.0 | 1500 | yes |
-| SIGN_BIP340 tweak warm | 20 | 699.0 | 705.6 | 706.0 | 706.1 | 1500 | yes |
-| PUBLIC_KEY secp max-depth worst cold | 10 | 734.4 | 735.1 | 735.5 | 735.5 | 1500 | yes |
-| PUBLIC_KEY secp max-depth worst warm | 10 | 141.1 | 141.3 | 141.8 | 141.8 | 1500 | yes |
-| PUBLIC_KEY ed25519 max-depth worst cold | 10 | 312.5 | 312.6 | 313.5 | 313.5 | 1500 | yes |
-| PUBLIC_KEY ed25519 max-depth worst warm | 10 | 168.4 | 168.6 | 168.9 | 168.9 | 1500 | yes |
-| SIGN_ECDSA max-depth worst cold | 10 | 925.9 | 926.6 | 929.9 | 929.9 | 1500 | yes |
-| SIGN_ECDSA max-depth worst warm | 10 | 332.3 | 333.2 | 335.8 | 335.8 | 1500 | yes |
-| SIGN_BIP340 max-depth t0 cold | 10 | 1256.7 | 1263.0 | 1263.8 | 1263.8 | 1500 | yes |
-| SIGN_BIP340 max-depth t0 warm | 10 | 663.1 | 669.3 | 670.6 | 670.6 | 1500 | yes |
-| SIGN_BIP340 max-depth tweak cold | 10 | 1317.4 | 1321.5 | 1324.9 | 1324.9 | 1500 | yes |
-| SIGN_BIP340 max-depth tweak warm | 10 | 725.2 | 728.9 | 732.6 | 732.6 | 1500 | yes |
-| SIGN_ED25519 begin max-depth cold | 10 | 609.3 | 609.5 | 609.8 | 609.8 | 1500 | yes |
-| SIGN_ED25519 finish max-depth cold | 10 | 676.3 | 676.8 | 677.2 | 677.2 | 1500 | yes |
-| SIGN_ED25519 64B total max-depth cold | 10 | 1285.7 | 1286.5 | 1286.6 | 1286.6 | — | — |
-| SIGN_ED25519 begin cold | 60 | 540.5 | 547.3 | 547.7 | 548.8 | 1500 | yes |
-| SIGN_ED25519 finish cold | 60 | 672.3 | 673.8 | 677.0 | 677.5 | 1500 | yes |
-| SIGN_ED25519 64B total cold | 20 | 1212.8 | 1222.9 | 1224.7 | 1225.2 | — | — |
-| SIGN_ED25519 begin warm | 60 | 464.1 | 464.7 | 465.1 | 465.2 | 1500 | yes |
-| SIGN_ED25519 finish warm | 60 | 671.7 | 673.7 | 674.4 | 674.9 | 1500 | yes |
-| SIGN_ED25519 64B total warm | 20 | 1137.9 | 1138.9 | 1139.4 | 1139.4 | — | — |
-| SIGN_ED25519 update | 880 | 57.4 | 60.0 | 60.4 | 61.5 | 1500 | yes |
-| SIGN_ED25519 1232B total cold | 20 | 1512.2 | 1519.1 | 1520.3 | 1520.9 | — | — |
-| SIGN_ED25519 1232B total warm | 20 | 1434.2 | 1436.3 | 1437.4 | 1437.8 | — | — |
-| SIGN_ED25519 4032B total cold | 20 | 2231.3 | 2234.4 | 2239.1 | 2240.7 | — | — |
-| SIGN_ED25519 4032B total warm | 20 | 2148.3 | 2151.6 | 2155.8 | 2155.8 | — | — |
-| WAIT | 20 | 983.2 | 983.3 | 983.5 | 983.6 | 1500 | yes |
-| CREATE P1=0 | 20 | 307.3 | 307.8 | 308.0 | 308.1 | 1500 | yes |
-| ERASE | 40 | 67.5 | 67.6 | 67.7 | 67.7 | 1500 | yes |
-| CREATE P1=1 | 20 | 291.6 | 292.0 | 292.3 | 292.3 | 1500 | yes |
-| OFFER offer=NONE | 1 | 233.3 | 233.3 | 233.3 | 233.3 | 1500 | yes |
-| OFFER offer=VALID | 20 | 176.5 | 176.8 | 177.1 | 177.5 | 1500 | yes |
-| EXPORT P1=0 | 10 | 1132.3 | 1132.9 | 1136.1 | 1136.1 | 1500 | yes |
-| EXPORT P1=1 | 10 | 103.4 | 103.5 | 103.6 | 103.6 | 1500 | yes |
-| IMPORT P1=0 | 10 | 1166.0 | 1167.0 | 1171.3 | 1171.3 | 1500 | yes |
-| IMPORT P1=1 | 10 | 344.0 | 344.8 | 347.5 | 347.5 | 1500 | yes |
-| SELECT | 20 | 41.5 | 41.6 | 41.7 | 91.4 | 1500 | yes |
-| SELECT after reset | 20 | 36.5 | 36.6 | 36.7 | 36.7 | 1500 | yes |
+| INIT_STEP | 7 | 31.6 | 61.8 | 137.5 | 137.5 | 500 | yes |
+| GET_IDENTITY | 1 | 31.6 | 31.6 | 31.6 | 31.6 | 1500 | yes |
+| PERSONALIZE | 1 | 610.4 | 610.4 | 610.4 | 610.4 | 1500 | yes |
+| OPEN | 20 | 388.3 | 391.1 | 391.6 | 391.6 | 1500 | yes |
+| VERIFY wrong | 20 | 95.1 | 95.3 | 95.4 | 95.5 | 1500 | yes |
+| VERIFY right | 20 | 231.2 | 231.7 | 231.9 | 232.0 | 1500 | yes |
+| STATUS | 20 | 48.1 | 48.2 | 48.2 | 48.4 | 1500 | yes |
+| CHANGE | 20 | 180.5 | 180.9 | 181.1 | 181.1 | 1500 | yes |
+| PUBLIC_KEY secp depth3 cold | 20 | 252.5 | 252.8 | 253.0 | 253.0 | 1500 | yes |
+| PUBLIC_KEY secp depth3 warm | 20 | 140.3 | 140.6 | 140.8 | 140.9 | 1500 | yes |
+| PUBLIC_KEY secp depth5 cold | 20 | 428.5 | 429.1 | 429.6 | 429.8 | 1500 | yes |
+| PUBLIC_KEY secp depth5 warm | 20 | 141.4 | 141.6 | 141.8 | 142.0 | 1500 | yes |
+| PUBLIC_KEY ed25519 depth3 cold | 20 | 227.8 | 228.2 | 228.6 | 228.6 | 1500 | yes |
+| PUBLIC_KEY ed25519 depth3 warm | 20 | 167.4 | 167.7 | 168.0 | 168.0 | 1500 | yes |
+| PUBLIC_KEY ed25519 depth5 cold | 20 | 270.2 | 270.4 | 270.7 | 270.7 | 1500 | yes |
+| PUBLIC_KEY ed25519 depth5 warm | 20 | 168.5 | 168.7 | 169.0 | 169.2 | 1500 | yes |
+| SIGN_ECDSA depth5 cold | 20 | 622.6 | 622.9 | 625.7 | 625.8 | 1500 | yes |
+| SIGN_ECDSA depth5 warm | 20 | 332.6 | 332.9 | 333.1 | 335.1 | 1500 | yes |
+| SIGN_BIP340 untweaked cold | 20 | 942.8 | 944.8 | 949.2 | 949.2 | 1500 | yes |
+| SIGN_BIP340 untweaked warm | 20 | 651.2 | 651.9 | 658.0 | 658.2 | 1500 | yes |
+| SIGN_BIP340 tweak cold | 20 | 998.8 | 999.8 | 1006.1 | 1006.1 | 1500 | yes |
+| SIGN_BIP340 tweak warm | 20 | 712.9 | 713.5 | 720.0 | 720.0 | 1500 | yes |
+| PUBLIC_KEY secp max-depth worst cold | 10 | 736.0 | 736.4 | 737.1 | 737.1 | 1500 | yes |
+| PUBLIC_KEY secp max-depth worst warm | 10 | 142.6 | 142.8 | 143.2 | 143.2 | 1500 | yes |
+| PUBLIC_KEY ed25519 max-depth worst cold | 10 | 314.0 | 314.1 | 314.3 | 314.3 | 1500 | yes |
+| PUBLIC_KEY ed25519 max-depth worst warm | 10 | 169.8 | 170.1 | 170.3 | 170.3 | 1500 | yes |
+| SIGN_ECDSA max-depth worst cold | 10 | 926.8 | 927.5 | 931.4 | 931.4 | 1500 | yes |
+| SIGN_ECDSA max-depth worst warm | 10 | 333.5 | 334.2 | 334.7 | 334.7 | 1500 | yes |
+| SIGN_BIP340 max-depth t0 cold | 10 | 1258.0 | 1263.6 | 1264.9 | 1264.9 | 1500 | yes |
+| SIGN_BIP340 max-depth t0 warm | 10 | 664.5 | 665.3 | 671.1 | 671.1 | 1500 | yes |
+| SIGN_BIP340 max-depth tweak cold | 10 | 1318.7 | 1325.8 | 1326.7 | 1326.7 | 1500 | yes |
+| SIGN_BIP340 max-depth tweak warm | 10 | 726.7 | 733.5 | 733.7 | 733.7 | 1500 | yes |
+| SIGN_ED25519 begin max-depth cold | 10 | 610.8 | 611.0 | 611.3 | 611.3 | 1500 | yes |
+| SIGN_ED25519 finish max-depth cold | 10 | 677.8 | 678.2 | 678.4 | 678.4 | 1500 | yes |
+| SIGN_ED25519 64B total max-depth cold | 10 | 1288.7 | 1289.2 | 1289.7 | 1289.7 | — | — |
+| SIGN_ED25519 begin cold | 60 | 547.2 | 548.6 | 549.1 | 549.2 | 1500 | yes |
+| SIGN_ED25519 finish cold | 60 | 671.6 | 674.8 | 678.2 | 678.6 | 1500 | yes |
+| SIGN_ED25519 64B total cold | 20 | 1223.0 | 1225.4 | 1227.1 | 1227.1 | — | — |
+| SIGN_ED25519 begin warm | 60 | 465.4 | 465.9 | 466.2 | 466.3 | 1500 | yes |
+| SIGN_ED25519 finish warm | 60 | 673.4 | 674.9 | 675.5 | 675.7 | 1500 | yes |
+| SIGN_ED25519 64B total warm | 20 | 1139.8 | 1141.2 | 1141.6 | 1141.6 | — | — |
+| SIGN_ED25519 update | 880 | 59.0 | 61.6 | 61.7 | 62.1 | 1500 | yes |
+| SIGN_ED25519 1232B total cold | 20 | 1527.6 | 1529.1 | 1529.9 | 1530.0 | — | — |
+| SIGN_ED25519 1232B total warm | 20 | 1445.2 | 1446.2 | 1446.8 | 1447.0 | — | — |
+| SIGN_ED25519 4032B total cold | 20 | 2258.9 | 2262.2 | 2263.5 | 2264.6 | — | — |
+| SIGN_ED25519 4032B total warm | 20 | 2178.1 | 2179.8 | 2180.5 | 2181.2 | — | — |
+| WAIT | 20 | 984.6 | 984.8 | 985.0 | 985.1 | 1500 | yes |
+| PUBLIC_KEY sweep secp d5 cold | 10 | 559.8 | 560.2 | 560.4 | 560.4 | 1500 | yes |
+| PUBLIC_KEY sweep secp d5 warm | 10 | 141.4 | 141.6 | 141.8 | 141.8 | 1500 | yes |
+| PUBLIC_KEY sweep ed d5 cold | 10 | 270.1 | 270.6 | 270.7 | 270.7 | 1500 | yes |
+| PUBLIC_KEY sweep ed d5 warm | 10 | 168.5 | 168.7 | 169.0 | 169.0 | 1500 | yes |
+| SIGN_ECDSA sweep d5 cold | 10 | 752.3 | 753.1 | 753.4 | 753.4 | 1500 | yes |
+| SIGN_ECDSA sweep d5 warm | 10 | 332.6 | 332.9 | 333.3 | 333.3 | 1500 | yes |
+| SIGN_BIP340 sweep tweak d5 cold | 10 | 1115.6 | 1122.1 | 1123.1 | 1123.1 | 1500 | yes |
+| SIGN_BIP340 sweep tweak d5 warm | 10 | 700.3 | 703.5 | 707.7 | 707.7 | 1500 | yes |
+| SIGN_BIP340 sweep t0 d5 cold | 10 | 1070.8 | 1078.0 | 1079.0 | 1079.0 | 1500 | yes |
+| SIGN_BIP340 sweep t0 d5 warm | 10 | 651.4 | 652.3 | 658.2 | 658.2 | 1500 | yes |
+| SIGN_ED25519 begin sweep d5 cold | 10 | 571.0 | 571.3 | 571.8 | 571.8 | 1500 | yes |
+| SIGN_ED25519 finish sweep d5 cold | 10 | 677.6 | 678.0 | 678.2 | 678.2 | 1500 | yes |
+| SIGN_ED25519 64B total sweep d5 cold | 10 | 1248.8 | 1249.3 | 1249.9 | 1249.9 | — | — |
+| PUBLIC_KEY sweep secp d6 cold | 10 | 648.2 | 648.5 | 648.9 | 648.9 | 1500 | yes |
+| PUBLIC_KEY sweep secp d6 warm | 10 | 141.9 | 142.1 | 142.4 | 142.4 | 1500 | yes |
+| PUBLIC_KEY sweep ed d6 cold | 10 | 291.4 | 291.6 | 292.1 | 292.1 | 1500 | yes |
+| PUBLIC_KEY sweep ed d6 warm | 10 | 168.9 | 169.1 | 169.3 | 169.3 | 1500 | yes |
+| SIGN_ECDSA sweep d6 cold | 10 | 840.9 | 841.7 | 841.9 | 841.9 | 1500 | yes |
+| SIGN_ECDSA sweep d6 warm | 10 | 332.7 | 333.4 | 333.9 | 333.9 | 1500 | yes |
+| SIGN_BIP340 sweep tweak d6 cold | 10 | 1230.9 | 1231.8 | 1238.2 | 1238.2 | 1500 | yes |
+| SIGN_BIP340 sweep tweak d6 warm | 10 | 726.3 | 732.5 | 733.2 | 733.2 | 1500 | yes |
+| SIGN_BIP340 sweep t0 d6 cold | 10 | 1172.2 | 1175.8 | 1179.5 | 1179.5 | 1500 | yes |
+| SIGN_BIP340 sweep t0 d6 warm | 10 | 664.2 | 667.2 | 670.4 | 670.4 | 1500 | yes |
+| SIGN_ED25519 begin sweep d6 cold | 10 | 589.1 | 589.3 | 589.9 | 589.9 | 1500 | yes |
+| SIGN_ED25519 finish sweep d6 cold | 10 | 677.6 | 678.0 | 678.4 | 678.4 | 1500 | yes |
+| SIGN_ED25519 64B total sweep d6 cold | 10 | 1266.7 | 1267.3 | 1268.0 | 1268.0 | — | — |
+| PUBLIC_KEY sweep secp d7 cold | 10 | 736.2 | 736.5 | 737.0 | 737.0 | 1500 | yes |
+| PUBLIC_KEY sweep secp d7 warm | 10 | 142.7 | 143.0 | 143.2 | 143.2 | 1500 | yes |
+| PUBLIC_KEY sweep ed d7 cold | 10 | 313.9 | 314.1 | 315.1 | 315.1 | 1500 | yes |
+| PUBLIC_KEY sweep ed d7 warm | 10 | 169.9 | 170.2 | 170.5 | 170.5 | 1500 | yes |
+| SIGN_ECDSA sweep d7 cold | 10 | 929.8 | 930.4 | 931.4 | 931.4 | 1500 | yes |
+| SIGN_ECDSA sweep d7 warm | 10 | 333.4 | 334.2 | 334.5 | 334.5 | 1500 | yes |
+| SIGN_BIP340 sweep tweak d7 cold | 10 | 1306.3 | 1307.2 | 1313.8 | 1313.8 | 1500 | yes |
+| SIGN_BIP340 sweep tweak d7 warm | 10 | 713.8 | 714.9 | 720.9 | 720.9 | 1500 | yes |
+| SIGN_BIP340 sweep t0 d7 cold | 10 | 1258.5 | 1263.8 | 1264.7 | 1264.7 | 1500 | yes |
+| SIGN_BIP340 sweep t0 d7 warm | 10 | 664.7 | 666.9 | 671.2 | 671.2 | 1500 | yes |
+| SIGN_ED25519 begin sweep d7 cold | 10 | 610.6 | 610.8 | 611.2 | 611.2 | 1500 | yes |
+| SIGN_ED25519 finish sweep d7 cold | 10 | 677.7 | 678.0 | 678.3 | 678.3 | 1500 | yes |
+| SIGN_ED25519 64B total sweep d7 cold | 10 | 1288.5 | 1288.9 | 1289.5 | 1289.5 | — | — |
+| CREATE P1=0 | 20 | 304.4 | 304.6 | 304.8 | 304.9 | 1500 | yes |
+| ERASE | 40 | 64.0 | 64.1 | 64.2 | 64.5 | 1500 | yes |
+| CREATE P1=1 | 20 | 288.5 | 288.8 | 289.1 | 289.2 | 1500 | yes |
+| OFFER offer=NONE | 1 | 232.4 | 232.4 | 232.4 | 232.4 | 1500 | yes |
+| OFFER offer=VALID | 20 | 178.0 | 178.4 | 178.8 | 178.9 | 1500 | yes |
+| EXPORT P1=0 | 10 | 1133.4 | 1134.2 | 1136.2 | 1136.2 | 1500 | yes |
+| EXPORT P1=1 | 10 | 113.3 | 113.4 | 113.7 | 113.7 | 1500 | yes |
+| IMPORT P1=0 | 10 | 1167.7 | 1169.0 | 1172.4 | 1172.4 | 1500 | yes |
+| IMPORT P1=1 | 10 | 345.2 | 345.4 | 348.2 | 348.2 | 1500 | yes |
+| SELECT | 20 | 42.4 | 42.5 | 42.6 | 92.7 | 1500 | yes |
+| SELECT after reset | 20 | 37.0 | 37.1 | 37.2 | 37.3 | 1500 | yes |
+| NDEF SELECT | 20 | 7.9 | 8.0 | 8.4 | 20.7 | 1500 | yes |
+| NDEF READ CC | 20 | 4.1 | 4.3 | 4.4 | 4.7 | 1500 | yes |
+| NDEF READ FILE | 20 | 4.2 | 4.4 | 4.5 | 4.6 | 1500 | yes |
 
 The record also holds the depth sweep (depths 5–7, n = 10 per depth and command); maximum derivation
 depth is 7 (`spec/protocol.md` §9.2).
@@ -298,8 +340,8 @@ qntx-card personalise --sim 127.0.0.1:35963 --scp 03 --baseline baseline.txt \
 
 Measured on this tree (architecture §14.7 R6; the CI build job reports them again):
 
-- **CAP**: `qntx-card.cap` is 146,068 B; the load-file components inside it
-  (`org/qntx/card/javacard/*.cap`) total 31,484 B.
+- **CAP**: `qntx-card.cap` is 146,456 B; the load-file components inside it
+  (`org/qntx/card/javacard/*.cap`) total 31,562 B.
 - **Transient**: the simulator's memory report ends `total 3248 / 3990 (budget 3390)` — 3,248 B
   of the 3,990 B JCAlgTest pool, inside the §5.1 acceptance budget of 3,390 B.
 - **Persistent**: ≈ 7.1 KB of objects and arrays plus the ≈ 31 KB CAP against the 157,524 B

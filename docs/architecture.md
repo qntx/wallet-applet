@@ -207,14 +207,14 @@ estimate where nothing measures it.
 | `Ecdsa` | — | 4 rotating verify keys 1,520 (§5.4) |
 | `Mem` (engines) | per-purpose AES engines (§16.2 item 10): storage, `VERIFY`, transfer and transfer check — 4 AES-CBC 192, 4 CMAC 128; SHA-256 128; SHA-512 208; key-wipe burn buffer 32 → **688** | engine objects ≈ 1,000 (estimate) |
 | `NdefApplet` | selected file 2 | CC + message ≤ 117 |
-| **Total** | **3,248** of 3,990 → margin 742 B (19 %); harden4 added 496 B (engines 352, identity ECDSA 112, burn 32) and the depth-7 caches returned 32 | **≈ 7.1 KB** + CAP 31,484 B load components (the `qntx-card.cap` file is 146,068 B) of 157,524 B |
+| **Total** | **3,248** of 3,990 → margin 742 B (19 %); harden4 added 496 B (engines 352, identity ECDSA 112, burn 32) and the depth-7 caches returned 32 | **≈ 7.1 KB** + CAP 31,562 B load components (the `qntx-card.cap` file is 146,456 B) of 157,524 B |
 
 Budget rule (acceptance): transient total ≤ 3,390 B (15 % margin on the 3,990 B JCAlgTest
 pool) as reported by the simulator's memory accounting (§8) and, on real cards, by
 `JCSystem.getAvailableMemory` after install (§10). The pool measured on card A is ≈ 4,130 B
 (audit-impl §6): the final card-A run
-(`realcard/a5388ccbb7e58f3267bd947ce1f3f1999dff6de911aadc72a19ca4ada798ac2c.txt`)
-leaves 880 B of the 4,128 B `CLEAR_ON_DESELECT` pool free after install (21 %) — 3,248 B
+(`realcard/5b341e69d4e222e9a048ded64a669ebdeac4e34774a9b89a4e2ed5db4f26aa53.txt`)
+leaves 864 B of the 4,128 B `CLEAR_ON_DESELECT` pool free after install (21 %) — 3,264 B
 used against the simulator's 3,248 B — and the production install consumes 7,608 B of
 persistent memory (`memory.json`) against the ≈ 7.1 KB estimate above (the seven per-purpose
 engine objects of §16.2 item 10 are estimates). The install
@@ -620,8 +620,8 @@ development card A (J3R180 hardware reporting JCOP build `J3R3510236310400`, CPL
 (`$A/audit-impl/evidence/card/functional.out`); admission must be repeated on each production
 batch. Multi-card flows are simulation-only while only one development card exists.
 
-Final card-A run (2026-11-30, CAP sha256 `a5388ccb…8ac2c`, record
-`realcard/a5388ccb….txt`): the whole suite passed once,
+Final card-A run (2026-11-30, CAP sha256 `5b341e69…aa53`, record
+`realcard/5b341e69….txt`): the whole suite passed once,
 65 tests green, flows/tearing/NVM rows `unavailable` as designed; admission 6 ran the full
 §4.2 decision rule (80 × 10⁶ bits, every statistic's proportion and P-value_T inside bounds,
 `rng.json`); every bounded timing row is inside its bound (`timing.md`, reproduced in the README;
