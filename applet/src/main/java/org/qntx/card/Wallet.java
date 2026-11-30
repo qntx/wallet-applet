@@ -669,6 +669,21 @@ final class Wallet {
         if (Bytes.equal(w, W_H, buf, (short) (dataOff + 65), Const.HASH_LEN) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
+        // the staged members block is compared with its payload sources too: wrapCheck
+        // owns the same scratch regions, so a substituted H reference must surface here
+        // rather than in a committed member list (§16.2 item 4)
+        if (h[H_MEMBERS] != buf[(short) (dataOff + 97)]
+                || h[H_MEMBERS] != buf[(short) (dataOff + 97)]) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        if (Bytes.equal(h, (short) (H_MEMBERS + 1), buf, (short) (dataOff + 98), (short) (c * 16))
+                != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        if (Bytes.isZero(h, (short) (H_MEMBERS + 1 + c * 16), (short) (48 - c * 16))
+                != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         // the guarded life check, evaluated twice, immediately before T-INSTALL (§16.2 item 4)
         if (state.life() != life || state.life() != life) {
             ISOException.throwIt(Const.SW_FAULT);
