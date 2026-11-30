@@ -832,6 +832,7 @@ pitest {
             // re-runs whole attack scenarios per instruction site and kills nothing PIT
             // needs; it is the mutation gate's sweep, not a mutation target
             "org.qntx.card.GateSweepTest",
+            "org.qntx.card.GateSweep4Test",
             "org.qntx.card.GateSweepPredicateTest",
             // arms faults at numbered instruction sites; PIT's coverage probes insert
             // invokes that shift the numbering, so the armed sites miss — the mutant
@@ -839,10 +840,11 @@ pitest {
             "org.qntx.card.ReviewMutantTest",
             "org.qntx.card.DerivationFaultTest",
             "org.qntx.card.ReceiveBoundTest",
-            // the rule-A/D regressions exercise numbered fault sites in child JVMs whose
-            // applet classes PIT never mutates; they cannot kill mutants and only cost time
+            // the rule-A/D and handle regressions exercise numbered fault sites in child JVMs
+            // whose applet classes PIT never mutates; they cannot kill mutants and only cost time
             "org.qntx.card.RuleAFaultRegressionTest",
             "org.qntx.card.RuleDFaultRegressionTest",
+            "org.qntx.card.HandleFaultRegressionTest",
             // all review4 proofs arm numbered fault sites and several drive unmutated child
             // JVMs; the nonce proofs stay valid exploit tests until rule C lands
             "org.qntx.card.review4.*",
