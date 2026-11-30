@@ -116,6 +116,9 @@ public final class EmuMember {
      * decrypts and unpads — {@code null} when either fails (§9.13/§9.14).
      */
     public static byte[] unsealRecord(byte[] z, byte[] m, byte[] record) {
+        if (record == null || record.length < 32) {
+            return null;
+        }
         byte[][] keys = transferKeys(z, m);
         byte[] ct = Arrays.copyOf(record, record.length - 16);
         byte[] tag = Arrays.copyOfRange(record, record.length - 16, record.length);

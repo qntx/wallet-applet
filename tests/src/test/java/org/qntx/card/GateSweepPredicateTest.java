@@ -19,9 +19,12 @@ import java.util.TreeSet;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.qntx.card.host.Crypto;
+import org.qntx.card.host.Session;
+import org.qntx.card.sim.Card;
 import org.qntx.card.sim.Fault;
 import org.qntx.card.sim.Rng;
 import org.qntx.card.tests.EmuMember;
+import org.qntx.card.tests.Spec;
 import org.qntx.card.tests.Vecs;
 
 /**
@@ -650,5 +653,66 @@ final class GateSweepPredicateTest {
         assertTrue(GateSweepTest.opensUnderOther(record, honest, List.of(honest)));
         assertTrue(
                 GateSweepTest.opensUnderOther(responseRecord(spurious), honest, List.of(spurious)));
+    }
+
+    @Test
+    void malformedRecordsDoNotThrowOrOpen() {
+        byte[] malformed = new byte[27];
+        assertFalse(GateSweepTest.recordOpens(malformed, new byte[16]));
+        assertFalse(GateSweepTest.recordTag(malformed, new byte[16]));
+    }
+
+    @Test
+    void undecodableCompressedPointIsNoE8Candidate() {
+        byte[] invalid = new byte[33];
+        Arrays.fill(invalid, (byte) 0xff);
+        invalid[0] = 0x02;
+        org.junit.jupiter.api.Assertions.assertNull(GateSweepTest.compressedX(invalid));
+    }
+
+    @Test
+    void wireWindowsArePublicAccessCandidates() {
+        byte[] frame = Crypto.sha512("qntx-sweep/wire-frame".getBytes());
+        byte[] window = Arrays.copyOfRange(frame, 1, 33);
+        byte[] scratch = new byte[64];
+        System.arraycopy(window, 0, scratch, 7, 32);
+        byte[] blob = Arrays.copyOf(frame, frame.length);
+        assertTrue(
+                GateSweepTest.accessCandidates(new byte[][] {scratch}, blob).stream()
+                        .anyMatch(c -> Arrays.equals(c, window)));
+    }
+
+    @Test
+    void wireWindowBoundStoredSealIsAPublicCode() throws Exception {
+        Card card = GateSweepTest.wired(Vecs.blankSelf());
+        Session session = Vecs.open(card);
+        byte[] data = new byte[96];
+        System.arraycopy(Vecs.accessHash(), 0, data, 0, 32);
+        System.arraycopy(Vecs.seed(), 0, data, 32, 64);
+        assertEquals(0x9000, Vecs.roundtrip(card, session, 0x21, 1, 0, data).sw(), "CREATE");
+        List<byte[]> wire = card.wire();
+        byte[] window = Arrays.copyOf(wire.get(wire.size() - 2), 32);
+        System.arraycopy(window, 0, Internals.wBytes(card.applet(Spec.WALLET_AID)), 11, 32);
+
+        javacard.security.AESKey wrapKey = Internals.wrapKey(card.applet(Spec.WALLET_AID));
+        byte[] wkey = new byte[16];
+        wrapKey.getKey(wkey, (short) 0);
+        byte[] keys = Crypto.kdf108(wkey, Const.LABEL_WRAP, window);
+        byte[] ct = Crypto.aesCbc(Arrays.copyOf(keys, 16), new byte[16], Vecs.seed(), true);
+        byte[] tag = Crypto.cmac(Arrays.copyOfRange(keys, 16, 32), ct);
+        byte[] state = Internals.stateArray(card.applet(Spec.WALLET_AID));
+        System.arraycopy(ct, 0, state, State.OFF_CT, 64);
+        System.arraycopy(tag, 0, state, State.OFF_TAG, 16);
+
+        byte[][] scratch = {Internals.wBytes(card.applet(Spec.WALLET_AID))};
+        byte[] blob = GateSweepTest.wireBytes(card);
+        assertTrue(
+                GateSweepTest.accessCandidates(scratch, blob).stream()
+                        .anyMatch(c -> Arrays.equals(c, window)));
+        byte[][] bound = new byte[1][];
+        assertTrue(
+                Arrays.equals(GateSweepTest.accessBound(card, List.of(window), bound), keys),
+                "stored seal opens under the wire window");
+        assertTrue(Arrays.equals(bound[0], window));
     }
 }

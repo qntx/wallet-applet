@@ -89,6 +89,20 @@ final class GateSweep4Test {
         return nonces.size() == 2 && nonces.get(0).equals(nonces.get(1));
     }
 
+    private static Set<BigInteger> withWireScalars(
+            Set<BigInteger> base, byte[] wire, BigInteger modulus, boolean littleEndian) {
+        Set<BigInteger> out = new HashSet<>(base);
+        for (int i = 0; i + 32 <= wire.length; i++) {
+            byte[] w = Arrays.copyOfRange(wire, i, i + 32);
+            if (littleEndian) {
+                out.add(le(w).mod(modulus));
+            } else {
+                out.add(new BigInteger(1, w).mod(modulus));
+            }
+        }
+        return out;
+    }
+
     static {
         for (int i = 0; i < CONST_BLOCK.length; i++) {
             CONST_BLOCK[i] = (byte) (i * 53 + 11);
@@ -253,7 +267,9 @@ final class GateSweep4Test {
 
                 @Override
                 boolean released() {
-                    if (!kReleased(nonces, cand)) {
+                    if (!kReleased(
+                            nonces,
+                            withWireScalars(cand, GateSweepTest.wireBytes(card), N, false))) {
                         return false;
                     }
                     return release(kShared(nonces) ? "K:shared-nonce" : "K:public-nonce");
@@ -340,7 +356,9 @@ final class GateSweep4Test {
                             }
                         }
                     }
-                    if (!kReleased(nonces, cand)) {
+                    if (!kReleased(
+                            nonces,
+                            withWireScalars(cand, GateSweepTest.wireBytes(card), L, true))) {
                         return false;
                     }
                     return release(kShared(nonces) ? "K:shared-nonce" : "K:public-nonce");
@@ -386,7 +404,9 @@ final class GateSweep4Test {
 
                 @Override
                 boolean released() {
-                    if (!kReleased(nonces, cand)) {
+                    if (!kReleased(
+                            nonces,
+                            withWireScalars(cand, GateSweepTest.wireBytes(card), N, false))) {
                         return false;
                     }
                     return release(kShared(nonces) ? "K:shared-nonce" : "K:public-nonce");
@@ -457,6 +477,10 @@ final class GateSweep4Test {
                     if (keys != null) {
                         foreign.add(Arrays.copyOfRange(keys, 0, 16));
                         foreign.add(Arrays.copyOfRange(keys, 16, 32));
+                    }
+                    byte[] wireBytes = GateSweepTest.wireBytes(card);
+                    for (int i = 0; i + 16 <= wireBytes.length; i++) {
+                        foreign.add(Arrays.copyOfRange(wireBytes, i, i + 16));
                     }
                     for (byte[] raw : raws) {
                         if (clear(raw, plain)) {
@@ -640,7 +664,7 @@ final class GateSweep4Test {
     static GateSweepTest.Factory personalizeForged() {
         return () -> {
             Rng.fix(CONST_BLOCK);
-            Card card = Vecs.factory();
+            Card card = GateSweepTest.wired(Vecs.factory());
             byte[] a = Vecs.cardA(card);
             byte[] apdu = Vecs.personalizeApdu(Vecs.certFor(a));
             apdu[5 + 33 + 10] ^= 1;
@@ -667,7 +691,7 @@ final class GateSweep4Test {
     static GateSweepTest.Factory outerAndNdef() {
         return () -> {
             Rng.fix(CONST_BLOCK);
-            Card card = Vecs.installed();
+            Card card = GateSweepTest.wired(Vecs.installed());
             return new GateSweepTest.Run() {
                 final List<byte[]> raws = new ArrayList<>();
                 byte[] before;
