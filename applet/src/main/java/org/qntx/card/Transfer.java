@@ -53,6 +53,15 @@ final class Transfer {
     /** {@link Mem#P} offset of the first ECDH product and the {@code getKey} read-back. */
     private static final short P_PROD = 0;
 
+    /**
+     * EXPORT {@code P1 = 0x01}'s staged-seed fingerprint ({@code P[48..80)}): disjoint from the
+     * stored-fp read inside {@code seedFingerprint} ({@code P[16..48)}) and dead for everything
+     * else reachable from {@code export1} — the ECDH products and member checks of the other
+     * handlers are per-command scratch, and {@code export1} itself touches no other {@code P}
+     * region.
+     */
+    private static final short P_XFP = 48;
+
     /** {@link Mem#H} layout shared by the four handlers (all regions dead between them). */
     private static final short H_TH = 0;
 
@@ -297,6 +306,13 @@ final class Transfer {
         // the pending-export check's second evaluation, immediately before the
         // pending keys are used (§16.2 item 4), on the shadow word
         if (session.pendingExportShadow() != Const.PENDING_EXPORT) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        // the staged payload seed — the copy that is encrypted — must still carry the
+        // fingerprint VERIFY established: a fault that altered mem.seed in place since
+        // then passes the h == mem.seed compare above (both sides load the same corrupted
+        // array), so the reference is the stored fp outside transient memory (§16.2 item 12)
+        if (wallet.seedFingerprint(h, (short) 1, mem.P, P_XFP, (byte) 0xA5) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         mem.xferCbc.init(mem.kTe, Cipher.MODE_ENCRYPT, Const.ZEROS, (short) 0, (short) 16);

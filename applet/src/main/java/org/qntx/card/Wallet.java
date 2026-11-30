@@ -324,11 +324,11 @@ final class Wallet {
         // freshest read is already in place, a second read could only be stale
         mem.verifyCbc.init(mem.kEnc, Cipher.MODE_DECRYPT, Const.ZEROS, (short) 0, (short) 16);
         mem.verifyCbc.doFinal(w, W_CT, (short) 64, mem.seed, (short) 0);
-        if (fingerprint(w, W_FP, (byte) 0xA5) != Const.CHECK_OK) {
+        if (seedFingerprint(mem.seed, (short) 0, w, W_FP, (byte) 0xA5) != Const.CHECK_OK) {
             Bytes.wipe(mem.seed, (short) 0, (short) mem.seed.length);
             ISOException.throwIt(Const.SW_FAULT);
         }
-        if (fingerprint(mem.P, P_FP2, (byte) 0x5A) != Const.CHECK_OK) {
+        if (seedFingerprint(mem.seed, (short) 0, mem.P, P_FP2, (byte) 0x5A) != Const.CHECK_OK) {
             Bytes.wipe(mem.seed, (short) 0, (short) mem.seed.length);
             ISOException.throwIt(Const.SW_FAULT);
         }
@@ -351,6 +351,13 @@ final class Wallet {
         // guarded checks (§16.2 item 4): a skipped copy leaves whatever unwrap's
         // scratch held, which the host never sent
         if (Bytes.equal(w, W_H, buf, dataOff, Const.HASH_LEN) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        // the new seal's fingerprint — computed by wrap() from mem.seed — must equal the
+        // stored fp: the session seed has not changed since VERIFY (§16.2 item 12). W_FP
+        // is untouched since wrap() wrote it, and the scratch fp read reuses P_SFP, which
+        // nothing after this point needs (wrapCheck's P use ran inside wrap)
+        if (storedFingerprint(w, W_FP) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         // the guarded check, evaluated twice, immediately before T-CHANGE (§16.2 item 4);
@@ -531,14 +538,27 @@ final class Wallet {
     }
 
     /**
-     * One independent fingerprint check of VERIFY step 8: recomputes {@code SHA-256(label ‖ seed)}
-     * into {@code W_FP} and compares with the stored {@code fp}, constant time.
+     * One independent fingerprint check of VERIFY step 8 — and of every path that persists or
+     * transfers the session seed (§16.2 item 12): recomputes {@code SHA-256(label ‖ seed)} of
+     * {@code seed[sOff]} into the pre-filled {@code out[outOff..+32)} and compares it with the
+     * stored {@code fp}, constant time. The stored fingerprint is the session seed's reference
+     * outside transient memory: a fault that alters {@code mem.seed} in place after VERIFY is
+     * caught here before the seed is re-sealed or exported.
      */
-    private short fingerprint(byte[] out, short outOff, byte fill) {
+    short seedFingerprint(byte[] seed, short sOff, byte[] out, short outOff, byte fill) {
         Util.arrayFillNonAtomic(out, outOff, Const.HASH_LEN, fill);
-        fpHash(mem.seed, (short) 0, out, outOff);
+        fpHash(seed, sOff, out, outOff);
         state.read(State.OFF_FP, mem.P, P_SFP, Const.HASH_LEN);
         return Bytes.equal(out, outOff, mem.P, P_SFP, Const.HASH_LEN);
+    }
+
+    /**
+     * The stored {@code fp} compared with {@code fp[off..+32)}, constant time — for a fingerprint
+     * already computed (CHANGE's new seal, whose {@code fpHash} ran inside {@link #wrap}).
+     */
+    short storedFingerprint(byte[] fp, short off) {
+        state.read(State.OFF_FP, mem.P, P_SFP, Const.HASH_LEN);
+        return Bytes.equal(fp, off, mem.P, P_SFP, Const.HASH_LEN);
     }
 
     /**

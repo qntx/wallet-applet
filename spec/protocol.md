@@ -617,7 +617,7 @@ transaction (`beginTransaction` throws while one is open).
 ### 9.6 CHANGE (`0x23`)
 
 Data: `newAccessHash(32)` (`Lc = 32`, else `6700`). Requires verified. Effect: new random
-`wrapKey`; `ct`, `tag` recomputed from the session seed and `newAccessHash` (§10.1); T-CHANGE.
+`wrapKey`; `ct`, `tag` recomputed from the session seed and `newAccessHash` (§10.1); T-CHANGE. Before T-CHANGE the card checks that the fingerprint of the new seal equals the stored `fp` (else `6F00`): the session seed has not changed since `VERIFY` (§16.2 item 12).
 `fails` stays 0. The session stays verified. Response: empty. Other cards of the set are not
 affected.
 
@@ -712,7 +712,7 @@ ct      = CBC(K_te, 0¹⁶, M2(payload))              (144 or 160 bytes)
 tag     = CMAC(K_tm, ct)
 ```
 
-`origin`, `c` and the IDs are the stored values. The card ends the pending export and responds
+`origin`, `c` and the IDs are the stored values. Before computing `ct` the card checks that `SHA-256("qntx-card/v1/fingerprint" ‖ seed)` of the staged payload seed equals the stored `fp` (else `6F00`), so a session seed altered since `VERIFY` is never transferred (§16.2 item 12). The card ends the pending export and responds
 `ct ‖ tag(16)` (160 or 176 bytes). `accessHash_T` becomes the access code of the target card.
 
 ### 9.14 IMPORT (`0x42`)
@@ -1239,6 +1239,7 @@ random values followed by `clearKey`; the transient EC scalar slots by a fresh r
     T-EDCTR and read back twice into separate buffers, each compared; the two derivations use the
     two read-backs. ECDSA nonces are generated inside the platform's `signPreComputedHash`; no
     applet code computes them and this item does not cover them (`docs/threat-model.md` §7).
+12. Session seed. The decrypted seed is an input to the outputs of the whole session, not only of `VERIFY`; a single fault later in the session (a substituted buffer reference in a wipe or random fill) can alter it in place. Every path that persists or transfers it compares it with the stored `fp`, its reference outside transient memory, immediately before the effect: `CHANGE` compares the new seal's fingerprint before T-CHANGE, `EXPORT` `P1 = 0x01` recomputes the fingerprint of the staged payload seed before encrypting it; a mismatch returns `6F00`. Public keys and signatures derived from an altered seed in the same session are not covered: they are public values of a key no command persists, and every signature is still self-verified under the public key it is output with (item 6).
 
 ### 16.3 Secrets and wiping
 
