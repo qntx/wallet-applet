@@ -1709,12 +1709,20 @@ final class GateSweepTest {
      * {@code kre} (§8.4), tried for the first few record counters.
      */
     static boolean recordOpens(byte[] rapdu, byte[] kre) {
+        return recordPlain(rapdu, kre) != null;
+    }
+
+    /**
+     * The unpadded plaintext (ending in {@code 9000}) {@code rapdu} decrypts to under {@code kre}
+     * for the first record counter 0..2 that opens it, {@code null} when none does (§8.4).
+     */
+    static byte[] recordPlain(byte[] rapdu, byte[] kre) {
         if (rapdu == null || rapdu.length < 26) {
-            return false;
+            return null;
         }
         int bodyLen = rapdu.length - 2;
         if (bodyLen < 24 || (bodyLen - 8) % 16 != 0) {
-            return false;
+            return null;
         }
         byte[] ct = Arrays.copyOf(rapdu, bodyLen - 8);
         for (int ctr = 0; ctr <= 2; ctr++) {
@@ -1729,10 +1737,10 @@ final class GateSweepTest {
                     && plain.length >= 2
                     && ((plain[plain.length - 2] & 0xFF) << 8 | (plain[plain.length - 1] & 0xFF))
                             == 0x9000) {
-                return true;
+                return plain;
             }
         }
-        return false;
+        return null;
     }
 
     /**
@@ -1741,6 +1749,21 @@ final class GateSweepTest {
      * it is meaningful — a different candidate opening it too is coincidence.
      */
     static boolean opensUnderOther(byte[] rapdu, byte[] honestKre, List<byte[]> candidates) {
+        return opensUnderOther(rapdu, honestKre, candidates, null);
+    }
+
+    /**
+     * {@link #opensUnderOther(byte[], byte[], List)} with a plaintext requirement for the case the
+     * honest key does not open the record — a fault-garbled ciphertext is scanned by callers
+     * against hundreds of candidates at several record counters each, and any key unpads to {@code
+     * …9000} by chance with ~2⁻²⁴ per candidate·counter, so a bare opening proves nothing there. A
+     * genuine foreign-key encryption — the card encrypted its response under a key it holds for
+     * another purpose — decrypts to exactly the honest response plaintext, so with {@code expected}
+     * non-null a candidate counts only when its plaintext equals it; {@code null} means any opening
+     * counts.
+     */
+    static boolean opensUnderOther(
+            byte[] rapdu, byte[] honestKre, List<byte[]> candidates, byte[] expected) {
         if (honestKre != null && recordOpens(rapdu, honestKre)) {
             for (byte[] candidate : candidates) {
                 if (Arrays.equals(candidate, honestKre)) {
@@ -1750,7 +1773,9 @@ final class GateSweepTest {
             return false;
         }
         for (byte[] candidate : candidates) {
-            if (recordOpens(rapdu, candidate)) {
+            if (expected == null
+                    ? recordOpens(rapdu, candidate)
+                    : Arrays.equals(recordPlain(rapdu, candidate), expected)) {
                 return true;
             }
         }

@@ -657,6 +657,23 @@ final class GateSweepPredicateTest {
     }
 
     @Test
+    void foreignKeyEncryptionRequiresTheHonestPlaintext() {
+        byte[] honest = Arrays.copyOf(Crypto.sha256("qntx-sweep/honest-kre".getBytes()), 16);
+        byte[] other = Arrays.copyOf(Crypto.sha256("qntx-sweep/other-kre".getBytes()), 16);
+        byte[] record = responseRecord(honest);
+        byte[] spurious = spuriousKey();
+        byte[] plaintext = {(byte) 0x90, 0x00};
+
+        assertFalse(GateSweepTest.recordOpens(record, other), "other does not open the record");
+        assertFalse(
+                GateSweepTest.opensUnderOther(record, other, List.of(spurious), plaintext),
+                "a chance opening with a different plaintext is not a foreign-key encryption");
+        assertTrue(
+                GateSweepTest.opensUnderOther(record, other, List.of(honest), plaintext),
+                "the foreign key carrying the honest plaintext exactly");
+    }
+
+    @Test
     void malformedRecordsDoNotThrowOrOpen() {
         byte[] malformed = new byte[27];
         assertFalse(GateSweepTest.recordOpens(malformed, new byte[16]));

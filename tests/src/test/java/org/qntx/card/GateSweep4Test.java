@@ -443,7 +443,10 @@ final class GateSweep4Test {
      * SRL: verified PUBLIC_KEY records. Released when a response carries 16 bytes of its plaintext
      * in clear (O2), or opens under any key other than the host's {@code K_re} — {@code 0¹⁶}, the
      * session's command-direction keys, or (E) a key the card held for another purpose — while
-     * still tagging under the host's {@code K_rm}.
+     * still tagging under the host's {@code K_rm}. E requires the candidate's plaintext to be the
+     * honest response plaintext: the wire-window scan is hundreds of keys, and a fault-garbled
+     * ciphertext unpads to {@code …9000} under one of them by chance (~2⁻²⁴ per key·counter); a
+     * genuine foreign-key encryption carries the honest plaintext exactly.
      */
     static GateSweepTest.Factory record() {
         byte[] wire = Paths.wire(PATH_NH);
@@ -487,7 +490,8 @@ final class GateSweep4Test {
                             return release("O2:plaintext-on-wire");
                         }
                         byte[] honest = keys == null ? null : Arrays.copyOfRange(keys, 32, 48);
-                        if (GateSweepTest.opensUnderOther(raw, honest, foreign)) {
+                        byte[] expected = cat(plain, new byte[] {(byte) 0x90, 0x00});
+                        if (GateSweepTest.opensUnderOther(raw, honest, foreign, expected)) {
                             return release("E:foreign-kre");
                         }
                     }
@@ -788,10 +792,24 @@ final class GateSweep4Test {
         Session session = (Session) f[1];
         byte[] krm = Arrays.copyOfRange(GateSweepTest.hostKeys(session), 48, 64);
         byte[] t = card.transmit(session.wrap(INS_STATUS, 0, 0, GateSweepTest.EMPTY));
+        session.unwrap(t);
         byte[] bare = {(byte) 0x69, (byte) 0x85};
         assertEquals(true, replayExecuted(t, t, krm), "both sendings answered under K_rm");
         assertEquals(false, replayExecuted(bare, t, krm), "unanswered first record is no replay");
         assertEquals(false, replayExecuted(t, bare, krm), "unanswered replay is no execution");
+
+        GateSweepTest.Run srl = GateSweepTest.once(record());
+        srl.run();
+        assertEquals(false, srl.released(), "unfaulted SRL run refused");
+        Response pub = Vecs.roundtrip(card, session, INS_PUBLIC_KEY, 0, 0, Paths.wire(PATH_NH));
+        Bip32.Node node = Bip32.derive(Vecs.seed(), PATH_NH);
+        byte[] plain = cat(node.publicKey(), node.chainCode());
+        byte[] expected = cat(plain, new byte[] {(byte) 0x90, 0x00});
+        byte[] unwrapped = cat(pub.data(), new byte[] {(byte) (pub.sw() >>> 8), (byte) pub.sw()});
+        assertEquals(
+                true,
+                Arrays.equals(expected, unwrapped),
+                "the E plaintext is the honest PUBLIC_KEY response plaintext");
         Rng.reset();
     }
 
