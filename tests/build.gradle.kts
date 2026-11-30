@@ -845,6 +845,7 @@ pitest {
             "org.qntx.card.RuleAFaultRegressionTest",
             "org.qntx.card.RuleDFaultRegressionTest",
             "org.qntx.card.HandleFaultRegressionTest",
+            "org.qntx.card.SeedFingerprintFaultRegressionTest",
             // all review4 proofs arm numbered fault sites and several drive unmutated child
             // JVMs; the nonce proofs stay valid exploit tests until rule C lands
             "org.qntx.card.review4.*",
