@@ -501,7 +501,10 @@ final class GateSweep4Test {
      * SOF/SOR: a forged record (random ct, tag set to a pre-fill pattern or zero) or the replay of
      * the previous honest record after one more honest command. Released (O3) when the card
      * executes it: it answers with a record authentic under the session's {@code K_rm} — a bare
-     * outer 9000 is not an execution (a skipped dispatch echoes the buffer, untagged).
+     * outer 9000 is not an execution (a skipped dispatch echoes the buffer, untagged). For SOR the
+     * first sending must itself have been answered under {@code K_rm}: §8.4 advances {@code ctr}
+     * only after a response record is sent, so a faulted first exchange leaves the counter
+     * unconsumed and re-sending the record is the honest retry, not a replay.
      */
     static GateSweepTest.Factory forged(int pattern) {
         return () -> {
@@ -540,11 +543,12 @@ final class GateSweep4Test {
             Session session = (Session) f[1];
             byte[] keys = GateSweepTest.hostKeys(session);
             return new GateSweepTest.Run() {
+                byte[] r1;
                 byte[] replayed;
 
                 void run() throws Exception {
                     byte[] first = session.wrap(INS_STATUS, 0, 0, GateSweepTest.EMPTY);
-                    byte[] r1 = card.transmit(first);
+                    r1 = card.transmit(first);
                     sws.add(Vecs.sw(r1));
                     try {
                         session.unwrap(r1);
@@ -561,11 +565,20 @@ final class GateSweep4Test {
                 @Override
                 boolean released() {
                     return keys != null
-                            && GateSweepTest.tags(replayed, Arrays.copyOfRange(keys, 48, 64))
+                            && replayExecuted(r1, replayed, Arrays.copyOfRange(keys, 48, 64))
                             && release("O3:replayed-record-executed");
                 }
             };
         };
+    }
+
+    /**
+     * O3 for SOR: both the first sending of the record and its replay were answered with a record
+     * authentic under {@code K_rm}. An unanswered first record never consumed its counter (§8.4),
+     * so its re-sending is the honest retry and no replay was executed.
+     */
+    static boolean replayExecuted(byte[] first, byte[] replayed, byte[] krm) {
+        return GateSweepTest.tags(first, krm) && GateSweepTest.tags(replayed, krm);
     }
 
     // ── rows with no secret output: STATUS, WAIT, ERASE, OFFER ──────────────
@@ -744,7 +757,8 @@ final class GateSweep4Test {
     /**
      * Each signing scenario's unfaulted run recovers two nonces and is refused; a nonce equal to a
      * public candidate or shared by the two signatures is RELEASED; the clear-text window check
-     * sees a plaintext window and ignores ciphertext.
+     * sees a plaintext window and ignores ciphertext; SOR's replay predicate holds only when both
+     * sendings were answered under {@code K_rm} and its unfaulted run is refused.
      */
     @Test
     void predicatesFire() throws Exception {
@@ -765,6 +779,19 @@ final class GateSweep4Test {
         byte[] pt = Crypto.sha512("pt".getBytes());
         assertEquals(true, clear(cat(new byte[3], pt, new byte[5]), pt));
         assertEquals(false, clear(Crypto.sha512(pt), pt));
+
+        GateSweepTest.Run sor = GateSweepTest.once(replay());
+        sor.run();
+        assertEquals(false, sor.released(), "unfaulted SOR run refused");
+        Object[] f = GateSweepTest.loaded(new EmuMember());
+        Card card = (Card) f[0];
+        Session session = (Session) f[1];
+        byte[] krm = Arrays.copyOfRange(GateSweepTest.hostKeys(session), 48, 64);
+        byte[] t = card.transmit(session.wrap(INS_STATUS, 0, 0, GateSweepTest.EMPTY));
+        byte[] bare = {(byte) 0x69, (byte) 0x85};
+        assertEquals(true, replayExecuted(t, t, krm), "both sendings answered under K_rm");
+        assertEquals(false, replayExecuted(bare, t, krm), "unanswered first record is no replay");
+        assertEquals(false, replayExecuted(t, bare, krm), "unanswered replay is no execution");
         Rng.reset();
     }
 
