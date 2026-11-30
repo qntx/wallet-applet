@@ -759,7 +759,7 @@ Data: empty (`Lc = 0`, else `6700`). Allowed in `LOADED`; no access code is requ
 `waited ← min(waited + 1, W)`. No persistent write. Response: empty. `waited` is session state
 (cleared by teardown, §8.5) and is consumed by `VERIFY` (§9.5 step 4). A host that sees
 `tries ≤ L − F` in `STATUS` sends `W` `WAIT` commands before `VERIFY`; on the baseline chip one
-`WAIT` takes about 1 s (970 ms on the development card, §16.6; §3 item 9 bounds it to
+`WAIT` takes about 1 s (983 ms on the development card, §16.6; §3 item 9 bounds it to
 900–1100 ms), so such an attempt needs about 15 s of continuous contact.
 
 ## 10. Key storage and derivation
@@ -1213,7 +1213,13 @@ random values followed by `clearKey`; the transient EC scalar slots by a fresh r
     non-zero patterns, each computation loading its own inputs, and each compared with the received
     or stored value. The session counter is incremented from two reads, the results compared,
     written, and read back twice. The response plaintext length is computed twice and bounded by 192
-    bytes.
+    bytes. A new storage wrap (`CREATE`, `CHANGE`, T-INSTALL) is opened again by the `VERIFY`
+    engines before the transaction that stores it: the keys are re-derived, the tag recomputed,
+    the ciphertext decrypted and the fingerprint recomputed into pre-filled buffers, each
+    compared with the wrap and with the seed, so a wrong engine, key or buffer in the storage
+    path returns `6F00` instead of storing the seed under a key the access code does not open.
+    The check of the transfer keys before they are loaded reads each operand's array itself, so
+    one substituted reference makes the operands differ instead of comparing one buffer with itself.
 11. Nonces. The BIP-340 nonce `k'` and the Ed25519 nonce `r` are derived twice, each derivation
     loading its inputs itself into its own buffer, and the two raw hash outputs are compared in
     constant time before use. The random input (`aux`, `Zr`) is drawn into a cleared buffer and
@@ -1261,52 +1267,58 @@ cleared together with its value (on the development card on every deselection, i
 re-`SELECT` of the same applet, and on reset); the applet loads them in `select()`, before any
 use (§8.5). Each initialisation step of §4.3 MUST complete within
 500 ms; on the baseline chip every command MUST complete within
-1500 ms. Hosts MUST set the reader transceive timeout to at least 5000 ms. Measured on
-development card A (J3R180 hardware reporting JCOP build `J3R3510236310400`, contactless,
-host-side round trip including transport; median / p95 ms, n):
+1500 ms. Hosts MUST set the reader transceive timeout to at least 5000 ms.
+Measured on development card A (J3R180 hardware reporting JCOP build `J3R3510236310400`,
+contactless, host-side round trip including transport; ms, n). Path-dependent commands are
+measured at the maximum depth 7 (§9.2) on the slowest path — every level non-hardened where the
+scheme allows it — "cold" meaning the derivation cache does not hold the path's parent:
 
-| Command | median | p95 | n |
+| Command | median | max | n |
 | --- | --- | --- | --- |
-| `SELECT` | 32 | 32 | 20 |
-| `GET_IDENTITY` | 30 | 30 | 1 |
-| initialisation step (max) | 136 | 136 | 7 |
-| `PERSONALIZE` | 610 | 610 | 1 |
-| `OPEN` | 345 | 346 | 20 |
-| `STATUS` | 34 | 34 | 20 |
-| `VERIFY` right | 215 | 216 | 20 |
-| `VERIFY` wrong | 80 | 81 | 20 |
-| `WAIT` | 970 | 970 | 20 |
-| `CREATE` `P1 = 0` | 228 | 228 | 20 |
-| `CREATE` `P1 = 1` | 212 | 213 | 20 |
-| `ERASE` | 55 | 55 | 40 |
-| `PUBLIC_KEY` secp256k1, depth 5, cold | 411 | 412 | 20 |
-| `PUBLIC_KEY` secp256k1, depth 5, warm | 126 | 126 | 20 |
-| `PUBLIC_KEY` ed25519, depth 5, cold | 255 | 255 | 20 |
-| `PUBLIC_KEY` ed25519, depth 5, warm | 152 | 152 | 20 |
-| `SIGN_ECDSA`, depth 5, cold | 603 | 606 | 20 |
-| `SIGN_ECDSA`, depth 5, warm | 316 | 318 | 20 |
-| `SIGN_BIP340` (tweak), cold | 1058 | 1059 | 20 |
-| `SIGN_BIP340` (tweak), warm | 770 | 770 | 20 |
-| `SIGN_ED25519` begin, cold | 499 | 500 | 60 |
-| `SIGN_ED25519` update (236 B) | 47 | 47 | 880 |
-| `SIGN_ED25519` finish, cold | 671 | 675 | 60 |
-| `OFFER` first | 217 | 217 | 1 |
-| `OFFER` valid | 164 | 164 | 20 |
-| `EXPORT` `P1 = 0x00` | 1148 | 1151 | 10 |
-| `EXPORT` `P1 = 0x01` | 71 | 72 | 10 |
-| `IMPORT` `P1 = 0x00` | 1155 | 1159 | 10 |
-| `IMPORT` `P1 = 0x01` | 265 | 265 | 10 |
+| `SELECT` | 41.6 | 91.4 | 20 |
+| `SELECT` after reset | 36.6 | 36.7 | 20 |
+| `GET_IDENTITY` | 31.5 | 31.5 | 1 |
+| initialisation step (max) | 64.5 | 134.6 | 7 |
+| `PERSONALIZE` | 608.0 | 608.0 | 1 |
+| `OPEN` | 391.3 | 392.0 | 20 |
+| `STATUS` | 46.7 | 46.9 | 20 |
+| `VERIFY` right | 230.2 | 230.6 | 20 |
+| `VERIFY` wrong | 93.8 | 94.3 | 20 |
+| `WAIT` | 983.3 | 983.6 | 20 |
+| `CHANGE` | 175.8 | 176.1 | 20 |
+| `CREATE` `P1 = 0` | 307.8 | 308.1 | 20 |
+| `CREATE` `P1 = 1` | 292.0 | 292.3 | 20 |
+| `ERASE` | 67.6 | 67.7 | 40 |
+| `PUBLIC_KEY` secp256k1, depth 7, cold | 735.1 | 735.5 | 10 |
+| `PUBLIC_KEY` secp256k1, depth 7, warm | 141.3 | 141.8 | 10 |
+| `PUBLIC_KEY` ed25519, depth 7, cold | 312.6 | 313.5 | 10 |
+| `PUBLIC_KEY` ed25519, depth 7, warm | 168.6 | 168.9 | 10 |
+| `SIGN_ECDSA`, depth 7, cold | 926.6 | 929.9 | 10 |
+| `SIGN_ECDSA`, depth 7, warm | 333.2 | 335.8 | 10 |
+| `SIGN_BIP340`, depth 7, cold | 1263.0 | 1263.8 | 10 |
+| `SIGN_BIP340` (tweak), depth 7, cold | 1321.5 | 1324.9 | 10 |
+| `SIGN_BIP340` (tweak), depth 7, warm | 728.9 | 732.6 | 10 |
+| `SIGN_ED25519` begin, depth 7, cold | 609.5 | 609.8 | 10 |
+| `SIGN_ED25519` update (236 B) | 60.0 | 61.5 | 880 |
+| `SIGN_ED25519` finish, depth 7, cold | 676.8 | 677.2 | 10 |
+| `OFFER` first | 233.3 | 233.3 | 1 |
+| `OFFER` valid | 176.8 | 177.5 | 20 |
+| `EXPORT` `P1 = 0x00` | 1132.9 | 1136.1 | 10 |
+| `EXPORT` `P1 = 0x01` | 103.5 | 103.6 | 10 |
+| `IMPORT` `P1 = 0x00` | 1167.0 | 1171.3 | 10 |
+| `IMPORT` `P1 = 0x01` | 344.8 | 347.5 | 10 |
 
-The slowest command (`IMPORT` `P1 = 0x00`, which decompresses and verifies the peer key in
-each evaluation, §16.2) has a margin of 1.3× to the limit; `WAIT` 1.5× (1.1× at the 1100 ms
-upper bound of §3 item 9). A command record costs about
-34 ms (`STATUS`); streaming a message of `m` bytes to `SIGN_ED25519` costs begin +
-⌈m/236⌉ − 1 updates + finish — the 1,232-byte message measured 1,403 ms cold
-(499 + 5 × 47 + 671). `EXPORT`/`IMPORT` are timed against a member emulated by the host
-— the two-card flow on silicon is not run. `docs/architecture.md` §10 lists the real-card
-timing suite. The table is the run recorded in
-`realcard/aeb9012eb1140194b16b4661cf433ca5d94cf83d877fd1d5e1aa6c368a66efab.txt`, on the
-build with the item 5 derivation and staged-copy gates.
+The slowest command is `SIGN_BIP340` with a tweak at depth 7, cold: 1 324.9 ms, a margin of 1.13× to
+the limit (an independent depth sweep in the same run, n = 10 per depth, measured 1 314.2 ms at
+depth 7 and 1 411.6 ms at depth 8 in the previous run, which is why §9.2 bounds the depth at 7);
+`IMPORT` `P1 = 0x00` 1.28×; `WAIT` 1.5× (1.1× at the 1100 ms upper bound of §3 item 9). Each further
+non-hardened secp256k1 level costs about 88 ms cold. A command record costs about 47 ms (`STATUS`);
+streaming a message of `m` bytes to `SIGN_ED25519` costs begin + ⌈m/236⌉ − 1 updates + finish — the
+1,232-byte message measured 1 520.9 ms cold on a standard Solana path (the streamed total is several
+commands, each within the bound). The NDEF applet's `SELECT` and `READ BINARY` are not timed by the
+suite. `EXPORT`/`IMPORT` are timed against a member emulated by the host — the two-card flow on
+silicon is not run. `docs/architecture.md` §10 lists the real-card timing suite. The table is the
+run recorded in `realcard/a5388ccbb7e58f3267bd947ce1f3f1999dff6de911aadc72a19ca4ada798ac2c.txt`.
 
 ### 16.7 Randomness
 

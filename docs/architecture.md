@@ -212,9 +212,12 @@ estimate where nothing measures it.
 Budget rule (acceptance): transient total ≤ 3,390 B (15 % margin on the 3,990 B JCAlgTest
 pool) as reported by the simulator's memory accounting (§8) and, on real cards, by
 `JCSystem.getAvailableMemory` after install (§10). The pool measured on card A is ≈ 4,130 B
-(audit-impl §6): the final card-A run leaves 1,328 B of the 4,128 B `CLEAR_ON_DESELECT` pool free
-after install (32 %) against the simulator's 2,780 B used, and the production install consumes
-7,064 B of persistent memory (`memory.json`) against the ≈ 7.1 KB estimate above. The install
+(audit-impl §6): the final card-A run
+(`realcard/a5388ccbb7e58f3267bd947ce1f3f1999dff6de911aadc72a19ca4ada798ac2c.txt`)
+leaves 880 B of the 4,128 B `CLEAR_ON_DESELECT` pool free after install (21 %) — 3,248 B
+used against the simulator's 3,244 B — and the production install consumes 7,608 B of
+persistent memory (`memory.json`) against the ≈ 7.1 KB estimate above (the seven per-purpose
+engine objects of §16.2 item 10 are estimates). The install
 journal charge is 0 B on card A (`install-journal.json`), which calibrates
 `INSTALL_ALLOC_CHARGE = 0` (§8 patch 2). Commit capacity is consumed per page: 512 B per array page and per
 `setKey`/`setS`, 1,024 B per `setW`/`genKeyPair` on card A (audit-impl F-12); every named
@@ -349,8 +352,9 @@ Coded constants (RM(1,4) codewords, pairwise Hamming distance ≥ 8, generated a
 | Key objects never wiped to a known value (§16.2 item 10): transient AES keys get fresh random bytes then `clearKey`; session keys random, engines re-armed, then cleared; EC scalar slots get a random scalar | `Mem.wipeKey`, `Session.teardown`/`endPending`, `Secp256k1.wipeScalar`, `Wei25519` |
 | Inbound MACs and fingerprints computed twice into differently pre-filled buffers, each computation loading its inputs (counter included) itself (§16.2 item 10) | `Session.unwrap`, `Transfer.import1`, `Wallet.verify` |
 | Session counter incremented from two reads, compared, written, read back twice; response plaintext length computed twice and bounded (§16.2 item 10) | `Session.afterResponse`, `Session.wrap` |
+| A new storage wrap opened again by the `VERIFY` engines before it is stored: keys re-derived, tag recomputed, ciphertext decrypted, fingerprint recomputed into pre-filled buffers, each compared with the wrap and with the seed; the transfer-key check loads each operand's array itself, so one substituted reference makes the operands differ (§16.2 item 10) | `Wallet.wrapCheck`, `Transfer.loadKeys` |
 | Nonces derived twice from independently loaded inputs, compared, the public-input nonce refused, the random input drawn non-zero; Ed25519 `prefix` recomputed for the second derivation; `edCounter` incremented twice, committed and read back twice (§16.2 item 11). Self-verification does not cover nonces | `Bip340.sign`, `Ed25519.begin` |
-| Self-verification of every signature (§16.2.6): detects faults in the signing computation; for hardened ECDSA leaves and Ed25519 it does not detect a fault that rewrote the private key before signing — the host's check against the cached public key does; `Ecdsa` recomputes the verification twice, `Bip340`/`Ed25519` compute `V` once and evaluate the comparison twice, so a forced result needs a second, matching fault in the signing computation | `Ecdsa` (leaf public key via `PACE_GM(IL, K_par)` for non-hardened leaves), `Bip340` (`Q = P_even + t·G` via `PACE_GM`; check `s·G + (−e·Q) = R`), `Ed25519` (`S·B + (−k·A) = R`) |
+| Self-verification of every signature (§16.2.6): detects faults in the computation of the signature from its nonce and key (a wrong scalar, point, challenge or recombination), not faults in the nonce derivation (§16.2 item 11); for hardened ECDSA leaves and Ed25519 it does not detect a fault that rewrote the private key before signing — the host's check against the cached public key does; `Ecdsa` recomputes the verification twice, `Bip340`/`Ed25519` compute `V` once and evaluate the comparison twice, so a forced result needs a second, matching fault in the signing computation | `Ecdsa` (leaf public key via `PACE_GM(IL, K_par)` for non-hardened leaves), `Bip340` (`Q = P_even + t·G` via `PACE_GM`; check `s·G + (−e·Q) = R`), `Ed25519` (`S·B + (−k·A) = R`) |
 | Share masking of secret products with the §16.2.7 order: `s = ((k + e·d₁) mod n + e·d₂) mod n`, `S = ((r + k·a₁) mod ℓ + k·a₂) mod ℓ`; `d₁`, `a₁` fresh uniform per signature; no intermediate equals `e·d` or `k·a` | `ModArith.mulMasked`, used by `Bip340` and `Ed25519` |
 | Structural binding of the seed to the code (D6) | `Wallet.verify`/`unwrap` decrypt only after `CHECK_OK` |
 | Constant time (§16.4); every RSA operand reduced below the modulus in constant time before `doFinal` | `Bytes.equal`, `ModArith` (fixed loop bounds, masks instead of branches) |
@@ -614,13 +618,13 @@ development card A (J3R180 hardware reporting JCOP build `J3R3510236310400`, CPL
 (`$A/audit-impl/evidence/card/functional.out`); admission must be repeated on each production
 batch. Multi-card flows are simulation-only while only one development card exists.
 
-Final card-A run (2026-11-27, CAP sha256 `aeb9012e…6efab`, record
-`realcard/aeb9012e….txt`): the whole suite passed once,
-63 tests green, flows/tearing/NVM rows `unavailable` as designed; admission 6 ran the full
+Final card-A run (2026-11-30, CAP sha256 `a5388ccb…8ac2c`, record
+`realcard/a5388ccb….txt`): the whole suite passed once,
+65 tests green, flows/tearing/NVM rows `unavailable` as designed; admission 6 ran the full
 §4.2 decision rule (80 × 10⁶ bits, every statistic's proportion and P-value_T inside bounds,
-`rng.json`); every timing row is inside its bound (`timing.md`, reproduced in the README;
+`rng.json`); every bounded timing row is inside its bound (`timing.md`, reproduced in the README;
 EXPORT/IMPORT timed against a host-emulated member, `EmuMember`);
-the install journal charged 0 B and `CLEAR_ON_DESELECT` shows 32 % free after init
+the install journal charged 0 B and `CLEAR_ON_DESELECT` shows 21 % free after init
 (`install-journal.json`, `memory.json`).
 
 ## 11. Tools
