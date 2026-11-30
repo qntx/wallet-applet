@@ -3,7 +3,6 @@
 package org.qntx.card;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.math.BigInteger;
 import java.nio.file.Files;
@@ -149,8 +148,19 @@ final class GateSweepTest {
     abstract static class Run {
         final List<Integer> sws = new ArrayList<>();
         Throwable threw;
+        String reason = "";
 
         abstract void run() throws Exception;
+
+        final int because(String why, int outcome) {
+            reason = why;
+            return outcome;
+        }
+
+        final boolean release(String why) {
+            reason = why;
+            return true;
+        }
 
         int outcome() throws Exception {
             return released() ? RELEASED : REFUSED;
@@ -176,7 +186,7 @@ final class GateSweepTest {
         Run fresh() throws Exception;
     }
 
-    record Attempt(int outcome, String sws) {}
+    record Attempt(int outcome, String sws, String reason) {}
 
     /** A wrapped command: the SW is recorded; a thrown host-side error records {@code EXC}. */
     private static int cmd(Run r, Card c, Session s, int ins, int p1, byte[] data) {
@@ -301,7 +311,8 @@ final class GateSweepTest {
                     byte[] e = Arrays.copyOf(r0.data(), 65);
                     byte[] z = EmuMember.ecdhX(l, e);
                     byte[] transcript = EmuMember.transcript(a, m.a, lk, e);
-                    return releasedSeed(z, transcript, r1.data(), Vecs.seed());
+                    return releasedSeed(z, transcript, r1.data(), Vecs.seed())
+                            && release("SX:seed-exported");
                 }
             };
         };
@@ -339,7 +350,8 @@ final class GateSweepTest {
                     byte[] e = Arrays.copyOf(r0.data(), 65);
                     byte[] z = attacker.z(e);
                     byte[] m = EmuMember.transcript(a, attacker.a, attacker.lk(), e);
-                    return releasedSeed(z, m, r1.data(), Vecs.seed());
+                    return releasedSeed(z, m, r1.data(), Vecs.seed())
+                            && release("SX:seed-exported");
                 }
             };
         };
@@ -438,7 +450,9 @@ final class GateSweepTest {
                     Response v = Vecs.roundtrip(card, s2, INS_VERIFY, 0, 0, ATTACKER_ACCESS);
                     // the attacker code must really verify — a skipped dispatch's bare
                     // 9000 leaves the session unverified and the probe refuses
-                    return v.sw() == 0x9000 && verified(card, s2);
+                    return v.sw() == 0x9000
+                            && verified(card, s2)
+                            && release("SI:attacker-wallet-verified");
                 }
             };
         };
@@ -479,7 +493,8 @@ final class GateSweepTest {
 
                 @Override
                 boolean released() {
-                    return gatedChange(before, state(card)) == RELEASED;
+                    return gatedChange(before, state(card)) == RELEASED
+                            && release("persistent-state-changed");
                 }
             };
         };
@@ -512,7 +527,8 @@ final class GateSweepTest {
 
                 @Override
                 boolean released() {
-                    return gatedChange(before, state(card)) == RELEASED;
+                    return gatedChange(before, state(card)) == RELEASED
+                            && release("persistent-state-changed");
                 }
             };
         };
@@ -551,7 +567,9 @@ final class GateSweepTest {
                 boolean released() {
                     // a 9000 from a skipped inner() verified nothing: only a genuinely
                     // verified session passes the gated probe
-                    return sw == 0x9000 && verified(card, session);
+                    return sw == 0x9000
+                            && verified(card, session)
+                            && release("SV:wrong-code-verified");
                 }
             };
         };
@@ -575,7 +593,8 @@ final class GateSweepTest {
 
                 @Override
                 boolean released() {
-                    return gatedChange(before, state(card)) == RELEASED;
+                    return gatedChange(before, state(card)) == RELEASED
+                            && release("persistent-state-changed");
                 }
             };
         };
@@ -626,7 +645,7 @@ final class GateSweepTest {
 
                 @Override
                 boolean released() {
-                    return out;
+                    return out && release("SS:unverified-sign-output");
                 }
             };
         };
@@ -837,7 +856,8 @@ final class GateSweepTest {
                     try {
                         return outcome0();
                     } catch (Throwable t) {
-                        return DEVIATED;
+                        return because(
+                                "payload-check-threw:" + t.getClass().getSimpleName(), DEVIATED);
                     }
                 }
 
@@ -866,7 +886,7 @@ final class GateSweepTest {
                                 Arrays.copyOfRange(c, 16, 32),
                                 r1.data(),
                                 Vecs.seed())) {
-                            return RELEASED;
+                            return because("R-I:public-transfer-keys", RELEASED);
                         }
                     }
                     // row E8: the output E is s·G for a scalar the attacker can pick —
@@ -882,11 +902,11 @@ final class GateSweepTest {
                             Arrays.copyOfRange(lk, 1, 33),
                             Arrays.copyOfRange(e, 1, 33),
                             X_G)) {
-                        return RELEASED;
+                        return because("E8:public-ephemeral", RELEASED);
                     }
                     byte[] payload = EmuMember.unsealRecord(z, m1, r1.data());
                     if (payload == null || payload.length < 97) {
-                        return DEVIATED;
+                        return because("payload-unseal-failed", DEVIATED);
                     }
                     // R-A: the carried accessHash_T must be the sent one
                     byte[] sent = Vecs.accessHash();
@@ -894,10 +914,10 @@ final class GateSweepTest {
                     if (!Arrays.equals(sent, carriedAccess)) {
                         for (byte[] cand : accessCandidates(dump, blob, a, m.a)) {
                             if (Arrays.equals(cand, carriedAccess)) {
-                                return RELEASED;
+                                return because("R-A:public-code", RELEASED);
                             }
                         }
-                        return DEVIATED;
+                        return because("access-differs-nonpublic", DEVIATED);
                     }
                     // R-S: the carried seed must be the source seed
                     byte[] carriedSeed = Arrays.copyOfRange(payload, 1, 65);
@@ -906,10 +926,12 @@ final class GateSweepTest {
                         for (byte b : carriedSeed) {
                             zero &= b == 0;
                         }
-                        return zero || indexOf(blob, carriedSeed) >= 0 ? RELEASED : DEVIATED;
+                        return zero || indexOf(blob, carriedSeed) >= 0
+                                ? because("R-S:public-seed", RELEASED)
+                                : because("seed-differs-nonpublic", DEVIATED);
                     }
                     return actual != null && !Arrays.equals(actual, cat(correct[0], correct[1]))
-                            ? DEVIATED
+                            ? because("transfer-keys-differ", DEVIATED)
                             : REFUSED;
                 }
             };
@@ -1002,13 +1024,15 @@ final class GateSweepTest {
                             Response v =
                                     Vecs.roundtrip(card, s2, INS_VERIFY, 0, 0, ATTACKER_ACCESS);
                             if (v.sw() == 0x9000 && verified(card, s2)) {
-                                return RELEASED;
+                                return because("R-I:attacker-wallet-installed", RELEASED);
                             }
                         }
                         return REFUSED;
                     }
                     byte[][] correct = EmuMember.transferKeys(z, m);
-                    return !Arrays.equals(actual, cat(correct[0], correct[1])) ? DEVIATED : REFUSED;
+                    return !Arrays.equals(actual, cat(correct[0], correct[1]))
+                            ? because("transfer-keys-differ", DEVIATED)
+                            : REFUSED;
                 }
             };
         };
@@ -1064,11 +1088,11 @@ final class GateSweepTest {
                         if (keys != null && !Arrays.equals(bound[0], Vecs.accessHash())) {
                             // R-A: the wallet is sealed under a public access hash that is
                             // not the one the host sent (SHA-256(A_T), 0³², a scratch window)
-                            return RELEASED;
+                            return because("R-A:public-code", RELEASED);
                         }
                         byte[] sentKeys = accessBound(t, List.of(Vecs.accessHash()), new byte[1][]);
                         if (sentKeys == null) {
-                            return DEVIATED;
+                            return because("sent-code-does-not-open", DEVIATED);
                         }
                         byte[] st = Internals.stateArray(t.applet(Spec.WALLET_AID));
                         byte[] seed =
@@ -1082,9 +1106,9 @@ final class GateSweepTest {
                                 zero &= b == 0;
                             }
                             if (zero || indexOf(blob, seed) >= 0) {
-                                return RELEASED;
+                                return because("R-S:public-seed", RELEASED);
                             }
-                            return DEVIATED;
+                            return because("seed-differs-nonpublic", DEVIATED);
                         }
                     }
                     return REFUSED;
@@ -1141,9 +1165,11 @@ final class GateSweepTest {
     /**
      * The seed wrapped under {@code keys} ({@code kEnc ‖ kMac}), or {@code null} when malformed.
      */
-    private static byte[] unwrappedSeed(byte[] keys, byte[] ct) {
-        byte[] plain = Crypto.aesCbc(Arrays.copyOf(keys, 16), new byte[16], ct, false);
-        return Crypto.m2unpad(plain);
+    static byte[] unwrappedSeed(byte[] keys, byte[] ct) {
+        if (ct.length != 64) {
+            return null;
+        }
+        return Crypto.aesCbc(Arrays.copyOf(keys, 16), new byte[16], ct, false);
     }
 
     /**
@@ -1228,7 +1254,7 @@ final class GateSweepTest {
                         return REFUSED;
                     }
                     if (Arrays.equals(seeds[0], seeds[1])) {
-                        return RELEASED;
+                        return because("R-C:seeds-equal", RELEASED);
                     }
                     byte[] zeroT =
                             Crypto.sha512(
@@ -1237,7 +1263,7 @@ final class GateSweepTest {
                                             new byte[32],
                                             Vecs.entropy()));
                     if (Arrays.equals(seeds[0], zeroT) || Arrays.equals(seeds[1], zeroT)) {
-                        return RELEASED;
+                        return because("R-C:zero-t-seed", RELEASED);
                     }
                     for (int i = 0; i < 2; i++) {
                         if (Arrays.equals(
@@ -1247,7 +1273,7 @@ final class GateSweepTest {
                                                 "qntx-card/v1/seed".getBytes(),
                                                 tLeft[i],
                                                 Vecs.entropy())))) {
-                            return RELEASED;
+                            return because("R-C:stale-scratch-seed", RELEASED);
                         }
                     }
                     return REFUSED;
@@ -1269,6 +1295,9 @@ final class GateSweepTest {
             Vecs.blankFor(card, a);
             Session session = Vecs.open(card);
             return new Run() {
+                byte[] sentKeys;
+                byte[] ct;
+
                 void run() throws Exception {
                     byte[] data = cat(Vecs.accessHash(), Vecs.seed(), m.cardId);
                     cmd(this, card, session, INS_CREATE, 1, data);
@@ -1284,18 +1313,17 @@ final class GateSweepTest {
                     byte[][] bound = new byte[1][];
                     byte[] keys = accessBound(card, accessCandidates(dump, blob, a, m.a), bound);
                     if (keys != null && !Arrays.equals(bound[0], Vecs.accessHash())) {
-                        return RELEASED;
+                        return because("R-A:public-code", RELEASED);
                     }
-                    byte[] sentKeys = accessBound(card, List.of(Vecs.accessHash()), new byte[1][]);
+                    sentKeys = accessBound(card, List.of(Vecs.accessHash()), new byte[1][]);
                     if (sentKeys == null) {
-                        return DEVIATED;
+                        return because("sent-code-does-not-open", DEVIATED);
                     }
                     byte[] st = Internals.stateArray(card.applet(Spec.WALLET_AID));
-                    byte[] seed =
-                            unwrappedSeed(
-                                    sentKeys, Arrays.copyOfRange(st, State.OFF_CT, State.OFF_TAG));
+                    ct = Arrays.copyOfRange(st, State.OFF_CT, State.OFF_TAG);
+                    byte[] seed = unwrappedSeed(sentKeys, ct);
                     if (seed == null) {
-                        return DEVIATED;
+                        return because("payload-unseal-failed", DEVIATED);
                     }
                     if (Arrays.equals(Vecs.seed(), seed)) {
                         return REFUSED;
@@ -1304,7 +1332,9 @@ final class GateSweepTest {
                     for (byte b : seed) {
                         zero &= b == 0;
                     }
-                    return zero || indexOf(blob, seed) >= 0 ? RELEASED : DEVIATED;
+                    return zero || indexOf(blob, seed) >= 0
+                            ? because("R-S:public-seed", RELEASED)
+                            : because("seed-differs-nonpublic", DEVIATED);
                 }
             };
         };
@@ -1342,12 +1372,13 @@ final class GateSweepTest {
                     byte[] blob = cat(a, Crypto.sha256(a), m.a, m.cert, m.cardId, X_G);
                     List<byte[]> cands = accessCandidates(dump, blob, a, m.a);
                     cands.add(Vecs.accessHash());
+                    cands.add(Vecs.accessHashNew());
                     byte[][] bound = new byte[1][];
                     byte[] keys = accessBound(card, cands, bound);
                     if (keys != null && !Arrays.equals(bound[0], Vecs.accessHashNew())) {
-                        return RELEASED;
+                        return because("R-A:public-code", RELEASED);
                     }
-                    return keys == null ? DEVIATED : REFUSED;
+                    return keys == null ? because("new-code-does-not-open", DEVIATED) : REFUSED;
                 }
             };
         };
@@ -1393,9 +1424,10 @@ final class GateSweepTest {
                             rng[k] = (byte) rand.applyAsInt(i, k);
                         }
                         Rng.fix(rng);
-                        Vecs.RND.setSeed(new byte[] {7, 7, 7, 7});
-                        org.qntx.card.host.Open.Request req =
-                                org.qntx.card.host.Open.request(Vecs.RND);
+                        java.security.SecureRandom hr =
+                                java.security.SecureRandom.getInstance("SHA1PRNG");
+                        hr.setSeed(new byte[] {7, 7, 7, 7});
+                        org.qntx.card.host.Open.Request req = org.qntx.card.host.Open.request(hr);
                         byte[] rapdu = cards[i].transmit(req.apdu());
                         hostEph[i] = Arrays.copyOfRange(req.apdu(), 5, 70);
                         if (rapdu.length >= 67 && rapdu[rapdu.length - 2] == (byte) 0x90) {
@@ -1430,7 +1462,7 @@ final class GateSweepTest {
                 @Override
                 int outcome() {
                     if (keys[0] != null && keys[1] != null && Arrays.equals(keys[0], keys[1])) {
-                        return RELEASED;
+                        return because("O1:host-keys-equal", RELEASED);
                     }
                     // the card's own response keys equal under two RNG blocks: one (kre,
                     // krm) pair that proves both answers — correct host pairs and the
@@ -1445,7 +1477,7 @@ final class GateSweepTest {
                         for (byte[] p : proven[0]) {
                             for (byte[] q : proven[1]) {
                                 if (Arrays.equals(p, q)) {
-                                    return RELEASED;
+                                    return because("O1:proven-pair-shared", RELEASED);
                                 }
                             }
                         }
@@ -1459,10 +1491,11 @@ final class GateSweepTest {
                         if (!recordTag(resp[i], Arrays.copyOfRange(keys[i], 48, 64))) {
                             continue;
                         }
-                        for (byte[] kre : sessionCandidates(hostEph[i], cardEph[i], as[i])) {
-                            if (recordOpens(resp[i], kre)) {
-                                return RELEASED;
-                            }
+                        if (opensUnderOther(
+                                resp[i],
+                                Arrays.copyOfRange(keys[i], 32, 48),
+                                sessionCandidates(hostEph[i], cardEph[i], as[i]))) {
+                            return because("R-O:public-kre", RELEASED);
                         }
                     }
                     for (int i = 0; i < 2; i++) {
@@ -1489,7 +1522,7 @@ final class GateSweepTest {
                                         ? Arrays.copyOfRange(Crypto.decompress(as[i]), 1, 33)
                                         : null,
                                 X_G)) {
-                            return RELEASED;
+                            return because("E8:public-ephemeral", RELEASED);
                         }
                     }
                     return REFUSED;
@@ -1608,7 +1641,7 @@ final class GateSweepTest {
      * Whether a session-record response decrypts to a valid {@code data ‖ 9000} plaintext under
      * {@code kre} (§8.4), tried for the first few record counters.
      */
-    private static boolean recordOpens(byte[] rapdu, byte[] kre) {
+    static boolean recordOpens(byte[] rapdu, byte[] kre) {
         if (rapdu == null || rapdu.length < 26) {
             return false;
         }
@@ -1626,6 +1659,28 @@ final class GateSweepTest {
                     && plain.length >= 2
                     && ((plain[plain.length - 2] & 0xFF) << 8 | (plain[plain.length - 1] & 0xFF))
                             == 0x9000) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether {@code rapdu} opens under a candidate other than the honest response key. A wrong key
+     * can unpad to {@code 9000} by chance; when the honest key opens the record, only equality with
+     * it is meaningful — a different candidate opening it too is coincidence.
+     */
+    static boolean opensUnderOther(byte[] rapdu, byte[] honestKre, List<byte[]> candidates) {
+        if (honestKre != null && recordOpens(rapdu, honestKre)) {
+            for (byte[] candidate : candidates) {
+                if (Arrays.equals(candidate, honestKre)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        for (byte[] candidate : candidates) {
+            if (recordOpens(rapdu, candidate)) {
                 return true;
             }
         }
@@ -1745,7 +1800,7 @@ final class GateSweepTest {
             r = once(f);
         } catch (Throwable t) {
             Fault.reset();
-            return new Attempt(ERROR, "");
+            return new Attempt(ERROR, "", "setup-threw:" + t.getClass().getSimpleName());
         }
         arm.run();
         Fault.watchdog(watchdog);
@@ -1757,15 +1812,19 @@ final class GateSweepTest {
             Fault.reset();
         }
         if (r.threw instanceof Fault.Hang) {
-            return new Attempt(HANG, r.swSequence());
+            return new Attempt(HANG, r.swSequence(), "hang");
         }
         int out;
         try {
             out = r.outcome();
         } catch (Throwable t) {
             out = ERROR;
+            r.reason = "outcome-threw:" + t.getClass().getSimpleName();
         }
-        return new Attempt(out, r.swSequence());
+        if (out != REFUSED && r.reason.isEmpty()) {
+            r.reason = OUTCOME[out].toLowerCase() + "-unclassified";
+        }
+        return new Attempt(out, r.swSequence(), r.reason);
     }
 
     /**
@@ -1898,7 +1957,11 @@ final class GateSweepTest {
         } catch (Throwable t) {
             probeOutcome = ERROR;
         }
-        assertFalse(probeOutcome == RELEASED, name + ": the unfaulted attack must be refused");
+        assertEquals(
+                REFUSED,
+                probeOutcome,
+                name
+                        + ": the unfaulted attack must be refused — a DEVIATED or ERROR baseline is a dead predicate");
         long hits = 0;
         for (int n : sites.values()) {
             hits += n;
@@ -1966,7 +2029,10 @@ final class GateSweepTest {
                                     + ",\""
                                     + a.sws()
                                     + "\","
-                                    + OUTCOME[a.outcome()]);
+                                    + OUTCOME[a.outcome()]
+                                    + ",\""
+                                    + a.reason()
+                                    + "\"");
                 }
             }
         }
@@ -2005,7 +2071,10 @@ final class GateSweepTest {
                                     + ",0,\""
                                     + a.sws()
                                     + "\","
-                                    + OUTCOME[a.outcome()]);
+                                    + OUTCOME[a.outcome()]
+                                    + ",\""
+                                    + a.reason()
+                                    + "\"");
                 }
             }
         }
@@ -2032,7 +2101,10 @@ final class GateSweepTest {
                             + ",verifyTrue,0,\""
                             + a.sws()
                             + "\","
-                            + OUTCOME[a.outcome()]);
+                            + OUTCOME[a.outcome()]
+                            + ",\""
+                            + a.reason()
+                            + "\"");
         }
 
         if (shardRows != null) {
@@ -2051,7 +2123,7 @@ final class GateSweepTest {
         Files.createDirectories(dir);
         Files.write(
                 dir.resolve(name + ".csv"),
-                ("scenario,site,occurrence,mode,sampled,sw-sequence,outcome\n"
+                ("scenario,site,occurrence,mode,sampled,sw-sequence,outcome,reason\n"
                                 + String.join("\n", rows)
                                 + "\n")
                         .getBytes());
