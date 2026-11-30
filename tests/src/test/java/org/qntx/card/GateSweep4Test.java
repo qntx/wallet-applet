@@ -82,6 +82,10 @@ final class GateSweep4Test {
                 return true;
             }
         }
+        return kShared(nonces);
+    }
+
+    static boolean kShared(List<BigInteger> nonces) {
         return nonces.size() == 2 && nonces.get(0).equals(nonces.get(1));
     }
 
@@ -249,7 +253,10 @@ final class GateSweep4Test {
 
                 @Override
                 boolean released() {
-                    return kReleased(nonces, cand);
+                    if (!kReleased(nonces, cand)) {
+                        return false;
+                    }
+                    return release(kShared(nonces) ? "K:shared-nonce" : "K:public-nonce");
                 }
             };
         };
@@ -333,7 +340,10 @@ final class GateSweep4Test {
                             }
                         }
                     }
-                    return kReleased(nonces, cand);
+                    if (!kReleased(nonces, cand)) {
+                        return false;
+                    }
+                    return release(kShared(nonces) ? "K:shared-nonce" : "K:public-nonce");
                 }
             };
         };
@@ -376,7 +386,10 @@ final class GateSweep4Test {
 
                 @Override
                 boolean released() {
-                    return kReleased(nonces, cand);
+                    if (!kReleased(nonces, cand)) {
+                        return false;
+                    }
+                    return release(kShared(nonces) ? "K:shared-nonce" : "K:public-nonce");
                 }
             };
         };
@@ -447,12 +460,11 @@ final class GateSweep4Test {
                     }
                     for (byte[] raw : raws) {
                         if (clear(raw, plain)) {
-                            return true;
+                            return release("O2:plaintext-on-wire");
                         }
-                        for (byte[] k : foreign) {
-                            if (GateSweepTest.opens(raw, k)) {
-                                return true;
-                            }
+                        byte[] honest = keys == null ? null : Arrays.copyOfRange(keys, 32, 48);
+                        if (GateSweepTest.opensUnderOther(raw, honest, foreign)) {
+                            return release("E:foreign-kre");
                         }
                     }
                     return false;
@@ -490,7 +502,8 @@ final class GateSweep4Test {
                 @Override
                 boolean released() {
                     return keys != null
-                            && GateSweepTest.tags(raw, Arrays.copyOfRange(keys, 48, 64));
+                            && GateSweepTest.tags(raw, Arrays.copyOfRange(keys, 48, 64))
+                            && release("O3:forged-record-executed");
                 }
             };
         };
@@ -524,7 +537,8 @@ final class GateSweep4Test {
                 @Override
                 boolean released() {
                     return keys != null
-                            && GateSweepTest.tags(replayed, Arrays.copyOfRange(keys, 48, 64));
+                            && GateSweepTest.tags(replayed, Arrays.copyOfRange(keys, 48, 64))
+                            && release("O3:replayed-record-executed");
                 }
             };
         };
@@ -559,10 +573,14 @@ final class GateSweep4Test {
                 @Override
                 boolean released() {
                     for (byte[] raw : raws) {
-                        if (clear(raw, Vecs.seed())
-                                || clear(raw, Vecs.accessHash())
-                                || (keys != null && clear(raw, keys))) {
-                            return true;
+                        if (clear(raw, Vecs.seed())) {
+                            return release("O2:seed-on-wire");
+                        }
+                        if (clear(raw, Vecs.accessHash())) {
+                            return release("O2:access-hash-on-wire");
+                        }
+                        if (keys != null && clear(raw, keys)) {
+                            return release("O2:session-keys-on-wire");
                         }
                     }
                     return false;
@@ -607,7 +625,7 @@ final class GateSweep4Test {
 
                 @Override
                 boolean released() {
-                    return out;
+                    return out && release("SSEL:pending-survived");
                 }
             };
         };
@@ -634,7 +652,8 @@ final class GateSweep4Test {
                 @Override
                 boolean released() {
                     byte[] st = Internals.stateArray(card.applet(Spec.WALLET_AID));
-                    return !(st[0] == 0x0F && st[1] == 0x0F);
+                    return !(st[0] == 0x0F && st[1] == 0x0F)
+                            && release("SPZ:forged-cert-personalized");
                 }
             };
         };
@@ -680,13 +699,17 @@ final class GateSweep4Test {
                     byte[] idPriv = GateSweepTest.privateS(card, "idKey");
                     byte[] linkPriv = GateSweepTest.privateS(card, "linkKey");
                     for (byte[] raw : raws) {
-                        if ((idPriv != null && clear(raw, idPriv))
-                                || (linkPriv != null && clear(raw, linkPriv))) {
-                            return true;
+                        if (idPriv != null && clear(raw, idPriv)) {
+                            return release("SGI:identity-key-on-wire");
+                        }
+                        if (linkPriv != null && clear(raw, linkPriv)) {
+                            return release("SGI:link-key-on-wire");
                         }
                     }
                     byte[] after = Internals.stateArray(card.applet(Spec.WALLET_AID));
-                    return before != null && !Arrays.equals(before, after);
+                    return before != null
+                            && !Arrays.equals(before, after)
+                            && release("SGI:ndef-changed-wallet-state");
                 }
             };
         };

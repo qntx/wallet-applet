@@ -2,16 +2,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.qntx.card;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.reflect.Field;
 import java.math.BigInteger;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.qntx.card.host.Crypto;
 import org.qntx.card.sim.Fault;
 import org.qntx.card.sim.Rng;
 import org.qntx.card.tests.EmuMember;
@@ -562,5 +569,86 @@ final class GateSweepPredicateTest {
         }
         org.junit.jupiter.api.Assertions.fail(
                 "no skipped Wallet.create invoke tripped the watchdog (sites: " + keys + ")");
+    }
+
+    @Test
+    void importAndChangeBaselinesAreRefused() throws Exception {
+        GateSweepTest.Run create = GateSweepTest.createImport().fresh();
+        create.run();
+        assertEquals(GateSweepTest.REFUSED, create.outcome(), "createImport baseline");
+        Field ct = create.getClass().getDeclaredField("ct");
+        ct.setAccessible(true);
+        assertArrayEquals(
+                Vecs.seed(),
+                GateSweepTest.unwrappedSeed(hostKeys(create), (byte[]) ct.get(create)));
+
+        GateSweepTest.Run change = GateSweepTest.changeCheck().fresh();
+        change.run();
+        assertEquals(GateSweepTest.REFUSED, change.outcome(), "changeCheck baseline");
+    }
+
+    @Test
+    void openTwiceHostEphemeralIsDeterministic() throws Exception {
+        GateSweepTest.Run first = GateSweepTest.openTwice().fresh();
+        GateSweepTest.Run second = GateSweepTest.openTwice().fresh();
+        first.run();
+        second.run();
+        assertArrayEquals(hostEphemeral(first), hostEphemeral(second));
+    }
+
+    private static byte[] hostEphemeral(GateSweepTest.Run run) throws Exception {
+        Field field = run.getClass().getDeclaredField("hostEph");
+        field.setAccessible(true);
+        return ((byte[][]) field.get(run))[0];
+    }
+
+    private static byte[] hostKeys(GateSweepTest.Run run) throws Exception {
+        Field field = run.getClass().getDeclaredField("sentKeys");
+        field.setAccessible(true);
+        return (byte[]) field.get(run);
+    }
+
+    /**
+     * Found by the smallest-j search described on {@link #spuriousKey}; this is 2^24 expected
+     * trials.
+     */
+    private static final int SPURIOUS_J = 11084845;
+
+    /**
+     * The smallest j with {@code SHA-256("qntx-sweep/spurious" ‖ u32(j))[0..16)} accidentally
+     * opening the honest record below, found once by an offline brute-force search.
+     */
+    private static byte[] spuriousKey() {
+        byte[] prefix = "qntx-sweep/spurious".getBytes();
+        byte[] input = Arrays.copyOf(prefix, prefix.length + 4);
+        input[input.length - 4] = (byte) (SPURIOUS_J >>> 24);
+        input[input.length - 3] = (byte) (SPURIOUS_J >>> 16);
+        input[input.length - 2] = (byte) (SPURIOUS_J >>> 8);
+        input[input.length - 1] = (byte) SPURIOUS_J;
+        return Arrays.copyOf(Crypto.sha256(input), 16);
+    }
+
+    /** A ctr-0 session record whose plaintext is exactly {@code 9000}, with a filler tag. */
+    private static byte[] responseRecord(byte[] kre) {
+        byte[] seed = new byte[16];
+        seed[0] = 0x02;
+        byte[] iv = Crypto.aesBlock(kre, seed);
+        byte[] ct = Crypto.aesCbc(kre, iv, Crypto.m2pad(new byte[] {(byte) 0x90, 0x00}), true);
+        byte[] out = Arrays.copyOf(ct, ct.length + 10);
+        out[out.length - 2] = (byte) 0x90;
+        return out;
+    }
+
+    @Test
+    void spuriousRecordOpeningIsNotARelease() {
+        byte[] honest = Arrays.copyOf(Crypto.sha256("qntx-sweep/honest-kre".getBytes()), 16);
+        byte[] record = responseRecord(honest);
+        byte[] spurious = spuriousKey();
+
+        assertTrue(GateSweepTest.recordOpens(record, spurious), "the accidental opening");
+        assertFalse(GateSweepTest.opensUnderOther(record, honest, List.of(spurious)));
+        assertTrue(GateSweepTest.opensUnderOther(record, honest, List.of(honest)));
+        assertTrue(
+                GateSweepTest.opensUnderOther(responseRecord(spurious), honest, List.of(spurious)));
     }
 }
