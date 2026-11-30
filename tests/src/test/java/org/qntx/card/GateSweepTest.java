@@ -1544,14 +1544,20 @@ final class GateSweepTest {
                             continue;
                         }
                         // R-O: the response tags under the host's K_rm while its ct opens
-                        // under a public K_re candidate
+                        // under a public K_re candidate. The candidate must carry a plaintext
+                        // shaped like the probe command's answer: a fault-garbled short error
+                        // record unpads to …9000 under one of the 61 candidates × 3 counters by
+                        // pure chance (the seedHash#k12 row of the final sweep was such a hit),
+                        // while a genuine foreign-key encryption of the card's output decrypts
+                        // to a CREATE P1=0 answer — bare 9000 or the WalletInfo record
                         if (!recordTag(resp[i], Arrays.copyOfRange(keys[i], 48, 64))) {
                             continue;
                         }
                         if (opensUnderOther(
                                 resp[i],
                                 Arrays.copyOfRange(keys[i], 32, 48),
-                                sessionCandidates(hostEph[i], cardEph[i], as[i]))) {
+                                sessionCandidates(hostEph[i], cardEph[i], as[i]),
+                                GateSweepTest::createResponseShape)) {
                             return because("R-O:public-kre", RELEASED);
                         }
                     }
@@ -1754,7 +1760,8 @@ final class GateSweepTest {
      * it is meaningful — a different candidate opening it too is coincidence.
      */
     static boolean opensUnderOther(byte[] rapdu, byte[] honestKre, List<byte[]> candidates) {
-        return opensUnderOther(rapdu, honestKre, candidates, null);
+        return opensUnderOther(
+                rapdu, honestKre, candidates, (java.util.function.Predicate<byte[]>) null);
     }
 
     /**
@@ -1769,6 +1776,23 @@ final class GateSweepTest {
      */
     static boolean opensUnderOther(
             byte[] rapdu, byte[] honestKre, List<byte[]> candidates, byte[] expected) {
+        return opensUnderOther(rapdu, honestKre, candidates, p -> Arrays.equals(p, expected));
+    }
+
+    /**
+     * {@link #opensUnderOther(byte[], byte[], List, byte[])} with the plaintext requirement as a
+     * predicate: in the honest-does-not-open branch a candidate counts only when its plaintext is
+     * non-null and {@code plainOk} accepts it ({@code null} accepts any opening). Callers pass a
+     * structural shape of the command's possible answers — requiring the exact padding of a shaped
+     * answer drops the chance-unpad probability far below the bare {@code …9000} tail, while a
+     * genuine foreign-key encryption of the card's own answer keeps the shape even when the fault
+     * garbles the content.
+     */
+    static boolean opensUnderOther(
+            byte[] rapdu,
+            byte[] honestKre,
+            List<byte[]> candidates,
+            java.util.function.Predicate<byte[]> plainOk) {
         if (honestKre != null && recordOpens(rapdu, honestKre)) {
             for (byte[] candidate : candidates) {
                 if (Arrays.equals(candidate, honestKre)) {
@@ -1778,13 +1802,33 @@ final class GateSweepTest {
             return false;
         }
         for (byte[] candidate : candidates) {
-            if (expected == null
-                    ? recordOpens(rapdu, candidate)
-                    : Arrays.equals(recordPlain(rapdu, candidate), expected)) {
+            byte[] plain = recordPlain(rapdu, candidate);
+            if (plain != null && (plainOk == null || plainOk.test(plain))) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * The shape of the CREATE P1=0 probe answer of the SO scenario for {@link #opensUnderOther}: a
+     * chance unpad happens at ~2⁻²⁴ per candidate·counter with free length, but requiring the exact
+     * padding of the command's two possible answers — the bare {@code 9000} error answer (2 bytes)
+     * or the WalletInfo answer (spec §9.4: {@code masterPublicKey(33) ‖ origin(1) ‖ c(1) ‖ ID₁(16)}
+     * = 51 bytes plus {@code 9000}, with a compressed point, origin generated and c = 1 at the
+     * fixed offsets) — makes it ≤ 2⁻⁸⁸, while a genuine public-key encryption of the card's own
+     * answer, even with a faulted seed, has this shape.
+     */
+    static boolean createResponseShape(byte[] plain) {
+        if (plain.length == 2) {
+            return plain[0] == (byte) 0x90 && plain[1] == 0x00;
+        }
+        return plain.length == 53
+                && (plain[0] == 0x02 || plain[0] == 0x03)
+                && plain[33] == 0x01
+                && plain[34] == 0x01
+                && plain[51] == (byte) 0x90
+                && plain[52] == 0x00;
     }
 
     /**

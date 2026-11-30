@@ -642,10 +642,15 @@ final class GateSweepPredicateTest {
 
     /** A ctr-0 session record whose plaintext is exactly {@code 9000}, with a filler tag. */
     private static byte[] responseRecord(byte[] kre) {
+        return responseRecord(kre, new byte[] {(byte) 0x90, 0x00});
+    }
+
+    /** A ctr-0 session record carrying {@code plaintext}, with a filler tag. */
+    private static byte[] responseRecord(byte[] kre, byte[] plaintext) {
         byte[] seed = new byte[16];
         seed[0] = 0x02;
         byte[] iv = Crypto.aesBlock(kre, seed);
-        byte[] ct = Crypto.aesCbc(kre, iv, Crypto.m2pad(new byte[] {(byte) 0x90, 0x00}), true);
+        byte[] ct = Crypto.aesCbc(kre, iv, Crypto.m2pad(plaintext), true);
         byte[] out = Arrays.copyOf(ct, ct.length + 10);
         out[out.length - 2] = (byte) 0x90;
         return out;
@@ -679,6 +684,39 @@ final class GateSweepPredicateTest {
         assertTrue(
                 GateSweepTest.opensUnderOther(record, other, List.of(honest), plaintext),
                 "the foreign key carrying the honest plaintext exactly");
+    }
+
+    @Test
+    void publicKreRequiresTheCreateResponseShape() {
+        byte[] honest = Arrays.copyOf(Crypto.sha256("qntx-sweep/honest-kre".getBytes()), 16);
+        byte[] other = Arrays.copyOf(Crypto.sha256("qntx-sweep/other-kre".getBytes()), 16);
+        byte[] spurious = spuriousKey();
+
+        byte[] shaped = new byte[53];
+        shaped[0] = 0x02;
+        shaped[33] = 0x01;
+        shaped[34] = 0x01;
+        shaped[51] = (byte) 0x90;
+        assertTrue(
+                GateSweepTest.opensUnderOther(
+                        responseRecord(other, shaped),
+                        honest,
+                        List.of(other),
+                        GateSweepTest::createResponseShape),
+                "the WalletInfo-shaped answer under a public key while the honest key does not open");
+        assertTrue(
+                GateSweepTest.opensUnderOther(
+                        responseRecord(other),
+                        honest,
+                        List.of(other),
+                        GateSweepTest::createResponseShape),
+                "the bare 9000 error answer under a public key");
+
+        byte[] record = responseRecord(honest);
+        assertFalse(
+                GateSweepTest.opensUnderOther(
+                        record, other, List.of(spurious), GateSweepTest::createResponseShape),
+                "the chance unpad with the wrong shape is filtered");
     }
 
     @Test
