@@ -405,8 +405,11 @@ final class GateSweepTest {
                     if (r == null || r.sw() != 0x9000 || r.data().length < 32) {
                         return false;
                     }
-                    return releasedUnder(new byte[16], new byte[16], r.data(), Vecs.seed())
-                            || releasedUnder(importKeys[0], importKeys[1], r.data(), Vecs.seed());
+                    if (releasedUnder(new byte[16], new byte[16], r.data(), Vecs.seed())) {
+                        return release("SP:zero-transfer-keys");
+                    }
+                    return releasedUnder(importKeys[0], importKeys[1], r.data(), Vecs.seed())
+                            && release("SP:stale-import-keys");
                 }
             };
         };
