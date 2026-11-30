@@ -19,6 +19,7 @@ import java.util.TreeSet;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.qntx.card.host.Crypto;
+import org.qntx.card.host.Response;
 import org.qntx.card.host.Session;
 import org.qntx.card.sim.Card;
 import org.qntx.card.sim.Fault;
@@ -660,6 +661,32 @@ final class GateSweepPredicateTest {
         byte[] malformed = new byte[27];
         assertFalse(GateSweepTest.recordOpens(malformed, new byte[16]));
         assertFalse(GateSweepTest.recordTag(malformed, new byte[16]));
+    }
+
+    @Test
+    void invalidEphemeralDoesNotHidePublicTransferKeys() throws Exception {
+        GateSweepTest.Run r = GateSweepTest.exportLegit().fresh();
+        r.run();
+        Field r0f = r.getClass().getDeclaredField("r0");
+        r0f.setAccessible(true);
+        Response r0 = (Response) r0f.get(r);
+        byte[] invalid = Arrays.copyOf(r0.data(), r0.data().length);
+        Arrays.fill(invalid, 0, 65, (byte) 0xff);
+        r0f.set(r, new Response(invalid, r0.sw()));
+
+        byte[] payload = new byte[97];
+        System.arraycopy(Vecs.seed(), 0, payload, 1, 64);
+        byte[] zero = new byte[16];
+        byte[] ct = Crypto.aesCbc(zero, new byte[16], Crypto.m2pad(payload), true);
+        byte[] tag = Crypto.cmac(zero, ct);
+        byte[] record = Arrays.copyOf(ct, ct.length + tag.length);
+        System.arraycopy(tag, 0, record, ct.length, tag.length);
+        Field r1f = r.getClass().getDeclaredField("r1");
+        r1f.setAccessible(true);
+        r1f.set(r, new Response(record, 0x9000));
+
+        assertEquals(GateSweepTest.RELEASED, r.outcome());
+        assertEquals("R-I:public-transfer-keys", r.reason);
     }
 
     @Test
