@@ -1181,7 +1181,9 @@ random values followed by `clearKey`; the transient EC scalar slots by a fresh r
    non-zero, computes the seed twice into separate buffers, compares them, and checks the seed
    non-zero before any use (§9.4). Every copy of seed material or of an access hash into a
    staging buffer that feeds T-CREATE, T-CHANGE, T-INSTALL or an `EXPORT` `P1 = 0x01` payload is
-   compared in constant time with its source before the effect.
+   compared in constant time with its source before the effect. The member block staged for
+   T-INSTALL is compared the same way: count and IDs with the decrypted payload, padding with
+   zero.
 6. Every signature is self-verified before output (§12): ECDSA with `verifyPreComputedHash` under
    the leaf public key computed by public derivation (`K_par + IL·G`) for a non-hardened leaf, or
    `k_leaf·G` for a hardened leaf; BIP-340 per BIP-340 `Verify` with `Q = P_even + t·G`; Ed25519 by
@@ -1220,6 +1222,13 @@ random values followed by `clearKey`; the transient EC scalar slots by a fresh r
     path returns `6F00` instead of storing the seed under a key the access code does not open.
     The check of the transfer keys before they are loaded reads each operand's array itself, so
     one substituted reference makes the operands differ instead of comparing one buffer with itself.
+    The command-record gate is re-checked where its result is used: before each record and after
+    each response the card clears a coded `authenticated` word and the recorded plaintext length;
+    `unwrap` sets both only after the two tag comparisons and the padding check have passed, and the
+    dispatcher compares them with the coded value and with the length `unwrap` returned — before the
+    inner command is read and again before it is dispatched — and on a mismatch tears the session
+    down and returns `6F00` without a response record, so a skipped or short-circuited `unwrap`
+    cannot hand the raw record bytes to the dispatcher as a command.
 11. Nonces. The BIP-340 nonce `k'` and the Ed25519 nonce `r` are derived twice, each derivation
     loading its inputs itself into its own buffer, and the two raw hash outputs are compared in
     constant time before use. The random input (`aux`, `Zr`) is drawn into a cleared buffer and

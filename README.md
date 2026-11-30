@@ -300,7 +300,7 @@ Measured on this tree (architecture §14.7 R6; the CI build job reports them aga
 
 - **CAP**: `qntx-card.cap` is 137,775 B; the load-file components inside it
   (`org/qntx/card/javacard/*.cap`) total 28,966 B.
-- **Transient**: the simulator's memory report ends `total 3244 / 3990 (budget 3390)` — 3,244 B
+- **Transient**: the simulator's memory report ends `total 3248 / 3990 (budget 3390)` — 3,248 B
   of the 3,990 B JCAlgTest pool, inside the §5.1 acceptance budget of 3,390 B.
 - **Persistent**: ≈ 7.1 KB of objects and arrays plus the ≈ 28 KB CAP against the 157,524 B
   NVM of card A's silicon (architecture §5.1). That is the architecture estimate — the
