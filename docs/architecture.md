@@ -207,7 +207,7 @@ estimate where nothing measures it.
 | `Ecdsa` | — | 4 rotating verify keys 1,520 (§5.4) |
 | `Mem` (engines) | per-purpose AES engines (§16.2 item 10): storage, `VERIFY`, transfer and transfer check — 4 AES-CBC 192, 4 CMAC 128; SHA-256 128; SHA-512 208; key-wipe burn buffer 32 → **688** | engine objects ≈ 1,000 (estimate) |
 | `NdefApplet` | selected file 2 | CC + message ≤ 117 |
-| **Total** | **3,248** of 3,990 → margin 742 B (19 %); harden4 added 496 B (engines 352, identity ECDSA 112, burn 32) and the depth-7 caches returned 32 | **≈ 7.1 KB** + CAP 28,273 B load components (the `qntx-card.cap` file is 135,784 B) of 157,524 B |
+| **Total** | **3,248** of 3,990 → margin 742 B (19 %); harden4 added 496 B (engines 352, identity ECDSA 112, burn 32) and the depth-7 caches returned 32 | **≈ 7.1 KB** + CAP 31,484 B load components (the `qntx-card.cap` file is 146,068 B) of 157,524 B |
 
 Budget rule (acceptance): transient total ≤ 3,390 B (15 % margin on the 3,990 B JCAlgTest
 pool) as reported by the simulator's memory accounting (§8) and, on real cards, by
