@@ -150,7 +150,7 @@ final class SessionDirectTest {
         w[4] = 0;
         w[5] = 7;
         s.teardown();
-        assertArrayEquals(new byte[14], w);
+        assertArrayEquals(new byte[18], w);
         for (String name : new String[] {"kce", "kcm", "kre", "krm"}) {
             AESKey k = Internals.sessionKey(applet, name);
             assertFalse(k.isInitialized(), name + " not clearKey()ed");
@@ -182,6 +182,6 @@ final class SessionDirectTest {
         w[4] = (byte) 0xFF;
         w[5] = (byte) 0xFF;
         s.afterResponse(ISO7816.SW_NO_ERROR);
-        assertArrayEquals(new byte[14], w);
+        assertArrayEquals(new byte[18], w);
     }
 }

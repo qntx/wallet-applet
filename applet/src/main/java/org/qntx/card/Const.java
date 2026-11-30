@@ -249,6 +249,10 @@ final class Const {
     static final byte[] KDF_COUNTER = {0, 0, 0, 1, 0, 0, 0, 2};
 
     static final short SESSION_OPEN = (short) 0x6699;
+
+    /** Coded proof that {@code Session.unwrap} completed both tag checks and the padding check. */
+    static final short RECORD_OK = (short) 0xF0F0;
+
     static final short PENDING_STREAM = (short) 0x6969;
     static final short PENDING_EXPORT = (short) 0x6996;
     static final short PENDING_IMPORT = (short) 0x9669;

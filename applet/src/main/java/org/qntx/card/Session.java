@@ -16,12 +16,12 @@ import javacardx.crypto.Cipher;
 /**
  * The §8 secure session: OPEN (§8.1), the command/response records (§8.3–8.4), teardown (§8.5) and
  * the coded session flags (§16.2 item 1). All state is transient: four AES keys in {@code
- * CLEAR_ON_DESELECT} objects, the five record engines re-armed per session and one {@code byte[14]}
- * holding the seven 16-bit words {@code open}, {@code verified}, {@code ctr}, {@code pending},
- * {@code waited} (the plain WAIT counter of §9.15, the only uncoded word), {@code verifiedShadow}
- * and {@code pendingExportShadow} — the second words {@code setVerified} and {@code
- * setPendingExport} write alongside theirs so a guarded check's two evaluations never read the same
- * flag (§16.2 item 1).
+ * CLEAR_ON_DESELECT} objects, the five record engines re-armed per session and one {@code byte[18]}
+ * holding the nine 16-bit words {@code open}, {@code verified}, {@code ctr}, {@code pending},
+ * {@code waited} (the plain WAIT counter of §9.15, the only uncoded word), {@code verifiedShadow},
+ * {@code pendingExportShadow}, {@code rxAuth} and {@code rxLen} — the second words {@code
+ * setVerified} and {@code setPendingExport} write alongside theirs so a guarded check's two
+ * evaluations never read the same flag (§16.2 item 1).
  */
 final class Session {
     /** Offsets of the 16-bit words inside {@link #words}. */
@@ -33,6 +33,8 @@ final class Session {
     private static final short O_WAITED = 8;
     private static final short O_VERIFIED_SHADOW = 10;
     private static final short O_PENDING_SHADOW = 12;
+    private static final short O_RX_AUTH = 14;
+    private static final short O_RX_LEN = 16;
 
     /**
      * {@link Mem#W} record layout (below {@link Mem#W_DER}): independent counter loads, IV seed/IV,
@@ -114,7 +116,7 @@ final class Session {
         cm2 = Signature.getInstance(Signature.ALG_AES_CMAC_128, false);
         rm = Signature.getInstance(Signature.ALG_AES_CMAC_128, false);
         rm2 = Signature.getInstance(Signature.ALG_AES_CMAC_128, false);
-        words = JCSystem.makeTransientByteArray((short) 14, JCSystem.CLEAR_ON_DESELECT);
+        words = JCSystem.makeTransientByteArray((short) 18, JCSystem.CLEAR_ON_DESELECT);
     }
 
     private static AESKey aesKey() {
@@ -285,7 +287,27 @@ final class Session {
             // process() wipes the APDU buffer on every exceptional exit (§16.3 item 3)
             tearThrow(ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
         }
+        // the dispatcher's use gate is armed last, only after both tag comparisons and the
+        // padding check passed: length first, then the coded authenticated word (§16.2 item 10)
+        setWord(O_RX_LEN, plen);
+        setWord(O_RX_AUTH, Const.RECORD_OK);
         return plen;
+    }
+
+    /** Clears the command-record use gate before a record and after a response (§16.2 item 10). */
+    void clearRx() {
+        setWord(O_RX_AUTH, (short) 0);
+        setWord(O_RX_LEN, (short) -1);
+    }
+
+    /** The coded word {@link #unwrap} writes last for an authenticated command record. */
+    short rxAuth() {
+        return getWord(O_RX_AUTH);
+    }
+
+    /** The plaintext length {@link #unwrap} wrote with the authenticated word. */
+    short rxLen() {
+        return getWord(O_RX_LEN);
     }
 
     /**
@@ -344,6 +366,7 @@ final class Session {
      * and read back twice (§16.2 item 10).
      */
     void afterResponse(short sw) {
+        clearRx();
         if (sw == Const.SW_FAULT || getWord(O_CTR) == (short) 0xFFFF) {
             teardown();
         } else {
@@ -373,6 +396,7 @@ final class Session {
      * {@code select()} and OPEN without relying on deselection.
      */
     void teardown() {
+        clearRx();
         short wasOpen = getWord(O_OPEN);
         setWord(O_VERIFIED, (short) 0);
         setWord(O_VERIFIED_SHADOW, (short) 0);
@@ -395,6 +419,9 @@ final class Session {
         kcm.clearKey();
         kre.clearKey();
         krm.clearKey();
+        // a torn-down session reads back fully cleared; -1 is only the between-records disarmed
+        // length that clearRx leaves while the session stays open
+        setWord(O_RX_LEN, (short) 0);
     }
 
     /** Coded read of {@code verified}: {@code 0x0000} is the safe cleared state (§16.2 item 1). */

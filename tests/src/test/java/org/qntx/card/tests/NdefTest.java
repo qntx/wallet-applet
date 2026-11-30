@@ -355,7 +355,7 @@ final class NdefTest {
         assertNotEquals(0, stream[0] | stream[1] | stream[64], "no live stream before SELECT");
         assertArrayEquals(Spec.SW_OK, card.transmit(Spec.SELECT_NDEF));
         assertEquals(0, card.writes(), "the deselect teardown writes nothing persistent");
-        assertArrayEquals(new byte[14], Internals.words(wallet), "session words not cleared");
+        assertArrayEquals(new byte[18], Internals.words(wallet), "session words not cleared");
         for (String name : new String[] {"kce", "kcm", "kre", "krm"}) {
             assertFalse(
                     Internals.sessionKey(wallet, name).isInitialized(), name + " not clearKey()ed");
