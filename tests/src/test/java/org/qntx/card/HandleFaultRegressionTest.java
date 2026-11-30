@@ -5,8 +5,11 @@ package org.qntx.card;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -80,6 +83,7 @@ final class HandleFaultRegressionTest {
         createCase(true);
         changeCase(false);
         changeCase(true);
+        createSeedHandleMatrix();
         System.out.println("COMPLETE=true");
     }
 
@@ -186,6 +190,94 @@ final class HandleFaultRegressionTest {
                 probe + "_NEW_VERIFY_SW=" + String.format("%04x", verifySw(card, newHash)));
         System.out.println(
                 probe + "_ZERO_VERIFY_SW=" + String.format("%04x", verifySw(card, zeroHash)));
+    }
+
+    /** Every substitution of every CREATE seed load must refuse or preserve the honest seed. */
+    private static void createSeedHandleMatrix() throws Exception {
+        List<String> sites = new ArrayList<>();
+        for (String prefix : new String[] {"Wallet.create", "Wallet.wrap", "Wallet.wrapCheck"}) {
+            for (Map.Entry<String, String> e : Agent.siteKinds().entrySet()) {
+                if (e.getKey().startsWith(prefix + "#h")
+                        && e.getValue().equals("h:org/qntx/card/Mem.seed")) {
+                    sites.add(e.getKey());
+                }
+            }
+        }
+        sites.sort(Comparator.comparing(HandleFaultRegressionTest::handleOrdinal));
+        int trials = 0;
+        List<String> failures = new ArrayList<>();
+        for (String site : sites) {
+            int candidates = handleCandidateCount(site);
+            for (int value = 1; value <= candidates; value++) {
+                trials++;
+                String failure = createSeedHandleTrial(site, value);
+                if (failure != null) {
+                    failures.add(failure);
+                }
+            }
+        }
+        System.out.println("CREATE_SEED_SITES=" + sites.size());
+        System.out.println("CREATE_SEED_TRIALS=" + trials);
+        System.out.println("CREATE_SEED_FAILURES=" + failures.size());
+        if (!failures.isEmpty()) {
+            System.out.println("CREATE_SEED_FIRST_FAILURE=" + failures.get(0));
+            throw new IllegalStateException(failures.get(0));
+        }
+    }
+
+    /** Runs one create under one handle substitution and checks refusal or exact honest binding. */
+    private static String createSeedHandleTrial(String site, int value) throws Exception {
+        Card card = Vecs.blankSelf();
+        Session session = Vecs.open(card);
+        byte[] data = new byte[96];
+        System.arraycopy(Vecs.accessHash(), 0, data, 0, 32);
+        System.arraycopy(Vecs.seed(), 0, data, 32, 64);
+        Fault.armSite(site, 1, Fault.SITE_HANDLE, (short) value);
+        Response r = roundtripReset(card, session, INS_CREATE, 1, data);
+        Fault.reset();
+        Session probe = Vecs.open(card);
+        Response status = Vecs.roundtrip(card, probe, INS_STATUS, 0, 0, new byte[0]);
+        int life = status.data().length == 0 ? -1 : status.data()[0] & 0xFF;
+        String id =
+                site + " value=" + value + " sw=" + Integer.toHexString(r.sw()) + " life=" + life;
+        if (r.sw() == 0x6f00 && life == 1) {
+            return null;
+        }
+        if (life != 2) {
+            return id + " neither refused-blank nor loaded";
+        }
+        if (verifySw(card, Vecs.accessHash()) != 0x9000) {
+            return id + " loaded but does not open under the sent hash";
+        }
+        byte[][] bound = new byte[1][];
+        byte[] keys = GateSweepTest.accessBound(card, List.of(Vecs.accessHash()), bound);
+        if (keys == null || !Arrays.equals(bound[0], Vecs.accessHash())) {
+            return id + " stored seal is not bound to the sent hash";
+        }
+        byte[] st = Internals.stateArray(card.applet(org.qntx.card.tests.Spec.WALLET_AID));
+        byte[] ct = Arrays.copyOfRange(st, State.OFF_CT, State.OFF_TAG);
+        if (!Arrays.equals(GateSweepTest.unwrappedSeed(keys, ct), Vecs.seed())) {
+            return id + " stored seed differs";
+        }
+        return null;
+    }
+
+    /** The same candidate count as Fault's sorted same-type field substitution. */
+    private static int handleCandidateCount(String site) throws Exception {
+        int count = 0;
+        java.lang.reflect.Field seed = Mem.class.getDeclaredField("seed");
+        for (java.lang.reflect.Field f : Mem.class.getDeclaredFields()) {
+            if (!f.getName().equals("seed")
+                    && f.getType() == seed.getType()
+                    && java.lang.reflect.Modifier.isStatic(f.getModifiers())
+                            == java.lang.reflect.Modifier.isStatic(seed.getModifiers())) {
+                count++;
+            }
+        }
+        if (count == 0) {
+            throw new IllegalStateException("no substitution candidates: " + site);
+        }
+        return count;
     }
 
     /**
