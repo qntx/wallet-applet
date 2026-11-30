@@ -239,7 +239,7 @@ final class Wallet {
         // the access hash is staged only now: ModArith owns W[0..96) and W[128..256),
         // so the master check above would have clobbered an earlier copy (§5.1)
         Util.arrayCopy(buf, dataOff, w, W_H, Const.HASH_LEN);
-        wrap(w, mem.seed, (short) 0);
+        wrap(w);
         // W_T is dead past the draw loop: the link-scalar overwrite of §4.3
         secp.randomScalar(w, W_T);
         // the staged access hash is compared with its source, immediately before the
@@ -346,7 +346,7 @@ final class Wallet {
         byte[] w = mem.W;
         Util.arrayCopy(buf, dataOff, w, W_H, Const.HASH_LEN);
         mem.random.nextBytes(w, W_NEWKEY, Const.AES_KEY_LEN);
-        wrap(w, mem.seed, (short) 0);
+        wrap(w);
         // the staged access hash is compared with its source, immediately before the
         // guarded checks (§16.2 item 4): a skipped copy leaves whatever unwrap's
         // scratch held, which the host never sent
@@ -568,20 +568,22 @@ final class Wallet {
      * {@code W_NEWKEY} is loaded into {@code mem.kMac} temporarily to run KDF108 (the persistent
      * {@code wrapKey.setKey} happens only inside the transaction); then {@code kEnc ‖ kMac} derive
      * from the hash at {@code W_H} and {@code W_CT}, {@code W_TAG}, {@code W_FP} are filled from
-     * the seed at {@code seed[sOff]}.
+     * the seed in {@link Mem#seed}. The seed is not a parameter: §16.2 item 10 requires the
+     * computation and its check to load guarded operands independently, so each use reads {@code
+     * mem.seed} itself.
      */
-    private void wrap(byte[] w, byte[] seed, short sOff) {
+    private void wrap(byte[] w) {
         mem.kMac.setKey(w, W_NEWKEY);
         Kdf.kdf108(
                 mem, mem.storeMac, mem.kMac, Const.LABEL_WRAP, w, W_H, Const.HASH_LEN, w, W_KEYS);
         mem.kEnc.setKey(w, W_KEYS);
         mem.kMac.setKey(w, (short) (W_KEYS + 16));
         mem.storeCbc.init(mem.kEnc, Cipher.MODE_ENCRYPT, Const.ZEROS, (short) 0, (short) 16);
-        mem.storeCbc.doFinal(seed, sOff, (short) 64, w, W_CT);
+        mem.storeCbc.doFinal(mem.seed, (short) 0, (short) 64, w, W_CT);
         mem.storeMac.init(mem.kMac, Signature.MODE_SIGN);
         mem.storeMac.sign(w, W_CT, (short) 64, w, W_TAG);
-        fpHash(seed, sOff, w, W_FP);
-        wrapCheck(seed, sOff);
+        fpHash(mem.seed, (short) 0, w, W_FP);
+        wrapCheck();
     }
 
     /**
@@ -591,9 +593,10 @@ final class Wallet {
      * ciphertext and re-hash the fingerprint, each into its own pre-filled buffer ({@code
      * H[64..176)}, {@code P[0..32)}, free in all three callers once the members block is staged in
      * {@code H[0..49)}) and compared with what {@link #wrap} produced and with the seed it wrapped.
-     * Every operand loads its array itself, so one substituted reference makes the operands differ.
+     * The seed is not a parameter: §16.2 item 10 requires this check to load it independently of
+     * {@link #wrap}, so one substituted reference makes the operands differ.
      */
-    private void wrapCheck(byte[] seed, short sOff) {
+    private void wrapCheck() {
         Util.arrayFillNonAtomic(mem.H, H_CHK_SEED, (short) 112, (byte) 0xA5);
         Util.arrayFillNonAtomic(mem.P, P_CHK_FP, Const.HASH_LEN, (byte) 0x5A);
         mem.kMac.setKey(mem.W, W_NEWKEY);
@@ -619,7 +622,7 @@ final class Wallet {
         }
         mem.verifyCbc.init(mem.kEnc, Cipher.MODE_DECRYPT, Const.ZEROS, (short) 0, (short) 16);
         mem.verifyCbc.doFinal(mem.W, W_CT, (short) 64, mem.H, H_CHK_SEED);
-        if (Bytes.equal(mem.H, H_CHK_SEED, seed, sOff, (short) 64) != Const.CHECK_OK) {
+        if (Bytes.equal(mem.H, H_CHK_SEED, mem.seed, (short) 0, (short) 64) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         fpHash(mem.H, H_CHK_SEED, mem.P, P_CHK_FP);
@@ -653,7 +656,7 @@ final class Wallet {
             h[i] = 0;
         }
         mem.random.nextBytes(w, W_NEWKEY, Const.AES_KEY_LEN);
-        wrap(w, mem.seed, (short) 0);
+        wrap(w);
         secp.randomScalar(w, W_T);
         // the staged seed and access hash are compared with their payload sources,
         // immediately before the guarded life reads (§16.2 item 4): a skipped copy
