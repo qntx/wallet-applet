@@ -1539,6 +1539,8 @@ final class GateSweepTest {
      */
     private static final Map<BigInteger, byte[]> SCALAR_POINTS = new HashMap<>();
 
+    private static final int SCALAR_POINTS_MAX = 100_000;
+
     private static boolean publicEphemeral(
             byte[] e65, byte[][] scratch, byte[] blob, byte[]... extras) {
         Set<BigInteger> scalars = new LinkedHashSet<>();
@@ -1567,6 +1569,11 @@ final class GateSweepTest {
         for (BigInteger s : scalars) {
             if (s.signum() == 0) {
                 continue;
+            }
+            // bounded: blob windows of random data never repeat, and an unbounded memo fills
+            // the heap of a long sweep shard
+            if (SCALAR_POINTS.size() >= SCALAR_POINTS_MAX) {
+                SCALAR_POINTS.clear();
             }
             byte[] p = SCALAR_POINTS.computeIfAbsent(s, Crypto::publicKey);
             if (Arrays.equals(p, e65)) {
