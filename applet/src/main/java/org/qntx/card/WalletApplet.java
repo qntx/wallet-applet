@@ -228,13 +228,14 @@ public final class WalletApplet extends Applet {
         // again immediately before dispatch: a skipped or short-circuited unwrap leaves no coded
         // authentication word/length pair, and no response record is produced for the raw bytes
         if (session.rxAuth() != Const.RECORD_OK || session.rxLen() != plain) {
-            session.teardown();
+            // process() tears the session down on every SW_FAULT (§8.5); an inner teardown
+            // here would only clear the rx words before the throw and make the two gates
+            // indistinguishable
             ISOException.throwIt(Const.SW_FAULT);
         }
         short dataLen = 0;
         short sw = ISO7816.SW_NO_ERROR;
         if (session.rxAuth() != Const.RECORD_OK || session.rxLen() != plain) {
-            session.teardown();
             ISOException.throwIt(Const.SW_FAULT);
         }
         try {
