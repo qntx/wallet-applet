@@ -21,6 +21,15 @@ final class Bytes {
     }
 
     /**
+     * The duplicated public-output comparison of §16.2 item 10, keyed separately from {@link
+     * #equal} so a fault test can force exactly that comparison without moving every secret-compare
+     * ordinal.
+     */
+    static short equalCopy(byte[] a, short aOff, byte[] b, short bOff, short len) {
+        return Util.arrayCompare(a, aOff, b, bOff, len) == 0 ? Const.CHECK_OK : Const.CHECK_FAIL;
+    }
+
+    /**
      * Constant-time all-zero test of {@code len} bytes: fixed loop bound, OR of the bytes, no early
      * exit. Returns the coded result (§16.2 item 1): {@code CHECK_OK} iff every byte is 0.
      */

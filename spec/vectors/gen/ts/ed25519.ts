@@ -170,8 +170,8 @@ const cases = (): object[] => {
         detLen('ed25519/long-message/message', 1232)),
     signCase('max-counter', "m/44'/501'/0'/0'", card1, 4294967295, det('ed25519/max-counter/zr'),
         detLen('ed25519/max-counter/message', 32)),
-    signCase('depth-10', "m/0'/1'/2'/3'/4'/5'/6'/7'/8'/9'", card1, 7, det('ed25519/depth-10/zr'),
-        detLen('ed25519/depth-10/message', 100)),
+    signCase('depth-7', "m/0'/1'/2'/3'/4'/5'/6'", card1, 7, det('ed25519/depth-7/zr'),
+        detLen('ed25519/depth-7/message', 100)),
   ];
 };
 

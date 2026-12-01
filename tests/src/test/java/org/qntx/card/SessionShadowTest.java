@@ -88,12 +88,51 @@ final class SessionShadowTest {
                                     + " accepted a forged verified word: "
                                     + Integer.toHexString(r.sw()));
             assertEquals(0, r.data().length, c[0] + " produced output");
-            // the fault tore the session down — all fourteen words read back cleared
-            assertArrayEquals(new byte[14], words(card), c[0] + ": no teardown");
+            // the fault tore the session down — all nine words read back cleared
+            assertArrayEquals(new byte[18], words(card), c[0] + ": no teardown");
             // and the wallet is unchanged: a fresh session reports LOADED
             Session again = Vecs.open(card);
             Response status = Vecs.roundtrip(card, again, 0x20, 0, 0, new byte[0]);
             assertArrayEquals(new byte[] {0x02, 0x0A}, status.data(), c[0] + " changed the wallet");
+        }
+    }
+
+    /**
+     * R4-12 m22: the non-member {@code 0xFFFF} in the verified word is a fault, never YES. Every
+     * verified-only command answers {@code 6F00}, releases nothing and tears the session down.
+     */
+    @Test
+    void corruptVerifiedffffIsFaultForEveryVerifiedOnlyCommand() throws Exception {
+        byte[] bip340 = new byte[69];
+        bip340[63] = 1;
+        bip340[64] = 0x01;
+        byte[] ecdsa = new byte[37];
+        ecdsa[32] = 0x01;
+        EmuMember target = new EmuMember();
+        Object[][] commands = {
+            {"SIGN_ECDSA", INS_SIGN_ECDSA, 0, ecdsa},
+            {"SIGN_BIP340", INS_SIGN_BIP340, 0, bip340},
+            {"SIGN_ED25519 begin", INS_SIGN_ED25519, 0, new byte[] {0x01, (byte) 0x80, 0, 0, 0}},
+            {"PUBLIC_KEY", INS_PUBLIC_KEY, 0, new byte[] {0x01, 0, 0, 0, 0}},
+            {"CHANGE", INS_CHANGE, 0, new byte[32]},
+            {"ERASE", INS_ERASE, 0, new byte[0]},
+            {"EXPORT P1=0", INS_EXPORT, 0, target.exportRequest()},
+        };
+        for (Object[] c : commands) {
+            Card card = Vecs.blankSelf();
+            Session session = Vecs.loadWallet(card);
+            assertEquals(
+                    0x9000,
+                    Vecs.roundtrip(card, session, 0x22, 0, 0, Vecs.accessHash()).sw(),
+                    "VERIFY");
+            byte[] w = words(card);
+            int o = Internals.sessionOffset("O_VERIFIED");
+            w[o] = (byte) 0xFF;
+            w[o + 1] = (byte) 0xFF;
+            Response r = Vecs.roundtrip(card, session, (int) c[1], (int) c[2], 0, (byte[]) c[3]);
+            assertEquals(0x6F00, r.sw(), c[0] + " accepted verified=FFFF");
+            assertEquals(0, r.data().length, c[0] + " produced output");
+            assertArrayEquals(new byte[18], words(card), c[0] + ": no teardown");
         }
     }
 
@@ -119,7 +158,7 @@ final class SessionShadowTest {
                 0x6F00,
                 r.sw(),
                 () -> "EXPORT P1=01 with a forged pending word: " + Integer.toHexString(r.sw()));
-        assertArrayEquals(new byte[14], words(card), "no teardown after the shadow fault");
+        assertArrayEquals(new byte[18], words(card), "no teardown after the shadow fault");
     }
 
     /**
@@ -152,7 +191,7 @@ final class SessionShadowTest {
             }
             Response r = Vecs.roundtrip(card, session, ins, p1, 0, data);
             assertEquals(0x6F00, r.sw(), () -> field + " corrupt: " + Integer.toHexString(r.sw()));
-            assertArrayEquals(new byte[14], words(card), field + ": no teardown");
+            assertArrayEquals(new byte[18], words(card), field + ": no teardown");
         }
     }
 

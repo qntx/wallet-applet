@@ -274,6 +274,9 @@ tasks.register<Test>("realCard") {
     providers.gradleProperty("realCardPrims").orNull?.let {
         systemProperty("qntx.realcard.prims", it)
     }
+    providers.gradleProperty("realCardDepthSweep").orNull?.let {
+        systemProperty("qntx.realcard.depthSweep", "true")
+    }
     providers.gradleProperty("realCardKeep").orNull?.let {
         systemProperty("qntx.realcard.keep", "true")
     }
@@ -591,6 +594,52 @@ tasks.test {
     finalizedBy(memoryReport)
 }
 
+// The whole suite a second time with card-A key semantics: engines re-read the
+// key object's current value at use and refuse it after clearKey.
+val testReadKey by tasks.registering(Test::class) {
+    description = "Full test suite with -Dqntx.sim.keySemantics=read."
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform()
+    dependsOn(":applet:cap", ":sim:shadowJar")
+    inputs.file(cap).withPropertyName("cap")
+    inputs.files(agent).withPropertyName("agent")
+    systemProperty("qntx.sim.keySemantics", "read")
+    systemProperty(
+        "qntx.simJar",
+        project(":sim")
+            .layout.buildDirectory
+            .file("libs/card-sim.jar")
+            .get()
+            .asFile.absolutePath,
+    )
+    jvmArgumentProviders.add {
+        listOf("-javaagent:${agent.singleFile.absolutePath}=org/qntx/card")
+    }
+    filter {
+        excludeTestsMatching("org.qntx.card.GateSweepTest")
+        excludeTestsMatching("org.qntx.card.GateSweepPredicateTest")
+    }
+    systemProperty("qntx.cap", cap.get().asFile.absolutePath)
+    systemProperty("qntx.vectors", rootProject.file("spec/vectors").absolutePath)
+    for (name in listOf("qntx.differential", "qntx.modarith.rounds", "qntx.nonce.count")) {
+        providers.systemProperty(name).orNull?.let { systemProperty(name, it) }
+    }
+    systemProperty(
+        "qntx.reports",
+        layout.buildDirectory
+            .dir("reports")
+            .get()
+            .asFile.absolutePath,
+    )
+    testLogging {
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}
+
+tasks.check { dependsOn(testReadKey) }
+
 val gateSweep by tasks.registering(Test::class) {
     description =
         "Single-fault sweep over every gate path: re-runs each attack scenario once per " +
@@ -610,23 +659,23 @@ val gateSweep by tasks.registering(Test::class) {
             .asFile.absolutePath,
     )
     jvmArgumentProviders.add {
-        // the dsa set gates where data/store/arithmetic sites weave (architecture §6);
-        // '|' joins the list because the PIT launcher splits agent args on ','
-        listOf(
-            "-javaagent:${agent.singleFile.absolutePath}=org/qntx/card;sites;" +
-                "dsa=Transfer|Session|Kdf|Bytes|State|Wallet|Identity|" +
-                "Secp256k1.agree|Secp256k1.decompress|Secp256k1.verifyHash|" +
-                "Secp256k1.onCurve|Secp256k1.randomScalar|Secp256k1.mul|" +
-                "Secp256k1.inRange|Secp256k1.compare|Secp256k1.rsToDer|" +
-                "Secp256k1.derToRs|WalletApplet.process|WalletApplet.dispatch|" +
-                "WalletApplet.receiveAll|Derivation.master",
-        )
+        // the sweep weaves every mode of architecture §6: data/store/arithmetic and the
+        // review4 skip2/handle sites in every applet class but ModArith and Wei25519 (dsa=*),
+        // argument sites everywhere (ext)
+        listOf("-javaagent:${agent.singleFile.absolutePath}=org/qntx/card;sites;ext;dsa=*")
     }
     systemProperty("qntx.cap", cap.get().asFile.absolutePath)
     systemProperty("qntx.vectors", rootProject.file("spec/vectors").absolutePath)
     // optional scenario shard "i/N" — the CI sweep job runs it as a matrix
     providers.systemProperty("qntx.sweepShard").orNull?.let {
         systemProperty("qntx.sweepShard", it)
+    }
+    // copy (default) or read: the platform key semantics the simulator models (§3 item 11)
+    providers.systemProperty("qntx.sim.keySemantics").orNull?.let {
+        systemProperty("qntx.sim.keySemantics", it)
+    }
+    providers.systemProperty("qntx.sweepSample").orNull?.let {
+        systemProperty("qntx.sweepSample", it)
     }
     providers.systemProperty("qntx.sweepCount").orNull?.let {
         systemProperty("qntx.sweepCount", it)
@@ -639,13 +688,9 @@ val gateSweep by tasks.registering(Test::class) {
             .asFile.absolutePath,
     )
     filter {
-        // ReviewMutantTest's persistent site faults need the same weave; it self-skips
-        // in the unwoven `test` task, as do the site-armed fault tests
+        // the woven fault tests with numbered sites run under faultGates' narrower weave
         includeTestsMatching("org.qntx.card.GateSweepTest")
-        includeTestsMatching("org.qntx.card.ReviewMutantTest")
-        includeTestsMatching("org.qntx.card.GateSweepPredicateTest")
-        includeTestsMatching("org.qntx.card.DerivationFaultTest")
-        includeTestsMatching("org.qntx.card.ReceiveBoundTest")
+        includeTestsMatching("org.qntx.card.GateSweep4Test")
     }
     testLogging {
         events("failed", "passed")
@@ -787,6 +832,7 @@ pitest {
             // re-runs whole attack scenarios per instruction site and kills nothing PIT
             // needs; it is the mutation gate's sweep, not a mutation target
             "org.qntx.card.GateSweepTest",
+            "org.qntx.card.GateSweep4Test",
             "org.qntx.card.GateSweepPredicateTest",
             // arms faults at numbered instruction sites; PIT's coverage probes insert
             // invokes that shift the numbering, so the armed sites miss — the mutant
@@ -794,6 +840,15 @@ pitest {
             "org.qntx.card.ReviewMutantTest",
             "org.qntx.card.DerivationFaultTest",
             "org.qntx.card.ReceiveBoundTest",
+            // the rule-A/D and handle regressions exercise numbered fault sites in child JVMs
+            // whose applet classes PIT never mutates; they cannot kill mutants and only cost time
+            "org.qntx.card.RuleAFaultRegressionTest",
+            "org.qntx.card.RuleDFaultRegressionTest",
+            "org.qntx.card.HandleFaultRegressionTest",
+            "org.qntx.card.SeedFingerprintFaultRegressionTest",
+            // all review4 proofs arm numbered fault sites and several drive unmutated child
+            // JVMs; the nonce proofs stay valid exploit tests until rule C lands
+            "org.qntx.card.review4.*",
         )
     mutators = listOf("STRONGER")
     avoidCallsTo =

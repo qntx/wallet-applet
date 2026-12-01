@@ -18,6 +18,8 @@ package org.qntx.card.sim;
 public final class Rng {
 
     private static volatile byte[] block;
+    private static volatile boolean rolling;
+    private static int rollingPos;
 
     private Rng() {}
 
@@ -35,15 +37,41 @@ public final class Rng {
             throw new IllegalArgumentException("Rng.fix needs a non-empty block");
         }
         block = bytes;
+        rolling = false;
+        rollingPos = 0;
+    }
+
+    /**
+     * Like {@link #fix}, but successive calls continue through the block instead of restarting at
+     * index 0. This distinguishes a random draw from the random overwrite that must follow it.
+     */
+    public static void fixRolling(byte[] bytes) {
+        if (bytes == null || bytes.length == 0) {
+            throw new IllegalArgumentException("Rng.fixRolling needs a non-empty block");
+        }
+        block = bytes;
+        rolling = true;
+        rollingPos = 0;
     }
 
     /** Every call from now on draws from the real generator again. */
     public static void reset() {
         block = null;
+        rolling = false;
+        rollingPos = 0;
     }
 
     /** The armed block, or {@code null} while nothing is fixed. */
     static byte[] block() {
         return block;
+    }
+
+    static synchronized int rollingStart(int length) {
+        if (!rolling) {
+            return 0;
+        }
+        int start = rollingPos;
+        rollingPos = (rollingPos + length) % block.length;
+        return start;
     }
 }

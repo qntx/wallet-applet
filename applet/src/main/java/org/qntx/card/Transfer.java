@@ -53,6 +53,15 @@ final class Transfer {
     /** {@link Mem#P} offset of the first ECDH product and the {@code getKey} read-back. */
     private static final short P_PROD = 0;
 
+    /**
+     * EXPORT {@code P1 = 0x01}'s staged-seed fingerprint ({@code P[48..80)}): disjoint from the
+     * stored-fp read inside {@code seedFingerprint} ({@code P[16..48)}) and dead for everything
+     * else reachable from {@code export1} — the ECDH products and member checks of the other
+     * handlers are per-command scratch, and {@code export1} itself touches no other {@code P}
+     * region.
+     */
+    private static final short P_XFP = 48;
+
     /** {@link Mem#H} layout shared by the four handlers (all regions dead between them). */
     private static final short H_TH = 0;
 
@@ -299,10 +308,29 @@ final class Transfer {
         if (session.pendingExportShadow() != Const.PENDING_EXPORT) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        mem.aesCbc.init(mem.kTe, Cipher.MODE_ENCRYPT, Const.ZEROS, (short) 0, (short) 16);
-        mem.aesCbc.doFinal(h, (short) 0, ctLen, buf, (short) 0);
-        mem.cmac.init(mem.kTm, Signature.MODE_SIGN);
-        mem.cmac.sign(buf, (short) 0, ctLen, buf, ctLen);
+        // the staged payload seed — the copy that is encrypted — must still carry the
+        // fingerprint VERIFY established: a fault that altered mem.seed in place since
+        // then passes the h == mem.seed compare above (both sides load the same corrupted
+        // array), so the reference is the stored fp outside transient memory (§16.2 item 12)
+        if (wallet.seedFingerprint(h, (short) 1, mem.P, P_XFP, (byte) 0xA5) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        mem.xferCbc.init(mem.kTe, Cipher.MODE_ENCRYPT, Const.ZEROS, (short) 0, (short) 16);
+        mem.xferCbc.doFinal(h, (short) 0, ctLen, buf, (short) 0);
+        Util.arrayFillNonAtomic(mem.W, (short) 0, ctLen, (byte) 0xA5);
+        mem.xferCbc2.init(mem.kTe, Cipher.MODE_ENCRYPT, Const.ZEROS, (short) 0, (short) 16);
+        mem.xferCbc2.doFinal(h, (short) 0, ctLen, mem.W, (short) 0);
+        if (Bytes.equalCopy(mem.W, (short) 0, buf, (short) 0, ctLen) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        mem.xferMac.init(mem.kTm, Signature.MODE_SIGN);
+        mem.xferMac.sign(buf, (short) 0, ctLen, buf, ctLen);
+        Util.arrayFillNonAtomic(mem.W, ctLen, (short) 16, (byte) 0x5A);
+        mem.xferMac2.init(mem.kTm, Signature.MODE_SIGN);
+        mem.xferMac2.sign(mem.W, (short) 0, ctLen, mem.W, ctLen);
+        if (Bytes.equalCopy(mem.W, ctLen, buf, ctLen, (short) 16) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         return (short) (ctLen + 16);
     }
 
@@ -350,7 +378,7 @@ final class Transfer {
         linkPublic.getW(n, N_POINT);
         hashM(buf, dataOff, h, H_A, n, N_POINT, buf, eOff, H_TH);
         short sigOff = (short) (eOff + Const.POINT_LEN);
-        if (secp.verifyHash(peer[slot], h, H_TH, buf, sigOff) != Const.CHECK_OK) {
+        if (identity.verifyHash(peer[slot], h, H_TH, buf, sigOff) != Const.CHECK_OK) {
             ISOException.throwIt(ISO7816.SW_WRONG_DATA);
         }
         if (secp.onCurve(buf, eOff) != Const.CHECK_OK) {
@@ -364,7 +392,7 @@ final class Transfer {
         identity.identity(h, H_A);
         linkPublic.getW(n, N_POINT);
         hashM(buf, dataOff, h, H_A, n, N_POINT, buf, eOff, H_SCALAR);
-        if (secp.verifyHash(peer[slot], h, H_SCALAR, buf, sigOff) != Const.CHECK_OK) {
+        if (identity.verifyHash(peer[slot], h, H_SCALAR, buf, sigOff) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         // the transfer keys are derived twice (§16.2 item 4): two ECDH products in
@@ -399,16 +427,16 @@ final class Transfer {
         short life = state.life();
         byte[] h = mem.H;
         short ctLen = (short) (dataLen - 16);
-        if (mac(buf, dataOff, ctLen) != Const.CHECK_OK) {
+        if (macFirst(buf, dataOff, ctLen) != Const.CHECK_OK) {
             ISOException.throwIt(ISO7816.SW_WRONG_DATA);
         }
-        // the MAC recomputed immediately before decryption: decryption is in
-        // place, so ct is gone afterwards (§16.2 item 4)
-        if (mac(buf, dataOff, ctLen) != Const.CHECK_OK) {
+        // the second, independent MAC recomputed immediately before decryption:
+        // decryption is in place, so ct is gone afterwards (§16.2 item 4)
+        if (macSecond(buf, dataOff, ctLen) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        mem.aesCbc.init(mem.kTe, Cipher.MODE_DECRYPT, Const.ZEROS, (short) 0, (short) 16);
-        mem.aesCbc.doFinal(buf, dataOff, ctLen, buf, dataOff);
+        mem.xferCbc.init(mem.kTe, Cipher.MODE_DECRYPT, Const.ZEROS, (short) 0, (short) 16);
+        mem.xferCbc.doFinal(buf, dataOff, ctLen, buf, dataOff);
         short payloadLen = Bytes.unpad(buf, dataOff, ctLen);
         // check 2: c is the payload's own count byte, not a length derivation (§9.14)
         short c = (short) (buf[(short) (dataOff + 97)] & 0xFF);
@@ -573,13 +601,25 @@ final class Transfer {
     }
 
     /**
-     * §9.14 check 1: {@code CMAC(K_tm, ct)} into {@link Mem#H}[0..16), compared with the tag in
-     * constant time.
+     * §9.14 check 1: {@code CMAC(K_tm, ct)} into a differently pre-filled {@link Mem#H} slot — the
+     * first computation {@code H[0..16)} with {@code xferMac}, the second {@code H[16..32)} with
+     * {@code xferMac2} — each compared with the received tag in constant time (§16.2 item 10).
      */
-    private short mac(byte[] buf, short ctOff, short ctLen) {
-        mem.cmac.init(mem.kTm, Signature.MODE_SIGN);
-        mem.cmac.sign(buf, ctOff, ctLen, mem.H, (short) 0);
-        return Bytes.equal(mem.H, (short) 0, buf, (short) (ctOff + ctLen), (short) 16);
+    private short macFirst(byte[] buf, short ctOff, short ctLen) {
+        return mac(buf, ctOff, ctLen, (short) 0, (byte) 0xA5, mem.xferMac);
+    }
+
+    /** The independent second {@link #macFirst} computation at {@code H[16..32)}. */
+    private short macSecond(byte[] buf, short ctOff, short ctLen) {
+        return mac(buf, ctOff, ctLen, (short) 16, (byte) 0x5A, mem.xferMac2);
+    }
+
+    private short mac(
+            byte[] buf, short ctOff, short ctLen, short out, byte prefill, Signature engine) {
+        Util.arrayFillNonAtomic(mem.H, out, (short) 16, prefill);
+        engine.init(mem.kTm, Signature.MODE_SIGN);
+        engine.sign(buf, ctOff, ctLen, mem.H, out);
+        return Bytes.equal(mem.H, out, buf, (short) (ctOff + ctLen), (short) 16);
     }
 
     /**
@@ -588,7 +628,7 @@ final class Transfer {
      */
     private short offerSignature(byte[] buf, short lkOff, short slot, short hOff) {
         hash(Const.LABEL_OFFER, buf, lkOff, Const.POINT_LEN, mem.H, hOff);
-        return secp.verifyHash(peer[slot], mem.H, hOff, buf, (short) (lkOff + Const.POINT_LEN));
+        return identity.verifyHash(peer[slot], mem.H, hOff, buf, (short) (lkOff + Const.POINT_LEN));
     }
 
     /** Constant-time membership test of the 16-byte ID at {@code id[iOff]} in {@code ids}. */
@@ -687,16 +727,16 @@ final class Transfer {
      * pending keys at all.
      */
     private void loadKeys() {
-        byte[] h = mem.H;
-        byte[] p = mem.P;
-        if (Bytes.equal(h, H_K1, h, H_K2, Const.HASH_LEN) != Const.CHECK_OK) {
+        // every operand loads mem.H/mem.P itself: one substituted array reference makes the
+        // operands differ instead of comparing one stale buffer with itself (§16.2 item 10)
+        if (Bytes.equal(mem.H, H_K1, mem.H, H_K2, Const.HASH_LEN) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        mem.kTe.setKey(h, H_K1);
-        mem.kTm.setKey(h, (short) (H_K1 + Const.AES_KEY_LEN));
-        mem.kTe.getKey(p, P_PROD);
-        mem.kTm.getKey(p, (short) (P_PROD + Const.AES_KEY_LEN));
-        if (Bytes.equal(p, P_PROD, h, H_K2, Const.HASH_LEN) != Const.CHECK_OK) {
+        mem.kTe.setKey(mem.H, H_K1);
+        mem.kTm.setKey(mem.H, (short) (H_K1 + Const.AES_KEY_LEN));
+        mem.kTe.getKey(mem.P, P_PROD);
+        mem.kTm.getKey(mem.P, (short) (P_PROD + Const.AES_KEY_LEN));
+        if (Bytes.equal(mem.P, P_PROD, mem.H, H_K2, Const.HASH_LEN) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
     }

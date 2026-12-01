@@ -33,10 +33,14 @@ final class Identity {
     private final ECPublicKey idPublic;
     private final ECPublicKey caKey;
 
+    /** The identity/transfer ECDSA engine, disjoint from wallet signing (§16.2 item 10). */
+    private final Signature ecdsa;
+
     Identity(Mem mem, State state, Secp256k1 secp) {
         this.mem = mem;
         this.state = state;
         this.secp = secp;
+        ecdsa = Signature.getInstance(Signature.ALG_ECDSA_SHA_256, false);
         idKey =
                 new KeyPair(
                         (ECPublicKey)
@@ -106,7 +110,8 @@ final class Identity {
         mem.sha256.reset();
         mem.sha256.update(Const.LABEL_CERT, (short) 0, (short) Const.LABEL_CERT.length);
         mem.sha256.doFinal(cert, cOff, Const.COMPRESSED_LEN, mem.W, W_TH);
-        return secp.verifyHash(caKey, mem.W, W_TH, cert, (short) (cOff + Const.COMPRESSED_LEN));
+        return secp.verifyHash(
+                ecdsa, caKey, mem.W, W_TH, cert, (short) (cOff + Const.COMPRESSED_LEN));
     }
 
     /** GET_IDENTITY (§14.1): {@code life = FACTORY}, {@code P1 = P2 = 0}, no data; response A. */
@@ -210,7 +215,6 @@ final class Identity {
      * self-verification is a fault.
      */
     void signHash(byte[] hash, short hOff, byte[] out, short oOff) {
-        Signature ecdsa = secp.ecdsa;
         ecdsa.init(idKey.getPrivate(), Signature.MODE_SIGN);
         short derLen = ecdsa.signPreComputedHash(hash, hOff, Const.HASH_LEN, mem.W, Mem.W_DER);
         secp.derToRs(mem.W, Mem.W_DER, derLen, out, oOff);
@@ -243,6 +247,6 @@ final class Identity {
      * ECDSA engine and the DER codec.
      */
     short verifyHash(ECPublicKey key, byte[] hash, short hOff, byte[] rs, short rsOff) {
-        return secp.verifyHash(key, hash, hOff, rs, rsOff);
+        return secp.verifyHash(ecdsa, key, hash, hOff, rs, rsOff);
     }
 }

@@ -4,6 +4,7 @@ package org.qntx.card.tests;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.lang.reflect.Field;
 import java.util.Arrays;
@@ -26,31 +27,31 @@ final class TeardownTest {
 
     private static void assertDead(Card card) {
         Applet applet = card.applet(Spec.WALLET_AID);
-        assertArrayEquals(new byte[14], Internals.words(applet), "session words not cleared");
-        byte[] key = new byte[16];
+        assertArrayEquals(new byte[18], Internals.words(applet), "session words not cleared");
         for (String name : KEYS) {
             AESKey k = Internals.sessionKey(applet, name);
-            k.getKey(key, (short) 0);
-            assertArrayEquals(new byte[16], key, name + " not wiped");
+            assertFalse(k.isInitialized(), name + " not clearKey()ed");
         }
         assertArrayEquals(new byte[130], Internals.pBytes(applet), "Mem.P not wiped");
         assertArrayEquals(new byte[256], Internals.wBytes(applet), "Mem.W not wiped");
         assertArrayEquals(new byte[64], Internals.seedBytes(applet), "seed not wiped");
-        assertArrayEquals(new byte[170], Internals.secpCacheBytes(applet), "secpCache not wiped");
+        assertArrayEquals(new byte[154], Internals.secpCacheBytes(applet), "secpCache not wiped");
         assertArrayEquals(new byte[194], Internals.edStreamBytes(applet), "edStream not wiped");
-        assertArrayEquals(new byte[105], Internals.edCacheBytes(applet), "edCache not wiped");
+        assertArrayEquals(new byte[89], Internals.edCacheBytes(applet), "edCache not wiped");
         // the pending-transfer state of §9.14 (kTe, kTm, sender) dies with the session too;
-        // the keys are overwritten with fresh random values, never a constant (§16.2 item 4)
-        ((AESKey) Internals.memField(applet, "kTe")).getKey(key, (short) 0);
-        assertNotZero(key);
-        ((AESKey) Internals.memField(applet, "kTm")).getKey(key, (short) 0);
-        assertNotZero(key);
+        // rule B randomises the keys and then clearKey()s them (§16.2 item 4)
+        assertFalse(
+                ((AESKey) Internals.memField(applet, "kTe")).isInitialized(),
+                "kTe not clearKey()ed");
+        assertFalse(
+                ((AESKey) Internals.memField(applet, "kTm")).isInitialized(),
+                "kTm not clearKey()ed");
         assertArrayEquals(
                 new byte[16], (byte[]) Internals.memField(applet, "sender"), "sender not wiped");
         byte[] s = new byte[32];
         try {
             Internals.ephKey(applet).getS(s, (short) 0);
-            assertArrayEquals(new byte[32], s, "ephemeral scalar not wiped");
+            assertNotZero(s);
         } catch (javacard.security.CryptoException e) {
             // after a real deselection the platform has cleared the whole transient key —
             // domain and value — which is dead state, not a leak
@@ -298,7 +299,7 @@ final class TeardownTest {
         Applet applet = card.applet(Spec.WALLET_AID);
         byte[] s = new byte[32];
         Internals.ephKey(applet).getS(s, (short) 0);
-        assertArrayEquals(new byte[32], s, "ephemeral scalar x must be wiped after OPEN");
+        assertNotZero(s);
         // and the shared scratch that held x, Z and the KDF output must be zero
         byte[] w = Internals.wBytes(applet);
         int zpt = Internals.sessionOffset("W_ZPT");

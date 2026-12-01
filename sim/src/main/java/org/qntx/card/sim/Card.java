@@ -3,6 +3,8 @@
 package org.qntx.card.sim;
 
 import com.licel.jcardsim.base.Simulator;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import javacard.framework.AID;
 import javacard.framework.Applet;
@@ -17,14 +19,28 @@ public final class Card {
 
     private final CardRuntime runtime;
     private final Simulator simulator;
+    private static final int WIRE_FRAMES_MAX = 2048;
+
+    private final List<byte[]> wire = new ArrayList<>();
+    private boolean wireEnabled;
 
     public Card() {
+        this(com.licel.jcardsim.crypto.KeySemantics.propertyDefault());
+    }
+
+    /**
+     * A card whose crypto engines either copy key bytes at {@code init} ({@code false}, the
+     * jcardsim default) or re-read the key object's current value at every use ({@code true}, card
+     * A's observed semantics). The no-arg constructor takes the mode from {@code
+     * qntx.sim.keySemantics} ({@code copy} unless set to {@code read}).
+     */
+    public Card(boolean readCurrentKeys) {
         if (!Agent.installed()) {
             throw new IllegalStateException(
                     "qntx card simulator requires the bytecode agent;"
                             + " run tests with -javaagent:<path>/sim-agent.jar");
         }
-        runtime = new CardRuntime();
+        runtime = new CardRuntime(readCurrentKeys);
         simulator = new Simulator(runtime);
         Fault.reset();
     }
@@ -69,13 +85,41 @@ public final class Card {
     public byte[] transmit(byte[] apdu) {
         runtime.startCommand();
         try {
-            return simulator.transmitCommand(apdu);
+            byte[] copy = wireEnabled ? Arrays.copyOf(apdu, apdu.length) : null;
+            byte[] response = simulator.transmitCommand(apdu);
+            if (wireEnabled && wire.size() + 2 <= WIRE_FRAMES_MAX) {
+                wire.add(copy);
+                wire.add(Arrays.copyOf(response, response.length));
+            }
+            return response;
         } catch (PowerLoss lost) {
             runtime.powerLoss();
             throw new TornException();
         } finally {
             runtime.unbind();
         }
+    }
+
+    /**
+     * Starts recording every command APDU and raw response, bounded at 2048 frames. Off by default:
+     * tests opt in.
+     */
+    public void enableWire() {
+        wireEnabled = true;
+    }
+
+    /** Clears the recorded wire transcript. */
+    public void clearWire() {
+        wire.clear();
+    }
+
+    /** Copies of every recorded command APDU and raw response, in order. */
+    public List<byte[]> wire() {
+        List<byte[]> out = new ArrayList<>(wire.size());
+        for (byte[] frame : wire) {
+            out.add(Arrays.copyOf(frame, frame.length));
+        }
+        return out;
     }
 
     /**

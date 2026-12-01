@@ -26,7 +26,7 @@ const TEMPLATES: [string, string][] = [
   ['tron', "m/44'/195'/0'/0/0"],
   ['btc-bip84-account', "m/84'/0'/0'"],
   ['btc-bip84', "m/84'/0'/0'/0/0"],
-  ['depth-10', "m/0/1'/2/3'/4/5'/6/7'/8/9'"],
+  ['depth-7', "m/0/1'/2/3'/4/5'/6"],
 ];
 
 /** r ‖ min(s, n−s) or r ‖ max(s, n−s) of the r ‖ s signature. */

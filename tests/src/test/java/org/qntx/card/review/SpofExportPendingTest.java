@@ -5,7 +5,6 @@ package org.qntx.card.review;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.qntx.card.review.ReviewHost.*;
 
-import java.util.Arrays;
 import org.junit.jupiter.api.Test;
 import org.qntx.card.review.ReviewSession.Inner;
 import org.qntx.card.sim.Fault;
@@ -100,34 +99,21 @@ final class SpofExportPendingTest {
     }
 
     @Test
-    void twoFaultPendingBypassSealsUnderUnknownKeys() {
+    void twoFaultPendingBypassFaultsWithoutUsableKeys() {
         ReviewCard c = ReviewCard.uninitialised();
         c.blank();
         FakeMember m = new FakeMember(ReviewCard.CA);
         ReviewSession s = c.create(S0, H0, m.cardId);
         try {
-            // a two-fault campaign may bypass both pending evaluations — but the pending
-            // keys were overwritten with fresh random values at the end of the last
-            // pending state, so what comes out is ct ‖ tag under keys nobody holds
+            // a two-fault campaign may bypass both pending evaluations, but cannot create
+            // usable transfer-engine state: rule B clearKey()ed the pending keys and rule A's
+            // dedicated engines were never initialised for a genuine export
             Fault.arm("Session.pending", 1, PENDING_EXPORT);
             Fault.arm("Session.pendingExportShadow", 1, PENDING_EXPORT);
             Inner e1 = s.cmd((byte) 0x41, (byte) 0x01, (byte) 0, HT);
             Fault.reset();
-            assertEquals(0x9000, e1.sw, "both evaluations faulted releases a record");
-            assertEquals(160, e1.data.length, "ct ‖ tag for c = 2");
-
-            // under the reviewed code these keys were zero; now they are random, so the
-            // zero-key CMAC must not verify and the zero-key plaintext must not be the seed
-            byte[] zero = new byte[16];
-            byte[] ct = slice(e1.data, 0, e1.data.length - 16);
-            byte[] tag = slice(e1.data, e1.data.length - 16, 16);
-            assertFalse(
-                    Arrays.equals(cmac(zero, ct), tag),
-                    "CMAC under K_tm = 0 must not verify: K_tm is random");
-            byte[] payload = unM2(cbcInv(zero, new byte[16], ct));
-            assertTrue(
-                    payload == null || !Arrays.equals(S0, slice(payload, 1, 64)),
-                    "decrypting under K_te = 0 must not yield the seed");
+            assertEquals(0x6F00, e1.sw, "both evaluations faulted must not release a record");
+            assertEquals(0, e1.data.length, "no ct ‖ tag is released");
         } finally {
             Fault.reset();
         }

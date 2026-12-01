@@ -174,17 +174,22 @@ final class Secp256k1Test {
         byte[] hash = new byte[32];
         hash[0] = 1;
         byte[] rs = Crypto.sign(d, hash);
-        assertEquals(Const.CHECK_OK, s.verifyHash(pub, hash, (short) 0, rs, (short) 0), "valid");
+        assertEquals(
+                Const.CHECK_OK,
+                s.verifyHash(s.ecdsa, pub, hash, (short) 0, rs, (short) 0),
+                "valid");
         rs[63] ^= 0x01;
         assertEquals(
-                Const.CHECK_FAIL, s.verifyHash(pub, hash, (short) 0, rs, (short) 0), "invalid");
+                Const.CHECK_FAIL,
+                s.verifyHash(s.ecdsa, pub, hash, (short) 0, rs, (short) 0),
+                "invalid");
         byte[] bad = new byte[64];
         byte[] n = fixed(Crypto.N);
         System.arraycopy(n, 0, bad, 0, 32);
         bad[63] = 1;
         assertEquals(
                 Const.CHECK_MALFORMED,
-                s.verifyHash(pub, hash, (short) 0, bad, (short) 0),
+                s.verifyHash(s.ecdsa, pub, hash, (short) 0, bad, (short) 0),
                 "r = n out of range");
     }
 

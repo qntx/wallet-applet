@@ -222,9 +222,22 @@ public final class WalletApplet extends Applet {
      */
     private short session(APDU apdu, short lc) {
         byte[] buf = apdu.getBuffer();
+        session.clearRx();
         short plain = session.unwrap(apdu, lc);
+        // the use gate of §16.2 item 10, evaluated once before the plaintext is inspected and
+        // again immediately before dispatch: a skipped or short-circuited unwrap leaves no coded
+        // authentication word/length pair, and no response record is produced for the raw bytes
+        if (session.rxAuth() != Const.RECORD_OK || session.rxLen() != plain) {
+            // process() tears the session down on every SW_FAULT (§8.5); an inner teardown
+            // here would only clear the rx words before the throw and make the two gates
+            // indistinguishable
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         short dataLen = 0;
         short sw = ISO7816.SW_NO_ERROR;
+        if (session.rxAuth() != Const.RECORD_OK || session.rxLen() != plain) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         try {
             if (plain < 3) {
                 ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);

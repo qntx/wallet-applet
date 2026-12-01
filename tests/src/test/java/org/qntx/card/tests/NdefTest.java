@@ -4,6 +4,7 @@ package org.qntx.card.tests;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -354,22 +355,21 @@ final class NdefTest {
         assertNotEquals(0, stream[0] | stream[1] | stream[64], "no live stream before SELECT");
         assertArrayEquals(Spec.SW_OK, card.transmit(Spec.SELECT_NDEF));
         assertEquals(0, card.writes(), "the deselect teardown writes nothing persistent");
-        assertArrayEquals(new byte[14], Internals.words(wallet), "session words not cleared");
-        byte[] key = new byte[16];
+        assertArrayEquals(new byte[18], Internals.words(wallet), "session words not cleared");
         for (String name : new String[] {"kce", "kcm", "kre", "krm"}) {
-            Internals.sessionKey(wallet, name).getKey(key, (short) 0);
-            assertArrayEquals(new byte[16], key, name + " not wiped");
+            assertFalse(
+                    Internals.sessionKey(wallet, name).isInitialized(), name + " not clearKey()ed");
         }
         assertArrayEquals(new byte[64], Internals.seedBytes(wallet), "seed not wiped");
-        assertArrayEquals(new byte[170], Internals.secpCacheBytes(wallet), "secpCache not wiped");
-        assertArrayEquals(new byte[105], Internals.edCacheBytes(wallet), "edCache not wiped");
+        assertArrayEquals(new byte[154], Internals.secpCacheBytes(wallet), "secpCache not wiped");
+        assertArrayEquals(new byte[89], Internals.edCacheBytes(wallet), "edCache not wiped");
         assertArrayEquals(new byte[194], Internals.edStreamBytes(wallet), "edStream not wiped");
-        // kTe/kTm are TYPE_AES_TRANSIENT_DESELECT: the platform clears them on the
-        // deselection itself, after endPending's random overwrite (§16.2 item 4)
-        ((AESKey) Internals.memField(wallet, "kTe")).getKey(key, (short) 0);
-        assertArrayEquals(new byte[16], key, "kTe not cleared");
-        ((AESKey) Internals.memField(wallet, "kTm")).getKey(key, (short) 0);
-        assertArrayEquals(new byte[16], key, "kTm not cleared");
+        // kTe/kTm are TYPE_AES_TRANSIENT_DESELECT: endPending randomises then clearKey()s
+        // them, and the platform clears the transient objects again on deselection
+        assertFalse(
+                ((AESKey) Internals.memField(wallet, "kTe")).isInitialized(), "kTe not cleared");
+        assertFalse(
+                ((AESKey) Internals.memField(wallet, "kTm")).isInitialized(), "kTm not cleared");
         assertArrayEquals(
                 new byte[16], (byte[]) Internals.memField(wallet, "sender"), "sender not wiped");
         assertArrayEquals(Spec.SW_OK, card.transmit(Spec.SELECT));

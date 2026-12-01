@@ -49,6 +49,7 @@ final class Kdf {
      */
     static void kdf108(
             Mem mem,
+            Signature cmac,
             AESKey k,
             byte[] label,
             byte[] ctx,
@@ -56,7 +57,6 @@ final class Kdf {
             short ctxLen,
             byte[] out,
             short outOff) {
-        Signature cmac = mem.cmac;
         byte[] w = mem.W;
         for (short i = 1; i <= 2; i++) {
             cmac.init(k, Signature.MODE_SIGN);

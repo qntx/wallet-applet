@@ -16,12 +16,12 @@ import javacardx.crypto.Cipher;
 /**
  * The §8 secure session: OPEN (§8.1), the command/response records (§8.3–8.4), teardown (§8.5) and
  * the coded session flags (§16.2 item 1). All state is transient: four AES keys in {@code
- * CLEAR_ON_DESELECT} objects, the five record engines re-armed per session and one {@code byte[14]}
- * holding the seven 16-bit words {@code open}, {@code verified}, {@code ctr}, {@code pending},
- * {@code waited} (the plain WAIT counter of §9.15, the only uncoded word), {@code verifiedShadow}
- * and {@code pendingExportShadow} — the second words {@code setVerified} and {@code
- * setPendingExport} write alongside theirs so a guarded check's two evaluations never read the same
- * flag (§16.2 item 1).
+ * CLEAR_ON_DESELECT} objects, the five record engines re-armed per session and one {@code byte[18]}
+ * holding the nine 16-bit words {@code open}, {@code verified}, {@code ctr}, {@code pending},
+ * {@code waited} (the plain WAIT counter of §9.15, the only uncoded word), {@code verifiedShadow},
+ * {@code pendingExportShadow}, {@code rxAuth} and {@code rxLen} — the second words {@code
+ * setVerified} and {@code setPendingExport} write alongside theirs so a guarded check's two
+ * evaluations never read the same flag (§16.2 item 1).
  */
 final class Session {
     /** Offsets of the 16-bit words inside {@link #words}. */
@@ -33,13 +33,22 @@ final class Session {
     private static final short O_WAITED = 8;
     private static final short O_VERIFIED_SHADOW = 10;
     private static final short O_PENDING_SHADOW = 12;
+    private static final short O_RX_AUTH = 14;
+    private static final short O_RX_LEN = 16;
 
-    /** {@link Mem#W} layout used by {@link #unwrap} and {@link #wrap} (below {@link Mem#W_DER}). */
-    private static final short W_CTR = 0;
+    /**
+     * {@link Mem#W} record layout (below {@link Mem#W_DER}): independent counter loads, IV seed/IV,
+     * the two 8-byte tag slots (CMAC writes 16 bytes; only the first 8 are compared, and the tail
+     * is dead before the next use) and the duplicate ciphertext slot.
+     */
+    private static final short W_CTR1 = 0;
 
-    private static final short W_TAG = 16;
-    private static final short W_IVSEED = 32;
-    private static final short W_IV = 48;
+    private static final short W_CTR2 = 2;
+    private static final short W_IVSEED = 16;
+    private static final short W_IV = 32;
+    private static final short W_TAG1 = 48;
+    private static final short W_TAG2 = 56;
+    private static final short W_CT = 64;
 
     /** {@link Mem#W} layout of {@link #open} (all below {@link Mem#W_DER} = 184). */
     private static final short W_X = 0;
@@ -73,18 +82,21 @@ final class Session {
     private final AESKey krm;
 
     /**
-     * The record layer's own engines (§8.3–8.4): {@code ceEnc}/{@code ceDec} on {@code kce}, {@code
-     * reEnc} on {@code kre} and the CMACs {@code cm}/{@code rm}. {@link #initEngines} sets them up
-     * once per session in {@link #open} and once per teardown with the zeroed keys — {@code
-     * Cipher.doFinal}/{@code Signature.sign} reset an engine to its initialised state, so a record
-     * costs no {@code init} at all (architecture §5.1).
+     * The record layer's own engines (§8.3–8.4): {@code ceEnc}/{@code ceDec} on {@code kce},
+     * duplicated {@code reEnc}/{@code reEnc2} on {@code kre} and duplicated CMAC pairs. {@link
+     * #initEngines} sets them up once per session in {@link #open} and once per teardown with the
+     * random replacement keys — {@code Cipher.doFinal}/{@code Signature.sign} reset an engine to
+     * its initialised state, so a record costs no {@code init} at all (architecture §5.1).
      */
     private final Cipher ceEnc;
 
     private final Cipher ceDec;
     private final Cipher reEnc;
+    private final Cipher reEnc2;
     private final Signature cm;
+    private final Signature cm2;
     private final Signature rm;
+    private final Signature rm2;
     private final byte[] words;
 
     Session(Mem mem, State state, Secp256k1 secp, Identity identity) {
@@ -99,9 +111,12 @@ final class Session {
         ceEnc = Cipher.getInstance(Cipher.ALG_AES_BLOCK_128_CBC_NOPAD, false);
         ceDec = Cipher.getInstance(Cipher.ALG_AES_BLOCK_128_CBC_NOPAD, false);
         reEnc = Cipher.getInstance(Cipher.ALG_AES_BLOCK_128_CBC_NOPAD, false);
+        reEnc2 = Cipher.getInstance(Cipher.ALG_AES_BLOCK_128_CBC_NOPAD, false);
         cm = Signature.getInstance(Signature.ALG_AES_CMAC_128, false);
+        cm2 = Signature.getInstance(Signature.ALG_AES_CMAC_128, false);
         rm = Signature.getInstance(Signature.ALG_AES_CMAC_128, false);
-        words = JCSystem.makeTransientByteArray((short) 14, JCSystem.CLEAR_ON_DESELECT);
+        rm2 = Signature.getInstance(Signature.ALG_AES_CMAC_128, false);
+        words = JCSystem.makeTransientByteArray((short) 18, JCSystem.CLEAR_ON_DESELECT);
     }
 
     private static AESKey aesKey() {
@@ -110,13 +125,16 @@ final class Session {
                         KeyBuilder.TYPE_AES_TRANSIENT_DESELECT, KeyBuilder.LENGTH_AES_128, false);
     }
 
-    /** Initialises the five record engines on whatever the four session keys currently hold. */
+    /** Initialises the eight record engines on whatever the four session keys currently hold. */
     private void initEngines() {
         ceEnc.init(kce, Cipher.MODE_ENCRYPT);
         ceDec.init(kce, Cipher.MODE_DECRYPT);
         reEnc.init(kre, Cipher.MODE_ENCRYPT);
+        reEnc2.init(kre, Cipher.MODE_ENCRYPT);
         cm.init(kcm, Signature.MODE_SIGN);
+        cm2.init(kcm, Signature.MODE_SIGN);
         rm.init(krm, Signature.MODE_SIGN);
+        rm2.init(krm, Signature.MODE_SIGN);
     }
 
     /**
@@ -235,17 +253,24 @@ final class Session {
         }
         byte[] w = mem.W;
         short ctLen = (short) (lc - 8);
-        // tag = CMAC(K_cm, u16(ctr) ‖ ct)[0..8), compared in constant time
-        Util.setShort(w, W_CTR, getWord(O_CTR));
-        cm.update(w, W_CTR, (short) 2);
-        cm.update(buf, ISO7816.OFFSET_CDATA, ctLen);
-        cm.sign(w, (short) 0, (short) 0, w, W_TAG);
-        // the guarded check, evaluated twice, immediately before decryption (§16.2 item 4)
-        short t1 = Bytes.equal(w, W_TAG, buf, (short) (ISO7816.OFFSET_CDATA + ctLen), (short) 8);
+        // tag = CMAC(K_cm, u16(ctr) ‖ ct)[0..8), computed twice independently:
+        // each side loads the counter and the record length itself into its own
+        // pre-filled output slot (§16.2 item 10)
+        Util.setShort(w, W_CTR1, getWord(O_CTR));
+        Util.arrayFillNonAtomic(w, W_TAG1, (short) 8, (byte) 0xA5);
+        cm.update(w, W_CTR1, (short) 2);
+        cm.update(buf, ISO7816.OFFSET_CDATA, (short) (lc - 8));
+        cm.sign(w, (short) 0, (short) 0, w, W_TAG1);
+        Util.setShort(w, W_CTR2, getWord(O_CTR));
+        Util.arrayFillNonAtomic(w, W_TAG2, (short) 8, (byte) 0x5A);
+        cm2.update(w, W_CTR2, (short) 2);
+        cm2.update(buf, ISO7816.OFFSET_CDATA, (short) (lc - 8));
+        cm2.sign(w, (short) 0, (short) 0, w, W_TAG2);
+        short t1 = Bytes.equal(w, W_TAG1, buf, (short) (ISO7816.OFFSET_CDATA + ctLen), (short) 8);
         if (t1 != Const.CHECK_OK) {
             tearThrow(ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
         }
-        short t2 = Bytes.equal(w, W_TAG, buf, (short) (ISO7816.OFFSET_CDATA + ctLen), (short) 8);
+        short t2 = Bytes.equal(w, W_TAG2, buf, (short) (ISO7816.OFFSET_CDATA + ctLen), (short) 8);
         if (t2 != Const.CHECK_OK) {
             tearThrow(ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
         }
@@ -262,7 +287,27 @@ final class Session {
             // process() wipes the APDU buffer on every exceptional exit (§16.3 item 3)
             tearThrow(ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
         }
+        // the dispatcher's use gate is armed last, only after both tag comparisons and the
+        // padding check passed: length first, then the coded authenticated word (§16.2 item 10)
+        setWord(O_RX_LEN, plen);
+        setWord(O_RX_AUTH, Const.RECORD_OK);
         return plen;
+    }
+
+    /** Clears the command-record use gate before a record and after a response (§16.2 item 10). */
+    void clearRx() {
+        setWord(O_RX_AUTH, (short) 0);
+        setWord(O_RX_LEN, (short) -1);
+    }
+
+    /** The coded word {@link #unwrap} writes last for an authenticated command record. */
+    short rxAuth() {
+        return getWord(O_RX_AUTH);
+    }
+
+    /** The plaintext length {@link #unwrap} wrote with the authenticated word. */
+    short rxLen() {
+        return getWord(O_RX_LEN);
     }
 
     /**
@@ -271,22 +316,45 @@ final class Session {
      * OFFSET_CDATA} must not survive the command (§16.3 item 3). Returns the R-APDU length.
      */
     short wrap(APDU apdu, short dataLen, short sw) {
-        byte[] buf = apdu.getBuffer();
+        return wrapBuffer(apdu.getBuffer(), dataLen, sw);
+    }
+
+    /** The record wrap of {@link #wrap(APDU, short, short)}, direct on a plaintext buffer. */
+    short wrapBuffer(byte[] buf, short dataLen, short sw) {
         byte[] w = mem.W;
         Util.setShort(buf, dataLen, sw);
+        // the padded length is recomputed independently and bounded (§16.2 item 10)
         short plen = Bytes.pad(buf, (short) 0, (short) (dataLen + 2));
+        short plen2 = (short) ((((short) (dataLen + 2) >> 4) + 1) << 4);
+        if (plen != plen2 || plen > 192) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         // zero-IV CBC over the first-block-xored plaintext is CBC with the IV of §8.4
         initIv(w, (byte) 0x02);
         reEnc.doFinal(w, W_IVSEED, (short) 16, w, W_IV);
         for (short i = 15; i >= 0; i--) {
             buf[i] ^= w[(short) (W_IV + i)];
         }
-        reEnc.doFinal(buf, (short) 0, plen, buf, (short) 0);
-        Util.setShort(w, W_CTR, getWord(O_CTR));
-        rm.update(w, W_CTR, (short) 2);
+        Util.arrayFillNonAtomic(w, W_CT, plen, (byte) 0xA5);
+        reEnc.doFinal(buf, (short) 0, plen, w, W_CT);
+        reEnc2.doFinal(buf, (short) 0, plen, buf, (short) 0);
+        if (Bytes.equalCopy(w, W_CT, buf, (short) 0, plen) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        Util.setShort(w, W_CTR1, getWord(O_CTR));
+        Util.arrayFillNonAtomic(w, W_TAG1, (short) 8, (byte) 0xA5);
+        rm.update(w, W_CTR1, (short) 2);
         rm.update(buf, (short) 0, plen);
-        rm.sign(w, (short) 0, (short) 0, w, W_TAG);
-        Util.arrayCopyNonAtomic(w, W_TAG, buf, plen, (short) 8);
+        rm.sign(w, (short) 0, (short) 0, w, W_TAG1);
+        Util.setShort(w, W_CTR2, getWord(O_CTR));
+        Util.arrayFillNonAtomic(w, W_TAG2, (short) 8, (byte) 0x5A);
+        rm2.update(w, W_CTR2, (short) 2);
+        rm2.update(w, W_CT, plen);
+        rm2.sign(w, (short) 0, (short) 0, w, W_TAG2);
+        if (Bytes.equalCopy(w, W_TAG1, w, W_TAG2, (short) 8) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        Util.arrayCopyNonAtomic(w, W_TAG1, buf, plen, (short) 8);
         short used = (short) (plen + 8);
         Bytes.wipe(buf, used, (short) (buf.length - used));
         return used;
@@ -294,26 +362,41 @@ final class Session {
 
     /**
      * §8.4: advances {@code ctr} after the response was sent; the response carrying {@code ctr =
-     * 0xFFFF} and any inner {@code 6F00} tear the session down (§8.5).
+     * 0xFFFF} and any inner {@code 6F00} tear the session down (§8.5). The increment is duplicated
+     * and read back twice (§16.2 item 10).
      */
     void afterResponse(short sw) {
+        clearRx();
         if (sw == Const.SW_FAULT || getWord(O_CTR) == (short) 0xFFFF) {
             teardown();
         } else {
-            setWord(O_CTR, (short) (getWord(O_CTR) + 1));
+            short c1 = (short) (getWord(O_CTR) + 1);
+            short c2 = (short) (getWord(O_CTR) + 1);
+            if (c1 != c2) {
+                teardown();
+                return;
+            }
+            setWord(O_CTR, c1);
+            short r1 = getWord(O_CTR);
+            short r2 = getWord(O_CTR);
+            if (r1 != c1 || r2 != c2) {
+                teardown();
+            }
         }
     }
 
     /**
      * §8.5: wipes, in spec order, the {@code verified} flag, the session seed, the derivation
      * caches, the pending state (its transfer keys overwritten with fresh random values, §16.2 item
-     * 4), {@code waited}, the four session keys (overwritten, never {@code clearKey}; architecture
-     * §4), {@code ctr} and the open flag. If a session was open, {@link #initEngines} then re-arms
-     * the record engines on the zeroed keys so no engine keeps a session-key schedule past the
-     * session (§16.3); a teardown with nothing to tear down (e.g. a bare SELECT) skips it.
-     * Idempotent; also runs in {@code select()} and OPEN without relying on deselection.
+     * 4), {@code waited}, the four session keys (random-overwritten, engines re-armed, then {@code
+     * clearKey()}; §16.2 item 10), {@code ctr} and the open flag. If a session was open, {@link
+     * #initEngines} re-arms the record engines on the random replacement keys before the key
+     * objects are cleared, so no engine keeps a session-key schedule past the session (§16.3); a
+     * teardown with nothing to tear down (e.g. a bare SELECT) skips it. Idempotent; also runs in
+     * {@code select()} and OPEN without relying on deselection.
      */
     void teardown() {
+        clearRx();
         short wasOpen = getWord(O_OPEN);
         setWord(O_VERIFIED, (short) 0);
         setWord(O_VERIFIED_SHADOW, (short) 0);
@@ -323,15 +406,22 @@ final class Session {
         // the Ed25519 stream, the pending export and import states (§8.5)
         endPending();
         setWord(O_WAITED, (short) 0);
-        kce.setKey(Const.ZEROS, (short) 0);
-        kcm.setKey(Const.ZEROS, (short) 0);
-        kre.setKey(Const.ZEROS, (short) 0);
-        krm.setKey(Const.ZEROS, (short) 0);
+        burnKey(kce);
+        burnKey(kcm);
+        burnKey(kre);
+        burnKey(krm);
         setWord(O_CTR, (short) 0);
         setWord(O_OPEN, (short) 0);
         if (wasOpen == Const.SESSION_OPEN) {
             initEngines();
         }
+        kce.clearKey();
+        kcm.clearKey();
+        kre.clearKey();
+        krm.clearKey();
+        // a torn-down session reads back fully cleared; -1 is only the between-records disarmed
+        // length that clearRx leaves while the session stays open
+        setWord(O_RX_LEN, (short) 0);
     }
 
     /** Coded read of {@code verified}: {@code 0x0000} is the safe cleared state (§16.2 item 1). */
@@ -495,10 +585,8 @@ final class Session {
         // random values, never a constant, so a pending check bypassed by a fault
         // encrypts/MACs under unknown keys (§16.2 item 4); sender stages them and
         // is wiped right after
-        mem.random.nextBytes(mem.sender, (short) 0, (short) 16);
-        mem.kTe.setKey(mem.sender, (short) 0);
-        mem.random.nextBytes(mem.sender, (short) 0, (short) 16);
-        mem.kTm.setKey(mem.sender, (short) 0);
+        mem.wipeKey(mem.kTe);
+        mem.wipeKey(mem.kTm);
         Bytes.wipe(mem.sender, (short) 0, (short) mem.sender.length);
         setWord(O_PENDING, (short) 0);
         setWord(O_PENDING_SHADOW, (short) 0);
@@ -512,6 +600,16 @@ final class Session {
         }
         ISOException.throwIt(Const.SW_FAULT);
         return 0;
+    }
+
+    /**
+     * Random-overwrites a session key without clearing it (teardown's engine re-arm, §16.2 item
+     * 10).
+     */
+    private void burnKey(AESKey key) {
+        mem.random.nextBytes(mem.burn, (short) 0, Const.AES_KEY_LEN);
+        key.setKey(mem.burn, (short) 0);
+        Bytes.wipe(mem.burn, (short) 0, Const.AES_KEY_LEN);
     }
 
     /** §8.3 steps 2–5 and corrupt coded words: teardown, then the outer status. */

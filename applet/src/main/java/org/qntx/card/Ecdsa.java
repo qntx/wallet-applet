@@ -84,11 +84,11 @@ final class Ecdsa {
         ECPublicKey key = verifyKeys[(short) (h[32] & 3)];
         key.setW(buf, (short) 0, Const.POINT_LEN);
         secp.sign(n, (short) 0, h, (short) 0, buf, (short) 0);
-        short v1 = secp.verifyHash(key, h, (short) 0, buf, (short) 0);
+        short v1 = secp.verifyHash(secp.ecdsa, key, h, (short) 0, buf, (short) 0);
         if (v1 != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        short v2 = secp.verifyHash(key, h, (short) 0, buf, (short) 0);
+        short v2 = secp.verifyHash(secp.ecdsa, key, h, (short) 0, buf, (short) 0);
         if (v2 != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }

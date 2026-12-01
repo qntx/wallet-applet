@@ -10,6 +10,9 @@ package org.qntx.card;
 final class Const {
     private Const() {}
 
+    /** Maximum valid derivation depth of §9.2. */
+    static final byte MAX_DEPTH = 7;
+
     /** Proprietary class byte of every command after SELECT (§2). */
     static final byte CLA = (byte) 0x80;
 
@@ -246,6 +249,10 @@ final class Const {
     static final byte[] KDF_COUNTER = {0, 0, 0, 1, 0, 0, 0, 2};
 
     static final short SESSION_OPEN = (short) 0x6699;
+
+    /** Coded proof that {@code Session.unwrap} completed both tag checks and the padding check. */
+    static final short RECORD_OK = (short) 0xF0F0;
+
     static final short PENDING_STREAM = (short) 0x6969;
     static final short PENDING_EXPORT = (short) 0x6996;
     static final short PENDING_IMPORT = (short) 0x9669;
@@ -321,8 +328,9 @@ final class Const {
     static final short HASH_LEN = 32;
 
     /**
-     * Read-only zero block for overwriting key material ({@code setKey}/{@code setS}); the platform
-     * has no {@code clearKey} (architecture.md §4). Never written.
+     * Read-only zero block for zero IVs, state clears and modular subtraction. Key material is
+     * never overwritten with it: rule-B wipes use fresh random material instead (§16.2 item 10).
+     * Never written.
      */
     static final byte[] ZEROS = new byte[32];
 }

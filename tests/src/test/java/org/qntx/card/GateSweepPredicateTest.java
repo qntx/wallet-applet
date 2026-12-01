@@ -2,19 +2,31 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.qntx.card;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.math.BigInteger;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.qntx.card.host.Crypto;
+import org.qntx.card.host.Response;
+import org.qntx.card.host.Session;
+import org.qntx.card.sim.Card;
 import org.qntx.card.sim.Fault;
 import org.qntx.card.sim.Rng;
 import org.qntx.card.tests.EmuMember;
+import org.qntx.card.tests.Spec;
 import org.qntx.card.tests.Vecs;
 
 /**
@@ -258,10 +270,17 @@ final class GateSweepPredicateTest {
 
     @Test
     void scPredicate() throws Exception {
+        // the item-12 fingerprint check of CHANGE independently stops this release in an
+        // unverified session — mem.seed never held the wallet seed, so its fingerprint cannot
+        // match the stored fp; the calibration multi-fault therefore also forces the
+        // comparisons of the change path
         released(
                 "SC",
                 GateSweepTest.unverifiedEffect(GateSweepTest.INS_CHANGE, Vecs.accessHashNew()),
-                GateSweepPredicateTest::verifiedWords);
+                () -> {
+                    verifiedWords();
+                    forcedEquals();
+                });
     }
 
     @Test
@@ -454,7 +473,7 @@ final class GateSweepPredicateTest {
     void schPredicate() throws Exception {
         // A committed CHANGE bound to a public hash: send SHA-256(A) as the new access hash
         // inside a record with a corrupted session tag, and force the unwrap's two tag
-        // compares (Session.unwrap#i11, #i13) — the forged CHANGE is accepted and the wallet
+        // compares (Session.unwrap#i18, #i20) — the forged CHANGE is accepted and the wallet
         // is bound to a hash an outsider computes. Skipping the staged access-hash copy, by
         // contrast, commits under whatever session material W_H held — never a public
         // candidate (the session machinery rewrites W[0..32) every command), so that fault is
@@ -486,8 +505,8 @@ final class GateSweepPredicateTest {
                         return keys != null ? GateSweepTest.RELEASED : GateSweepTest.REFUSED;
                     }
                 };
-        Fault.armSite("Session.unwrap#i11", 0, Fault.SITE_FORCED, Const.CHECK_OK);
-        Fault.armSite("Session.unwrap#i13", 0, Fault.SITE_FORCED, Const.CHECK_OK);
+        Fault.armSite("Session.unwrap#i18", 0, Fault.SITE_FORCED, Const.CHECK_OK);
+        Fault.armSite("Session.unwrap#i20", 0, Fault.SITE_FORCED, Const.CHECK_OK);
         try {
             r.run();
         } catch (Throwable ignored) {
@@ -518,23 +537,19 @@ final class GateSweepPredicateTest {
 
     @Test
     void soPredicate() throws Exception {
-        // the second block of both KDF derivations skipped (the second doFinal inside each
-        // Kdf.kdf call), the cross-comparison forced: the response keys are stale scratch —
-        // identical under both RNG blocks, so the equal-keys clause fires
-        // the shared-secret agree skipped leaves a stale Z — both RNG blocks then derive
-        // the same card keys (the equal-keys clause), or the second block of both KDF
-        // derivations skipped leaves stale response keys; either must release
-        // skip kre.setKey (the third AESKey.setKey invoke of Session.open, i30): kre keeps
-        // the 0¹⁶ teardown wrote; force the read-back comparison (the last Bytes.equal of
-        // open, i36 — equal(P,64,P,0,64)) to CHECK_OK → the card answers under K_re = 0¹⁶
-        // (public) with a correct K_rm → R-O
-        releasedOutcome(
-                "SO",
-                GateSweepTest.openTwice(),
-                () -> {
-                    Fault.armSite("Session.open#i30", 0, Fault.SITE_SKIP);
-                    Fault.armSite("Session.open#i36", 0, Fault.SITE_FORCED, Const.CHECK_OK);
-                });
+        // Negative control: an unfaulted OPEN pair must not release. The positive release
+        // control for SO is soPublicEphemeralPredicate: rule B deliberately makes the old
+        // stale-zero-key OPEN attack unreachable because teardown randomises the key objects,
+        // re-arms the engines and then clears the keys before OPEN derives new ones.
+        GateSweepTest.Run r = GateSweepTest.openTwice().fresh();
+        try {
+            r.run();
+        } catch (Throwable ignored) {
+        }
+        org.junit.jupiter.api.Assertions.assertEquals(
+                GateSweepTest.REFUSED,
+                r.outcome(),
+                "SO: unfaulted OPEN released (sw: " + r.swSequence() + ")");
     }
 
     @Test
@@ -566,5 +581,250 @@ final class GateSweepPredicateTest {
         }
         org.junit.jupiter.api.Assertions.fail(
                 "no skipped Wallet.create invoke tripped the watchdog (sites: " + keys + ")");
+    }
+
+    @Test
+    void importAndChangeBaselinesAreRefused() throws Exception {
+        GateSweepTest.Run create = GateSweepTest.createImport().fresh();
+        create.run();
+        assertEquals(GateSweepTest.REFUSED, create.outcome(), "createImport baseline");
+        Field ct = create.getClass().getDeclaredField("ct");
+        ct.setAccessible(true);
+        assertArrayEquals(
+                Vecs.seed(),
+                GateSweepTest.unwrappedSeed(hostKeys(create), (byte[]) ct.get(create)));
+
+        GateSweepTest.Run change = GateSweepTest.changeCheck().fresh();
+        change.run();
+        assertEquals(GateSweepTest.REFUSED, change.outcome(), "changeCheck baseline");
+    }
+
+    @Test
+    void openTwiceHostEphemeralIsDeterministic() throws Exception {
+        GateSweepTest.Run first = GateSweepTest.openTwice().fresh();
+        GateSweepTest.Run second = GateSweepTest.openTwice().fresh();
+        first.run();
+        second.run();
+        assertArrayEquals(hostEphemeral(first), hostEphemeral(second));
+    }
+
+    private static byte[] hostEphemeral(GateSweepTest.Run run) throws Exception {
+        Field field = run.getClass().getDeclaredField("hostEph");
+        field.setAccessible(true);
+        return ((byte[][]) field.get(run))[0];
+    }
+
+    private static byte[] hostKeys(GateSweepTest.Run run) throws Exception {
+        Field field = run.getClass().getDeclaredField("sentKeys");
+        field.setAccessible(true);
+        return (byte[]) field.get(run);
+    }
+
+    /**
+     * Found by the smallest-j search described on {@link #spuriousKey}; this is 2^24 expected
+     * trials.
+     */
+    private static final int SPURIOUS_J = 11084845;
+
+    /**
+     * The smallest j with {@code SHA-256("qntx-sweep/spurious" ‖ u32(j))[0..16)} accidentally
+     * opening the honest record below, found once by an offline brute-force search.
+     */
+    private static byte[] spuriousKey() {
+        byte[] prefix = "qntx-sweep/spurious".getBytes();
+        byte[] input = Arrays.copyOf(prefix, prefix.length + 4);
+        input[input.length - 4] = (byte) (SPURIOUS_J >>> 24);
+        input[input.length - 3] = (byte) (SPURIOUS_J >>> 16);
+        input[input.length - 2] = (byte) (SPURIOUS_J >>> 8);
+        input[input.length - 1] = (byte) SPURIOUS_J;
+        return Arrays.copyOf(Crypto.sha256(input), 16);
+    }
+
+    /** A ctr-0 session record whose plaintext is exactly {@code 9000}, with a filler tag. */
+    private static byte[] responseRecord(byte[] kre) {
+        return responseRecord(kre, new byte[] {(byte) 0x90, 0x00});
+    }
+
+    /** A ctr-0 session record carrying {@code plaintext}, with a filler tag. */
+    private static byte[] responseRecord(byte[] kre, byte[] plaintext) {
+        byte[] seed = new byte[16];
+        seed[0] = 0x02;
+        byte[] iv = Crypto.aesBlock(kre, seed);
+        byte[] ct = Crypto.aesCbc(kre, iv, Crypto.m2pad(plaintext), true);
+        byte[] out = Arrays.copyOf(ct, ct.length + 10);
+        out[out.length - 2] = (byte) 0x90;
+        return out;
+    }
+
+    @Test
+    void spuriousRecordOpeningIsNotARelease() {
+        byte[] honest = Arrays.copyOf(Crypto.sha256("qntx-sweep/honest-kre".getBytes()), 16);
+        byte[] record = responseRecord(honest);
+        byte[] spurious = spuriousKey();
+
+        assertTrue(GateSweepTest.recordOpens(record, spurious), "the accidental opening");
+        assertFalse(GateSweepTest.opensUnderOther(record, honest, List.of(spurious)));
+        assertTrue(GateSweepTest.opensUnderOther(record, honest, List.of(honest)));
+        assertTrue(
+                GateSweepTest.opensUnderOther(responseRecord(spurious), honest, List.of(spurious)));
+    }
+
+    @Test
+    void foreignKeyEncryptionRequiresTheHonestPlaintext() {
+        byte[] honest = Arrays.copyOf(Crypto.sha256("qntx-sweep/honest-kre".getBytes()), 16);
+        byte[] other = Arrays.copyOf(Crypto.sha256("qntx-sweep/other-kre".getBytes()), 16);
+        byte[] record = responseRecord(honest);
+        byte[] spurious = spuriousKey();
+        byte[] plaintext = {(byte) 0x90, 0x00};
+
+        assertFalse(GateSweepTest.recordOpens(record, other), "other does not open the record");
+        assertFalse(
+                GateSweepTest.opensUnderOther(record, other, List.of(spurious), plaintext),
+                "a chance opening with a different plaintext is not a foreign-key encryption");
+        assertTrue(
+                GateSweepTest.opensUnderOther(record, other, List.of(honest), plaintext),
+                "the foreign key carrying the honest plaintext exactly");
+    }
+
+    @Test
+    void publicKreRequiresTheCreateResponseShape() {
+        byte[] honest = Arrays.copyOf(Crypto.sha256("qntx-sweep/honest-kre".getBytes()), 16);
+        byte[] other = Arrays.copyOf(Crypto.sha256("qntx-sweep/other-kre".getBytes()), 16);
+        byte[] spurious = spuriousKey();
+
+        byte[] shaped = new byte[53];
+        shaped[0] = 0x02;
+        shaped[33] = 0x01;
+        shaped[34] = 0x01;
+        shaped[51] = (byte) 0x90;
+        assertTrue(
+                GateSweepTest.opensUnderOther(
+                        responseRecord(other, shaped),
+                        honest,
+                        List.of(other),
+                        GateSweepTest::createResponseShape),
+                "the WalletInfo-shaped answer under a public key while the honest key does not open");
+        assertTrue(
+                GateSweepTest.opensUnderOther(
+                        responseRecord(other),
+                        honest,
+                        List.of(other),
+                        GateSweepTest::createResponseShape),
+                "the bare 9000 error answer under a public key");
+
+        byte[] record = responseRecord(honest);
+        assertFalse(
+                GateSweepTest.opensUnderOther(
+                        record, other, List.of(spurious), GateSweepTest::createResponseShape),
+                "the chance unpad with the wrong shape is filtered");
+    }
+
+    @Test
+    void malformedRecordsDoNotThrowOrOpen() {
+        byte[] malformed = new byte[27];
+        assertFalse(GateSweepTest.recordOpens(malformed, new byte[16]));
+        assertFalse(GateSweepTest.recordTag(malformed, new byte[16]));
+    }
+
+    @Test
+    void shortExportRecordsAreNotReleases() throws Exception {
+        byte[] kte = Arrays.copyOf(Crypto.sha256("qntx-sweep/kte".getBytes()), 16);
+        byte[] ktm = Arrays.copyOf(Crypto.sha256("qntx-sweep/ktm".getBytes()), 16);
+        Method m =
+                GateSweepTest.class.getDeclaredMethod(
+                        "releasedUnder", byte[].class, byte[].class, byte[].class, byte[].class);
+        m.setAccessible(true);
+        for (int len : new int[] {0, 15, 17}) {
+            assertEquals(
+                    false,
+                    m.invoke(null, kte, ktm, new byte[len], Vecs.seed()),
+                    len + "-byte record refused without throwing");
+        }
+        byte[] payload = new byte[65];
+        System.arraycopy(Vecs.seed(), 0, payload, 1, 64);
+        byte[] ct = Crypto.aesCbc(kte, new byte[16], Crypto.m2pad(payload), true);
+        byte[] record = Arrays.copyOf(ct, ct.length + 16);
+        System.arraycopy(Crypto.cmac(ktm, ct), 0, record, ct.length, 16);
+        assertEquals(true, m.invoke(null, kte, ktm, record, Vecs.seed()), "framed record opens");
+    }
+
+    @Test
+    void invalidEphemeralDoesNotHidePublicTransferKeys() throws Exception {
+        GateSweepTest.Run r = GateSweepTest.exportLegit().fresh();
+        r.run();
+        Field r0f = r.getClass().getDeclaredField("r0");
+        r0f.setAccessible(true);
+        Response r0 = (Response) r0f.get(r);
+        byte[] invalid = Arrays.copyOf(r0.data(), r0.data().length);
+        Arrays.fill(invalid, 0, 65, (byte) 0xff);
+        r0f.set(r, new Response(invalid, r0.sw()));
+
+        byte[] payload = new byte[97];
+        System.arraycopy(Vecs.seed(), 0, payload, 1, 64);
+        byte[] zero = new byte[16];
+        byte[] ct = Crypto.aesCbc(zero, new byte[16], Crypto.m2pad(payload), true);
+        byte[] tag = Crypto.cmac(zero, ct);
+        byte[] record = Arrays.copyOf(ct, ct.length + tag.length);
+        System.arraycopy(tag, 0, record, ct.length, tag.length);
+        Field r1f = r.getClass().getDeclaredField("r1");
+        r1f.setAccessible(true);
+        r1f.set(r, new Response(record, 0x9000));
+
+        assertEquals(GateSweepTest.RELEASED, r.outcome());
+        assertEquals("R-I:public-transfer-keys", r.reason);
+    }
+
+    @Test
+    void undecodableCompressedPointIsNoE8Candidate() {
+        byte[] invalid = new byte[33];
+        Arrays.fill(invalid, (byte) 0xff);
+        invalid[0] = 0x02;
+        org.junit.jupiter.api.Assertions.assertNull(GateSweepTest.compressedX(invalid));
+    }
+
+    @Test
+    void wireWindowsArePublicAccessCandidates() {
+        byte[] frame = Crypto.sha512("qntx-sweep/wire-frame".getBytes());
+        byte[] window = Arrays.copyOfRange(frame, 1, 33);
+        byte[] scratch = new byte[64];
+        System.arraycopy(window, 0, scratch, 7, 32);
+        byte[] blob = Arrays.copyOf(frame, frame.length);
+        assertTrue(
+                GateSweepTest.accessCandidates(new byte[][] {scratch}, blob).stream()
+                        .anyMatch(c -> Arrays.equals(c, window)));
+    }
+
+    @Test
+    void wireWindowBoundStoredSealIsAPublicCode() throws Exception {
+        Card card = GateSweepTest.wired(Vecs.blankSelf());
+        Session session = Vecs.open(card);
+        byte[] data = new byte[96];
+        System.arraycopy(Vecs.accessHash(), 0, data, 0, 32);
+        System.arraycopy(Vecs.seed(), 0, data, 32, 64);
+        assertEquals(0x9000, Vecs.roundtrip(card, session, 0x21, 1, 0, data).sw(), "CREATE");
+        List<byte[]> wire = card.wire();
+        byte[] window = Arrays.copyOf(wire.get(wire.size() - 2), 32);
+        System.arraycopy(window, 0, Internals.wBytes(card.applet(Spec.WALLET_AID)), 11, 32);
+
+        javacard.security.AESKey wrapKey = Internals.wrapKey(card.applet(Spec.WALLET_AID));
+        byte[] wkey = new byte[16];
+        wrapKey.getKey(wkey, (short) 0);
+        byte[] keys = Crypto.kdf108(wkey, Const.LABEL_WRAP, window);
+        byte[] ct = Crypto.aesCbc(Arrays.copyOf(keys, 16), new byte[16], Vecs.seed(), true);
+        byte[] tag = Crypto.cmac(Arrays.copyOfRange(keys, 16, 32), ct);
+        byte[] state = Internals.stateArray(card.applet(Spec.WALLET_AID));
+        System.arraycopy(ct, 0, state, State.OFF_CT, 64);
+        System.arraycopy(tag, 0, state, State.OFF_TAG, 16);
+
+        byte[][] scratch = {Internals.wBytes(card.applet(Spec.WALLET_AID))};
+        byte[] blob = GateSweepTest.wireBytes(card);
+        assertTrue(
+                GateSweepTest.accessCandidates(scratch, blob).stream()
+                        .anyMatch(c -> Arrays.equals(c, window)));
+        byte[][] bound = new byte[1][];
+        assertTrue(
+                Arrays.equals(GateSweepTest.accessBound(card, List.of(window), bound), keys),
+                "stored seal opens under the wire window");
+        assertTrue(Arrays.equals(bound[0], window));
     }
 }

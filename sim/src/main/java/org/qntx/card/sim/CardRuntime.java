@@ -5,6 +5,7 @@ package org.qntx.card.sim;
 import com.licel.jcardsim.base.SimulatorRuntime;
 import com.licel.jcardsim.base.SimulatorSystem;
 import com.licel.jcardsim.crypto.ByteContainer;
+import com.licel.jcardsim.crypto.KeySemantics;
 import com.licel.jcardsim.framework.APDUProxy;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
@@ -54,10 +55,19 @@ public final class CardRuntime extends SimulatorRuntime {
 
     private static final ThreadLocal<CardRuntime> CURRENT = new ThreadLocal<>();
 
+    public CardRuntime() {
+        this(KeySemantics.propertyDefault());
+    }
+
+    public CardRuntime(boolean readCurrentKeys) {
+        this.readCurrentKeys = readCurrentKeys;
+    }
+
     static CardRuntime current() {
         return CURRENT.get();
     }
 
+    private final boolean readCurrentKeys;
     private Phase phase;
     private int writes;
     private int armedWrite;
@@ -85,6 +95,7 @@ public final class CardRuntime extends SimulatorRuntime {
 
     void bind(Phase newPhase) {
         CURRENT.set(this);
+        KeySemantics.bind(readCurrentKeys);
         phase = newPhase;
         if (newPhase == Phase.INSTALL) {
             installUsed = 0;
@@ -94,6 +105,7 @@ public final class CardRuntime extends SimulatorRuntime {
 
     void unbind() {
         CURRENT.remove();
+        KeySemantics.unbind();
         phase = null;
     }
 

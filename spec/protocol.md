@@ -112,7 +112,7 @@ NXP JCOP 4 P71, J3R180 class):
 | `javacard.framework` | `Applet`, `APDU`, `ISO7816`, `ISOException`, `Util`; `JCSystem.makeTransientByteArray(…, CLEAR_ON_DESELECT)`, `beginTransaction`, `commitTransaction`, `abortTransaction`, `getTransactionDepth` | Framework, transactions, transient memory |
 | `javacard.security.KeyBuilder` | `TYPE_EC_FP_PRIVATE`, `TYPE_EC_FP_PUBLIC`, `TYPE_EC_FP_PRIVATE_TRANSIENT_DESELECT` (all `LENGTH_EC_FP_256`); `TYPE_AES` and `TYPE_AES_TRANSIENT_DESELECT` (`LENGTH_AES_128`); `TYPE_RSA_PRIVATE` (`LENGTH_RSA_512`) | Key objects |
 | `javacard.security.KeyPair` | `ALG_EC_FP`, `genKeyPair` | Identity key, link key |
-| `javacard.security` key interfaces | `AESKey.setKey`, `AESKey.getKey`; `ECPrivateKey.setS`; `ECPublicKey.setW`, `ECPublicKey.getW`; the `ECKey` domain setters `setFieldFP`, `setA`, `setB`, `setG`, `setR`, `setK` | Key material and domains |
+| `javacard.security` key interfaces | `AESKey.setKey`, `AESKey.getKey`; `ECPrivateKey.setS`; `ECPublicKey.setW`, `ECPublicKey.getW`; the `ECKey` domain setters `setFieldFP`, `setA`, `setB`, `setG`, `setR`, `setK`; `Key.clearKey` (transient AES keys only) | Key material and domains |
 | `javacard.security.Signature` | `ALG_ECDSA_SHA_256`: `sign`, `verify`, `signPreComputedHash`, `verifyPreComputedHash`; `ALG_AES_CMAC_128`: `sign`, `verify` | Identity signatures, ECDSA, CMAC |
 | `javacard.security.KeyAgreement` | `ALG_EC_SVDP_DH_PLAIN_XY`, `ALG_EC_PACE_GM` | Scalar multiplication, point addition |
 | `javacard.security.MessageDigest` | `ALG_SHA_256`, `ALG_SHA_512` | Hashing, HMAC-SHA512 |
@@ -152,6 +152,13 @@ command is timed by the real-card suite.
    Apple does not document it, and it is measured on reference phones before freeze).
 10. The production load file installs (`INSTALL [for install and make selectable]` of the wallet
     and NDEF applets succeeds).
+11. Key semantics. An engine initialised by `init(key, …)` either copies the key value at `init` or
+    reads the key object's current value at every `update`, `doFinal`, `sign` and `generateSecret`;
+    after `clearKey` such an engine either keeps its copy or throws. Development card A reads the
+    current value for `ALG_AES_BLOCK_128_CBC_NOPAD` and `ALG_AES_CMAC_128` and throws
+    `UNINITIALIZED_KEY` once the key is cleared (real-card key-semantics probe); jcardsim copies at
+    `init`. The applet MUST be correct under both behaviours (§16.2 item 10), and the simulator
+    suite runs under both.
 
 HMAC-SHA512 is computed in software over `ALG_SHA_512`. Ed25519 is computed through the
 short-Weierstrass curve Wei25519 (§10.4); the card outputs Wei25519 points and the host encodes
@@ -485,8 +492,12 @@ successful `IMPORT` `P1 = 0x01` and teardown.
 
 **Paths.** `path = depth(1) ‖ u32(index₁) ‖ … ‖ u32(index_depth)`. A command whose last field is
 a path has a length that MUST equal the fixed part plus `1 + 4·depth`, where `depth` is the
-first byte of the path (else `6700`); `depth ∉ [1, 10]` returns `6A80`; for ed25519 every index
-MUST be hardened (else `6A80`).
+first byte of the path (else `6700`); `depth ∉ [1, 7]` returns `6A80`. The bound keeps every command within §16.6's 1500 ms on the
+baseline chip: a cold non-hardened secp256k1 level costs about 88 ms on card A, and
+`SIGN_BIP340` with a tweak measured 1 314 ms at depth 7 and 1 412 ms at depth 8 (worst of 10,
+cold), so 7 is the largest depth with at least 100 ms of margin. Every standard path fits
+(BIP-44/49/84/86 depth 5, BIP-48 depth 6, SLIP-10 ed25519 paths depth ≤ 5). For ed25519 every
+index MUST be hardened (else `6A80`).
 
 **WalletInfo.** `CREATE`, `VERIFY` and `IMPORT` return
 
@@ -508,10 +519,10 @@ check at that position). The command sections give the effects.
 | `CHANGE` | `LOADED` | `00 00` | 32 | required | — | — |
 | `ERASE` | `LOADED` | `00 00` | 0 | required | — | — |
 | `WAIT` | `LOADED` | `00 00` | 0 | — | — | — |
-| `PUBLIC_KEY` | `LOADED` | `P1 ∈ {00, 01}`, `P2 = 00` | `1 + 4d` | required | — | `d ∈ [1, 10]`; (ed25519) all indices hardened; every BIP-32 child valid |
-| `SIGN_ECDSA` | `LOADED` | `00 00` | `33 + 4d` | required | — | `d ∈ [1, 10]`; every child valid |
-| `SIGN_BIP340` | `LOADED` | `00 00` | `65 + 4d` | required | — | `d ∈ [1, 10]`; every child valid; `int(tweak) < n`; tweaked key ≠ 0 |
-| `SIGN_ED25519` begin | `LOADED` | `P1 ∈ {00, 01, 02}`, `P2 = 00` | `1 + 4d` | required | `edCounter ≠ 0xFFFFFFFF` | `d ∈ [1, 10]`; all indices hardened |
+| `PUBLIC_KEY` | `LOADED` | `P1 ∈ {00, 01}`, `P2 = 00` | `1 + 4d` | required | — | `d ∈ [1, 7]`; (ed25519) all indices hardened; every BIP-32 child valid |
+| `SIGN_ECDSA` | `LOADED` | `00 00` | `33 + 4d` | required | — | `d ∈ [1, 7]`; every child valid |
+| `SIGN_BIP340` | `LOADED` | `00 00` | `65 + 4d` | required | — | `d ∈ [1, 7]`; every child valid; `int(tweak) < n`; tweaked key ≠ 0 |
+| `SIGN_ED25519` begin | `LOADED` | `P1 ∈ {00, 01, 02}`, `P2 = 00` | `1 + 4d` | required | `edCounter ≠ 0xFFFFFFFF` | `d ∈ [1, 7]`; all indices hardened |
 | `SIGN_ED25519` update | `LOADED` | as above | 1–236 | required | active stream | — |
 | `SIGN_ED25519` finish | `LOADED` | as above | 1–236 | required | active stream | — |
 | `OFFER` | `BLANK`, `LOADED` | `00 00` | 0 | — | — | — |
@@ -605,10 +616,11 @@ transaction (`beginTransaction` throws while one is open).
 
 ### 9.6 CHANGE (`0x23`)
 
-Data: `newAccessHash(32)` (`Lc = 32`, else `6700`). Requires verified. Effect: new random
-`wrapKey`; `ct`, `tag` recomputed from the session seed and `newAccessHash` (§10.1); T-CHANGE.
-`fails` stays 0. The session stays verified. Response: empty. Other cards of the set are not
-affected.
+Data: `newAccessHash(32)` (`Lc = 32`, else `6700`). Requires verified. Effect: new random `wrapKey`;
+`ct`, `tag` recomputed from the session seed and `newAccessHash` (§10.1); T-CHANGE. Before T-CHANGE
+the card checks that the fingerprint of the new seal equals the stored `fp` (else `6F00`): the
+session seed has not changed since `VERIFY` (§16.2 item 12). `fails` stays 0. The session stays
+verified. Response: empty. Other cards of the set are not affected.
 
 ### 9.7 ERASE (`0x24`)
 
@@ -701,8 +713,11 @@ ct      = CBC(K_te, 0¹⁶, M2(payload))              (144 or 160 bytes)
 tag     = CMAC(K_tm, ct)
 ```
 
-`origin`, `c` and the IDs are the stored values. The card ends the pending export and responds
-`ct ‖ tag(16)` (160 or 176 bytes). `accessHash_T` becomes the access code of the target card.
+`origin`, `c` and the IDs are the stored values. Before computing `ct` the card checks that
+`SHA-256("qntx-card/v1/fingerprint" ‖ seed)` of the staged payload seed equals the stored `fp` (else
+`6F00`), so a session seed altered since `VERIFY` is never transferred (§16.2 item 12). The card
+ends the pending export and responds `ct ‖ tag(16)` (160 or 176 bytes). `accessHash_T` becomes the
+access code of the target card.
 
 ### 9.14 IMPORT (`0x42`)
 
@@ -748,7 +763,7 @@ Data: empty (`Lc = 0`, else `6700`). Allowed in `LOADED`; no access code is requ
 `waited ← min(waited + 1, W)`. No persistent write. Response: empty. `waited` is session state
 (cleared by teardown, §8.5) and is consumed by `VERIFY` (§9.5 step 4). A host that sees
 `tries ≤ L − F` in `STATUS` sends `W` `WAIT` commands before `VERIFY`; on the baseline chip one
-`WAIT` takes about 1 s (970 ms on the development card, §16.6; §3 item 9 bounds it to
+`WAIT` takes about 1 s (983 ms on the development card, §16.6; §3 item 9 bounds it to
 900–1100 ms), so such an attempt needs about 15 s of continuous contact.
 
 ## 10. Key storage and derivation
@@ -910,7 +925,8 @@ sig = BIP-340 Sign(d, message, aux)                (BIP-340 "Default Signing")
 
 `Q = P_even + t·G` is computed independently of `d` (`PACE_GM`, or `Q = P_even` when `t = 0`, so
 the engine is never given a zero scalar); its parity decides BIP-340's negation of `d`. A zero
-nonce `k'` (probability about 2⁻²⁵⁶) returns `6F00`.
+nonce `k'` (probability about 2⁻²⁵⁶) returns `6F00`. `k'` is derived twice and checked against
+the public-input nonce before use (§16.2 item 11).
 
 For a BIP-86 key-path spend the host sends `tweak = TaggedHash("TapTweak", x(P))`; for a script
 tree `TaggedHash("TapTweak", x(P) ‖ merkleRoot)`; `tweak = 0³²` signs with the even-y internal key.
@@ -937,13 +953,15 @@ H   = empty SHA-512 context
 `k = int_le(H.final()) mod ℓ`; `S = (r + k·a) mod ℓ` computed per §16.2 item 7; check
 `S·G_W = R + k·A`; output `le32(S)`; wipe `sk`, `h`, `a`, `prefix`, `r`, `k`, `S` and the stream.
 
-With the stream `encode(R) ‖ encode(A) ‖ M` the signature `encode(R) ‖ le32(S)` verifies under
-RFC 8032 §5.1.7 for `encode(A)` (a worked example built this way is accepted by OpenSSL and
-libsodium). It is not deterministic. Whatever stream the host sends, `S = r + k'·a`
-with a fresh secret `r`, so the outputs reveal nothing about `a`; a wrong stream only produces a
-signature that is invalid under the card's key. `r` does not repeat even if the random generator
-fails (counter and card ID), and is unpredictable even if the counter is faulted (secret `prefix`
-and `Zr`). The message crosses the interface once and is never stored on the card.
+With the stream `encode(R) ‖ encode(A) ‖ M` the signature `encode(R) ‖ le32(S)` verifies under RFC
+8032 §5.1.7 for `encode(A)` (a worked example built this way is accepted by OpenSSL and libsodium).
+It is not deterministic. Whatever stream the host sends, `S = r + k'·a` with a fresh secret `r`, so
+the outputs reveal nothing about `a`; a wrong stream only produces a signature that is invalid under
+the card's key. `r` does not repeat even if the random generator fails (counter and card ID; the
+increment and the commit of `N` are checked twice, §16.2 item 11), and is unpredictable even if the
+counter is faulted (secret `prefix` and `Zr`); a single fault in the derivation of `r` is refused by
+its second derivation (§16.2 item 11), including when the generator returns constant output. The
+message crosses the interface once and is never stored on the card.
 
 ## 13. Status words
 
@@ -1094,7 +1112,9 @@ Commands (`CLA = 0x00`, else `6E00`); the selected file is transient and reset b
 
 Key objects are overwritten with fresh random values inside the transactions (T-CREATE, T-INSTALL,
 T-CHANGE, T-ERASE), never cleared after a commit, so a power loss leaves no residual key that
-belongs to a past transfer or ciphertext (§3 item 7).
+belongs to a past transfer or ciphertext (§3 item 7). Transient AES key objects are wiped by fresh
+random values followed by `clearKey`; the transient EC scalar slots by a fresh random scalar
+(§16.2 item 10).
 
 ### 16.2 Fault resistance
 
@@ -1116,42 +1136,42 @@ belongs to a past transfer or ciphertext (§3 item 7).
    comparing a coded result with `CHECK_OK`, whose fall-through path is the failure path; T-OK
    additionally requires the fingerprint check of §9.5 step 8.
 4. Each of the following checks is evaluated twice, with coded results, the second evaluation
-   immediately before the effect it guards: the `life` check of `PERSONALIZE`, `CREATE`,
-   `OFFER`, `IMPORT` and `ERASE`; `verified` before each signature, public key, `CHANGE` effect,
-   `ERASE` effect and export payload — `verified` is held in two transient words with different
-   codes (`VERIFIED_YES` and `VERIFIED_SHADOW`); the dispatch gate and the first check read the
-   first word, the last check before the effect reads the second; the equality checks of
-   `IMPORT` in `LOADED`; the gates of `VERIFY` steps 2 and 6 (in step 2 the two evaluations use
-   the two independent reads `f_a` and `f_b`; in step 6 the expected values come from the
-   independent reads `f_b` and `f_c`). The wait check of `VERIFY` step 3 is evaluated
-   once: skipping it saves one wait and cannot raise the number of comparisons above `L`.
-   The checks that gate seed export, the peer-key slot write and seed import are evaluated twice
-   by independent recomputation: the second evaluation recomputes its inputs from the command
-   data and the persistent state: it reuses no result, boolean, flag, transient word or hash of
-   the first, and uses a peer-key slot only after comparing its content with the key recomputed
-   from the certificate. In `EXPORT` `P1 = 0x00`: the certificate (hash and
-   verification repeated), membership (members re-read, IDs recomputed, the slot compared) and
-   `sig_T` (`A_T` decompressed again and compared in constant time, with a coded result, with
-   the peer-key slot read back by `getW`; the offer hash recomputed into a separate buffer; the
-   verification repeated), before `sig_S`, the pending export keys and `E` are produced. In
-   `EXPORT` `P1 = 0x01`: the pending-export state, first on the pending word and then on a
-   separate shadow word holding a different code (`PENDING_EXPORT_SHADOW`), before the payload
-   is encrypted. In `IMPORT` `P1 = 0x00`: the certificate and — in `LOADED`, with `life` read
-   again — membership, before the peer-key slot write; and `sig_S` (`A_S` decompressed again and
-   compared with the slot read back, `A` and `LK` read again, `TH` recomputed into a separate
-   buffer, the verification repeated), before the pending import keys are derived from the
-   recomputed `TH`. In `IMPORT` `P1 = 0x01`: the MAC check, before the payload is decrypted, and
-   in `LOADED` the re-seal equality checks, with `life` read again, before T-INSTALL. The inputs
-   the two evaluations of a gate still share are listed with the reason in
-   `docs/architecture.md` §6: they are persistent keys no command after T-PERSO writes (`caKey`),
-   values computed twice and compared before use under item 5 (`K_te`/`K_tm` and the session
-   keys), or values a fault can only make fail; a single fault on any of them does not release
-   the guarded effect.
-   A signature verification's coded result is derived from the engine's boolean through two
-   independent conditionals, so one skipped branch cannot yield the success value; the boolean
-   belongs to one verification call, and the two evaluations of a gate are two calls. Ending a
-   pending state (§9.2, §8.5) overwrites `K_te` and `K_tm` with fresh random values, never a
-   constant, so an output produced past a bypassed pending check is under keys no one holds.
+   immediately before the effect it guards: the `life` check of `PERSONALIZE`, `CREATE`, `OFFER`,
+   `IMPORT` and `ERASE`; `verified` before each signature, public key, `CHANGE` effect, `ERASE`
+   effect and export payload — `verified` is held in two transient words with different codes
+   (`VERIFIED_YES` and `VERIFIED_SHADOW`); the dispatch gate and the first check read the first
+   word, the last check before the effect reads the second; the equality checks of `IMPORT` in
+   `LOADED`; the gates of `VERIFY` steps 2 and 6 (in step 2 the two evaluations use the two
+   independent reads `f_a` and `f_b`; in step 6 the expected values come from the independent reads
+   `f_b` and `f_c`). The wait check of `VERIFY` step 3 is evaluated once: skipping it saves one wait
+   and cannot raise the number of comparisons above `L`. The checks that gate seed export, the
+   peer-key slot write and seed import are evaluated twice by independent recomputation: the second
+   evaluation recomputes its inputs from the command data and the persistent state: it reuses no
+   result, boolean, flag, transient word or hash of the first, and uses a peer-key slot only after
+   comparing its content with the key recomputed from the certificate. In `EXPORT` `P1 = 0x00`: the
+   certificate (hash and verification repeated), membership (members re-read, IDs recomputed, the
+   slot compared) and `sig_T` (`A_T` decompressed again and compared in constant time, with a coded
+   result, with the peer-key slot read back by `getW`; the offer hash recomputed into a separate
+   buffer; the verification repeated), before `sig_S`, the pending export keys and `E` are produced.
+   In `EXPORT` `P1 = 0x01`: the pending-export state, first on the pending word and then on a
+   separate shadow word holding a different code (`PENDING_EXPORT_SHADOW`), before the payload is
+   encrypted. In `IMPORT` `P1 = 0x00`: the certificate and — in `LOADED`, with `life` read again —
+   membership, before the peer-key slot write; and `sig_S` (`A_S` decompressed again and compared
+   with the slot read back, `A` and `LK` read again, `TH` recomputed into a separate buffer, the
+   verification repeated), before the pending import keys are derived from the recomputed `TH`. In
+   `IMPORT` `P1 = 0x01`: the MAC check, before the payload is decrypted, and in `LOADED` the re-seal
+   equality checks, with `life` read again, before T-INSTALL. The inputs the two evaluations of a
+   gate still share are listed with the reason in `docs/architecture.md` §6: they are persistent
+   keys no command after T-PERSO writes (`caKey`), values computed twice and compared before use
+   under item 5 (`K_te`/`K_tm` and the session keys), or values a fault can only make fail; a single
+   fault on any of them does not release the guarded effect. A signature verification's coded result
+   is derived from the engine's boolean through two independent conditionals, so one skipped branch
+   cannot yield the success value; the boolean belongs to one verification call, and the two
+   evaluations of a gate are two calls. Ending a pending state (§9.2, §8.5) overwrites `K_te` and
+   `K_tm` with fresh random values and clears them; the transfer engines are initialised with no
+   other key (item 10), so an output produced past a bypassed pending check — or past a skipped
+   `init` — is under a key no one holds or is refused by the platform, and in every case its second
+   computation disagrees.
 5. The transfer keys of `EXPORT`/`IMPORT` `P1 = 0x00` are derived twice: two scalar
    multiplications (in `EXPORT` the scalar is loaded twice), two KDFs, products and outputs in
    separate buffers with no shared temporary; the two outputs are compared in constant time
@@ -1165,15 +1185,18 @@ belongs to a past transfer or ciphertext (§3 item 7).
    non-zero, computes the seed twice into separate buffers, compares them, and checks the seed
    non-zero before any use (§9.4). Every copy of seed material or of an access hash into a
    staging buffer that feeds T-CREATE, T-CHANGE, T-INSTALL or an `EXPORT` `P1 = 0x01` payload is
-   compared in constant time with its source before the effect.
-6. Every signature is self-verified before output (§12): ECDSA with `verifyPreComputedHash`
-   under the leaf public key computed by public derivation (`K_par + IL·G`) for a non-hardened
-   leaf, or `k_leaf·G` for a hardened leaf; BIP-340 per BIP-340 `Verify` with
-   `Q = P_even + t·G`; Ed25519 by `S·G_W = R + k·A`. Self-verification detects faults in the
-   signing computation. For a hardened ECDSA leaf and for Ed25519 the verification key derives
-   from the same private value, so a fault that rewrote that value before signing is not detected
-   by the card; the host's verification against the public key it cached for that path rejects
-   such a signature.
+   compared in constant time with its source before the effect. The member block staged for
+   T-INSTALL is compared the same way: count and IDs with the decrypted payload, padding with
+   zero.
+6. Every signature is self-verified before output (§12): ECDSA with `verifyPreComputedHash` under
+   the leaf public key computed by public derivation (`K_par + IL·G`) for a non-hardened leaf, or
+   `k_leaf·G` for a hardened leaf; BIP-340 per BIP-340 `Verify` with `Q = P_even + t·G`; Ed25519 by
+   `S·G_W = R + k·A`. Self-verification detects faults in the computation of the signature from its
+   nonce and key — a wrong scalar, point, challenge or recombination. It does not detect a fault in
+   the nonce derivation: a signature over a public or repeated nonce verifies. Item 11 covers
+   nonces. For a hardened ECDSA leaf and for Ed25519 the verification key derives from the same
+   private value, so a fault that rewrote that value before signing is not detected by the card; the
+   host's verification against the public key it cached for that path rejects such a signature.
 7. Secret products are computed on two additive shares re-drawn uniformly for every signature
    (`d = d₁ + d₂ mod n`, `a = a₁ + a₂ mod ℓ`) and recombined in this order:
    `s = ((k + e·d₁) mod n + e·d₂) mod n` and `S = ((r + k·a₁) mod ℓ + k·a₂) mod ℓ`. No intermediate
@@ -1182,6 +1205,53 @@ belongs to a past transfer or ciphertext (§3 item 7).
    item 1): `a + b` by one conditional subtraction of `m`, `a − b` as `a − b + m`.
 9. An exception from `PACE_GM` or `PLAIN_XY` caused by an infinite result during BIP-32 child
    derivation is an invalid child (`6A80`, §10.3); any other unexpected exception is `6F00`.
+10. Engine state and keyed outputs. Each `Cipher` and `Signature` instance serves one purpose, and
+    purposes whose keys differ in trust never share one: record inbound, record outbound, transfer,
+    storage wrap, `VERIFY`, wallet ECDSA, and identity ECDSA (identity signatures and the
+    verification of certificates and peer signatures). A key object is never wiped to a known value:
+    a wipe writes fresh random bytes, and a transient AES key is then cleared. Every output that
+    leaves the card under a key — the response record and the `EXPORT` `P1 = 0x01` record — is
+    computed by one engine and again by a second, independently initialised engine of the same
+    purpose into a separate, pre-filled buffer; the two ciphertexts and the two tags are compared
+    before any byte is output, and a mismatch returns `6F00` with the buffer wiped. Every MAC the
+    card checks (the command record tag, the `IMPORT` `P1 = 0x01` MAC, the two `VERIFY` matches) and
+    the two `VERIFY` fingerprints are computed into separate buffers pre-filled with different
+    non-zero patterns, each computation loading its own inputs, and each compared with the received
+    or stored value. The session counter is incremented from two reads, the results compared,
+    written, and read back twice. The response plaintext length is computed twice and bounded by 192
+    bytes. A new storage wrap (`CREATE`, `CHANGE`, T-INSTALL) is opened again by the `VERIFY`
+    engines before the transaction that stores it: the keys are re-derived, the tag recomputed,
+    the ciphertext decrypted and the fingerprint recomputed into pre-filled buffers, each
+    compared with the wrap and with the seed, so a wrong engine, key or buffer in the storage
+    path returns `6F00` instead of storing the seed under a key the access code does not open.
+    The check of the transfer keys before they are loaded reads each operand's array itself, so
+    one substituted reference makes the operands differ instead of comparing one buffer with itself.
+    The command-record gate is re-checked where its result is used: before each record and after
+    each response the card clears a coded `authenticated` word and the recorded plaintext length;
+    `unwrap` sets both only after the two tag comparisons and the padding check have passed, and the
+    dispatcher compares them with the coded value and with the length `unwrap` returned — before the
+    inner command is read and again before it is dispatched — and on a mismatch tears the session
+    down and returns `6F00` without a response record, so a skipped or short-circuited `unwrap`
+    cannot hand the raw record bytes to the dispatcher as a command.
+11. Nonces. The BIP-340 nonce `k'` and the Ed25519 nonce `r` are derived twice, each derivation
+    loading its inputs itself into its own buffer, and the two raw hash outputs are compared in
+    constant time before use. The random input (`aux`, `Zr`) is drawn into a cleared buffer and
+    checked non-zero. A nonce equal to the hash of the public inputs alone —
+    `TaggedHash("BIP0340/nonce", x(Q) ‖ m)`, `SHA-512("qntx-card/v1/ed25519-nonce" ‖ ID ‖ u32(N))` —
+    returns `6F00`. The second Ed25519 derivation recomputes `prefix` from the leaf key. `N` is
+    computed by two increments of two independent reads of `edCounter`, compared, committed by
+    T-EDCTR and read back twice into separate buffers, each compared; the two derivations use the
+    two read-backs. ECDSA nonces are generated inside the platform's `signPreComputedHash`; no
+    applet code computes them and this item does not cover them (`docs/threat-model.md` §7).
+12. Session seed. The decrypted seed is an input to the outputs of the whole session, not only of
+    `VERIFY`; a single fault later in the session (a substituted buffer reference in a wipe or
+    random fill) can alter it in place. Every path that persists or transfers it compares it with
+    the stored `fp`, its reference outside transient memory, immediately before the effect: `CHANGE`
+    compares the new seal's fingerprint before T-CHANGE, `EXPORT` `P1 = 0x01` recomputes the
+    fingerprint of the staged payload seed before encrypting it; a mismatch returns `6F00`. Public
+    keys and signatures derived from an altered seed in the same session are not covered: they are
+    public values of a key no command persists, and every signature is still self-verified under the
+    public key it is output with (item 6).
 
 ### 16.3 Secrets and wiping
 
@@ -1219,52 +1289,59 @@ cleared together with its value (on the development card on every deselection, i
 re-`SELECT` of the same applet, and on reset); the applet loads them in `select()`, before any
 use (§8.5). Each initialisation step of §4.3 MUST complete within
 500 ms; on the baseline chip every command MUST complete within
-1500 ms. Hosts MUST set the reader transceive timeout to at least 5000 ms. Measured on
-development card A (J3R180 hardware reporting JCOP build `J3R3510236310400`, contactless,
-host-side round trip including transport; median / p95 ms, n):
+1500 ms. Hosts MUST set the reader transceive timeout to at least 5000 ms.
+Measured on development card A (J3R180 hardware reporting JCOP build `J3R3510236310400`,
+contactless, host-side round trip including transport; ms, n). Path-dependent commands are
+measured at the maximum depth 7 (§9.2) on the slowest path — every level non-hardened where the
+scheme allows it — "cold" meaning the derivation cache does not hold the path's parent:
 
-| Command | median | p95 | n |
+| Command | median | max | n |
 | --- | --- | --- | --- |
-| `SELECT` | 32 | 32 | 20 |
-| `GET_IDENTITY` | 30 | 30 | 1 |
-| initialisation step (max) | 136 | 136 | 7 |
-| `PERSONALIZE` | 610 | 610 | 1 |
-| `OPEN` | 345 | 346 | 20 |
-| `STATUS` | 34 | 34 | 20 |
-| `VERIFY` right | 215 | 216 | 20 |
-| `VERIFY` wrong | 80 | 81 | 20 |
-| `WAIT` | 970 | 970 | 20 |
-| `CREATE` `P1 = 0` | 228 | 228 | 20 |
-| `CREATE` `P1 = 1` | 212 | 213 | 20 |
-| `ERASE` | 55 | 55 | 40 |
-| `PUBLIC_KEY` secp256k1, depth 5, cold | 411 | 412 | 20 |
-| `PUBLIC_KEY` secp256k1, depth 5, warm | 126 | 126 | 20 |
-| `PUBLIC_KEY` ed25519, depth 5, cold | 255 | 255 | 20 |
-| `PUBLIC_KEY` ed25519, depth 5, warm | 152 | 152 | 20 |
-| `SIGN_ECDSA`, depth 5, cold | 603 | 606 | 20 |
-| `SIGN_ECDSA`, depth 5, warm | 316 | 318 | 20 |
-| `SIGN_BIP340` (tweak), cold | 1058 | 1059 | 20 |
-| `SIGN_BIP340` (tweak), warm | 770 | 770 | 20 |
-| `SIGN_ED25519` begin, cold | 499 | 500 | 60 |
-| `SIGN_ED25519` update (236 B) | 47 | 47 | 880 |
-| `SIGN_ED25519` finish, cold | 671 | 675 | 60 |
-| `OFFER` first | 217 | 217 | 1 |
-| `OFFER` valid | 164 | 164 | 20 |
-| `EXPORT` `P1 = 0x00` | 1148 | 1151 | 10 |
-| `EXPORT` `P1 = 0x01` | 71 | 72 | 10 |
-| `IMPORT` `P1 = 0x00` | 1155 | 1159 | 10 |
-| `IMPORT` `P1 = 0x01` | 265 | 265 | 10 |
+| `SELECT` | 42.5 | 92.7 | 20 |
+| `SELECT` after reset | 37.1 | 37.3 | 20 |
+| `GET_IDENTITY` | 31.6 | 31.6 | 1 |
+| initialisation step (max) | 61.8 | 137.5 | 7 |
+| `PERSONALIZE` | 610.4 | 610.4 | 1 |
+| `OPEN` | 391.1 | 391.6 | 20 |
+| `STATUS` | 48.2 | 48.4 | 20 |
+| `VERIFY` right | 231.7 | 232.0 | 20 |
+| `VERIFY` wrong | 95.3 | 95.5 | 20 |
+| `WAIT` | 984.8 | 985.1 | 20 |
+| `CHANGE` | 180.9 | 181.1 | 20 |
+| `CREATE` `P1 = 0` | 304.6 | 304.9 | 20 |
+| `CREATE` `P1 = 1` | 288.8 | 289.2 | 20 |
+| `ERASE` | 64.1 | 64.5 | 40 |
+| `PUBLIC_KEY` secp256k1, depth 7, cold | 736.4 | 737.1 | 10 |
+| `PUBLIC_KEY` secp256k1, depth 7, warm | 142.8 | 143.2 | 10 |
+| `PUBLIC_KEY` ed25519, depth 7, cold | 314.1 | 314.3 | 10 |
+| `PUBLIC_KEY` ed25519, depth 7, warm | 170.1 | 170.3 | 10 |
+| `SIGN_ECDSA`, depth 7, cold | 927.5 | 931.4 | 10 |
+| `SIGN_ECDSA`, depth 7, warm | 334.2 | 334.7 | 10 |
+| `SIGN_BIP340`, depth 7, cold | 1263.6 | 1264.9 | 10 |
+| `SIGN_BIP340` (tweak), depth 7, cold | 1325.8 | 1326.7 | 10 |
+| `SIGN_BIP340` (tweak), depth 7, warm | 733.5 | 733.7 | 10 |
+| `SIGN_ED25519` begin, depth 7, cold | 611.0 | 611.3 | 10 |
+| `SIGN_ED25519` update (236 B) | 61.6 | 62.1 | 880 |
+| `SIGN_ED25519` finish, depth 7, cold | 678.2 | 678.4 | 10 |
+| `OFFER` first | 232.4 | 232.4 | 1 |
+| `OFFER` valid | 178.4 | 178.9 | 20 |
+| `EXPORT` `P1 = 0x00` | 1134.2 | 1136.2 | 10 |
+| `EXPORT` `P1 = 0x01` | 113.4 | 113.7 | 10 |
+| `IMPORT` `P1 = 0x00` | 1169.0 | 1172.4 | 10 |
+| `IMPORT` `P1 = 0x01` | 345.4 | 348.2 | 10 |
 
-The slowest command (`IMPORT` `P1 = 0x00`, which decompresses and verifies the peer key in
-each evaluation, §16.2) has a margin of 1.3× to the limit; `WAIT` 1.5× (1.1× at the 1100 ms
-upper bound of §3 item 9). A command record costs about
-34 ms (`STATUS`); streaming a message of `m` bytes to `SIGN_ED25519` costs begin +
-⌈m/236⌉ − 1 updates + finish — the 1,232-byte message measured 1,403 ms cold
-(499 + 5 × 47 + 671). `EXPORT`/`IMPORT` are timed against a member emulated by the host
-— the two-card flow on silicon is not run. `docs/architecture.md` §10 lists the real-card
-timing suite. The table is the run recorded in
-`realcard/aeb9012eb1140194b16b4661cf433ca5d94cf83d877fd1d5e1aa6c368a66efab.txt`, on the
-build with the item 5 derivation and staged-copy gates.
+The slowest command is `SIGN_BIP340` with a tweak at depth 7, cold: 1 326.7 ms, a margin of 1.13× to
+the limit (an independent depth sweep in the same run, n = 10 per depth, measured 1 313.8 ms at
+depth 7; the previous run measured 1 411.6 ms at depth 8, which is why §9.2 bounds the depth at 7);
+`IMPORT` `P1 = 0x00` 1.28×; `WAIT` 1.5× (1.1× at the 1100 ms upper bound of §3 item 9). Each further
+non-hardened secp256k1 level costs about 88 ms cold. A command record costs about 47 ms (`STATUS`);
+streaming a message of `m` bytes to `SIGN_ED25519` costs begin + ⌈m/236⌉ − 1 updates + finish — the
+1,232-byte message measured 1 530.0 ms cold on a standard Solana path (the streamed total is several
+commands, each within the bound). The NDEF applet's `SELECT` and `READ BINARY` are timed by the
+suite (NDEF rows in `timing.md`, worst 20.7 ms). `EXPORT`/`IMPORT` are timed against a member
+emulated by the host — the two-card flow on silicon is not run. `docs/architecture.md` §10 lists the
+real-card timing suite. The table is the run recorded in
+`realcard/5b341e69d4e222e9a048ded64a669ebdeac4e34774a9b89a4e2ed5db4f26aa53.txt`.
 
 ### 16.7 Randomness
 

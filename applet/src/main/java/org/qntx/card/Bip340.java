@@ -56,8 +56,11 @@ final class Bip340 {
         }
         // §12.2: odd y(P) negates both d₀ (mod n) and y (mod p) — the BIP-341 internal key
         short bit = (short) (p[64] & 1);
-        modArith.negateIf(ModArith.MOD_N, h, (short) 0, bit);
-        modArith.negateIf(ModArith.MOD_P, p, (short) 33, bit);
+        // parity of a public point: the branch itself is public and allowed by §16.4
+        if (bit != 0) {
+            modArith.negate(ModArith.MOD_N, h, (short) 0);
+            modArith.negate(ModArith.MOD_P, p, (short) 33);
+        }
         modArith.addMod(ModArith.MOD_N, h, (short) 0, buf, tweakOff, h, (short) 0);
         if (Bytes.isZero(h, (short) 0, (short) 32) == Const.CHECK_OK) {
             ISOException.throwIt(ISO7816.SW_WRONG_DATA);
@@ -71,20 +74,51 @@ final class Bip340 {
         // BIP-340 Sign's own negation: parity of the tweaked Q = d·G, not of P. The
         // self-verify's T = c·Q' needs the even point too, so y flips with the scalar
         bit = (short) (p[129] & 1);
-        modArith.negateIf(ModArith.MOD_N, h, (short) 0, bit);
-        modArith.negateIf(ModArith.MOD_P, p, (short) 98, bit);
-        // aux and t_aux = d ⊕ TaggedHash_aux(aux)
+        if (bit != 0) {
+            modArith.negate(ModArith.MOD_N, h, (short) 0);
+            modArith.negate(ModArith.MOD_P, p, (short) 98);
+        }
+        // aux is drawn into a wiped slot and must be non-zero (§16.2 item 11, rule C)
+        Bytes.wipe(h, (short) 96, (short) 32);
         mem.random.nextBytes(h, (short) 96, (short) 32);
+        if (Bytes.isZero(h, (short) 96, (short) 32) != Const.CHECK_FAIL) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        // run 1: t_aux = d ⊕ TaggedHash_aux(aux), then k₁ over t_aux ‖ x(Q) ‖ m
         tagged(Const.TAG_AUX);
         mem.sha256.doFinal(h, (short) 96, (short) 32, h, (short) 64);
         for (short i = 0; i != 32; i++) {
             h[(short) (64 + i)] ^= h[i];
         }
-        // k' = int(TaggedHash_nonce(t_aux ‖ x(Q) ‖ m)) mod n
         tagged(Const.TAG_NONCE);
         mem.sha256.update(h, (short) 64, (short) 32);
         mem.sha256.update(p, (short) 66, (short) 32);
         mem.sha256.doFinal(buf, dataOff, (short) 32, h, (short) 32);
+        // run 2 loads every input itself. N[0..96) is dead between the d₀ copy and the
+        // self-verify's T = c·Q; P[0..32) is dead between Q and R, so the public-input hash
+        // can use it without another scratch array.
+        tagged(Const.TAG_AUX);
+        mem.sha256.doFinal(h, (short) 96, (short) 32, n, (short) 0);
+        for (short i = 0; i != 32; i++) {
+            n[(short) (32 + i)] = (byte) (n[i] ^ h[i]);
+        }
+        tagged(Const.TAG_NONCE);
+        mem.sha256.update(n, (short) 32, (short) 32);
+        mem.sha256.update(p, (short) 66, (short) 32);
+        mem.sha256.doFinal(buf, dataOff, (short) 32, n, (short) 64);
+        if (Bytes.equal(h, (short) 32, n, (short) 64, (short) 32) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        // the raw nonce must not be the hash of only its public inputs (§16.2 item 11, rule C)
+        tagged(Const.TAG_NONCE);
+        mem.sha256.update(p, (short) 66, (short) 32);
+        mem.sha256.doFinal(buf, dataOff, (short) 32, p, (short) 0);
+        if (Bytes.equal(h, (short) 32, p, (short) 0, (short) 32) != Const.CHECK_FAIL) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        Bytes.wipe(n, (short) 0, (short) 96);
+        Bytes.wipe(p, (short) 0, (short) 32);
+        // k' = int(k₁) mod n
         if (modArith.reduce(ModArith.MOD_N, h, (short) 32) != Const.CHECK_OK
                 || Bytes.isZero(h, (short) 32, (short) 32) == Const.CHECK_OK) {
             // probability 2^-256; a fault is the plausible explanation
@@ -92,7 +126,9 @@ final class Bip340 {
         }
         secp.mul(h, (short) 32, Secp256k1.G, (short) 0, p, (short) 0);
         secp.wipeScalar();
-        modArith.negateIf(ModArith.MOD_N, h, (short) 32, (short) (p[64] & 1));
+        if ((p[64] & 1) != 0) {
+            modArith.negate(ModArith.MOD_N, h, (short) 32);
+        }
         // e = int(TaggedHash_challenge(x(R) ‖ x(Q) ‖ m)) mod n
         tagged(Const.TAG_CHALLENGE);
         mem.sha256.update(p, (short) 1, (short) 32);
@@ -113,7 +149,7 @@ final class Bip340 {
                 (short) 160,
                 (short) 0);
         // self-verify (§16.2 item 6): V = s·G − e·Q must equal R, even y — checked twice
-        modArith.negateIf(ModArith.MOD_N, h, (short) 64, (short) 1); // c = (n − e) mod n
+        modArith.negate(ModArith.MOD_N, h, (short) 64); // c = n − e; e ∈ [1, n−1]
         secp.mul(h, (short) 64, p, (short) 65, n, (short) 0);
         secp.wipeScalar();
         secp.mulAdd(h, (short) 160, n, (short) 0, p, (short) 65);

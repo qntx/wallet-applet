@@ -84,7 +84,9 @@ public final class Internals {
         return (byte[]) get(state(applet), "state");
     }
 
-    /** The transient {@code words[14]} of {@link Session} (coded flags, ctr, shadows). */
+    /**
+     * The transient {@code words[18]} of {@link Session} (coded flags, ctr, shadows, record gate).
+     */
     public static byte[] words(Applet applet) {
         return (byte[]) get(session(applet), "words");
     }
@@ -104,12 +106,12 @@ public final class Internals {
         return (byte[]) get(mem(applet), "seed");
     }
 
-    /** The transient {@code Mem.secpCache[138]} node cache, for wipe assertions. */
+    /** The transient {@code Mem.secpCache[154]} node cache, for wipe assertions. */
     public static byte[] secpCacheBytes(Applet applet) {
         return (byte[]) get(mem(applet), "secpCache");
     }
 
-    /** The transient {@code Mem.edCache[105]} node cache, for wipe assertions. */
+    /** The transient {@code Mem.edCache[89]} node cache, for wipe assertions. */
     public static byte[] edCacheBytes(Applet applet) {
         return (byte[]) get(mem(applet), "edCache");
     }
@@ -137,6 +139,11 @@ public final class Internals {
     /** The shared SHA-512 engine; a test can leave it dirty before a command. */
     public static javacard.security.MessageDigest sha512(Applet applet) {
         return (javacard.security.MessageDigest) get(mem(applet), "sha512");
+    }
+
+    /** Any private object field, for simulator-only engine oracle assertions. */
+    public static Object objectField(Object target, String name) {
+        return get(target, name);
     }
 
     /** A {@code private static final short} offset constant of {@link Session}. */

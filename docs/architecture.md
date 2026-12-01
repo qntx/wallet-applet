@@ -156,19 +156,19 @@ Key objects:
 | peer-key slots 0, 1 | two `ECPublicKey` (secp256k1 domain); initialised with the NUMS point `P_init` of `protocol.md` §16.1 item 1, whose discrete logarithm is unknown; the content is never trusted — it is compared with the recomputed peer key before each use | `Transfer` |
 
 One array for every non-key field is the simplest layout in which each named transaction touches a
-single array: `life`, `fails`, `offer` and `members` are each written by several transactions
-with different field sets (audit-final F-15). The array's physical page alignment is unknown, so
-each transaction is charged two array pages: with card A's page-granular commit buffer (512 B
-per array page and per `setKey`/`setS`, 1,024 B per `setW`/`genKeyPair`, audit-impl F-12) the
-worst case is T-PERSO, T-CREATE, T-INSTALL, T-ERASE and T-OFFER at 2,048 B (40 %), T-CHANGE
-at 1,536 B, T-FAIL, T-OK and T-EDCTR at 1,024 B (measured by `CommitCapacityTest`). Card A's
-memprobe charges the transactions one card can reach no higher — T-PERSO 1,536, T-CREATE
-2,048, T-ERASE 2,048, T-OFFER 1,536, T-CHANGE 1,024, T-FAIL/T-OK/T-EDCTR 512 B
-(`memory.json`); T-INSTALL is measured on silicon against a host-emulated member
-(`EmuMember`, journal charge 0 B) — the two-card flow itself is not run, so the simulator
-model is deliberately the conservative bound. There is no
-`clearKey` anywhere (§16.1). Initialisation (`protocol.md` §4.3) runs in `N = 7` steps, each a
-method on the class that owns the objects, dispatched by `WalletApplet` on `init`; `init`
+single array: `life`, `fails`, `offer` and `members` are each written by several transactions with
+different field sets (audit-final F-15). The array's physical page alignment is unknown, so each
+transaction is charged two array pages: with card A's page-granular commit buffer (512 B per array
+page and per `setKey`/`setS`, 1,024 B per `setW`/`genKeyPair`, audit-impl F-12) the worst case is
+T-PERSO, T-CREATE, T-INSTALL, T-ERASE and T-OFFER at 2,048 B (40 %), T-CHANGE at 1,536 B, T-FAIL,
+T-OK and T-EDCTR at 1,024 B (measured by `CommitCapacityTest`). Card A's memprobe charges the
+transactions one card can reach no higher — T-PERSO 1,536, T-CREATE 2,048, T-ERASE 2,048, T-OFFER
+1,536, T-CHANGE 1,024, T-FAIL/T-OK/T-EDCTR 512 B (`memory.json`); T-INSTALL is measured on silicon
+against a host-emulated member (`EmuMember`, journal charge 0 B) — the two-card flow itself is not
+run, so the simulator model is deliberately the conservative bound. Transient AES keys are wiped to
+random and then `clearKey`ed; EC scalar slots are wiped to a random scalar (`protocol.md` §16.2 item
+10); persistent keys are never cleared. Initialisation (`protocol.md` §4.3) runs in `N = 7` steps,
+each a method on the class that owns the objects, dispatched by `WalletApplet` on `init`; `init`
 advances by one atomic `Util.setShort` only after the step completed, and `INIT_DONE` is written
 last (`INIT_DONE` is an RM(1,4) codeword whose Hamming distance to every step index is ≥ 5):
 
@@ -194,27 +194,30 @@ estimate where nothing measures it.
 
 | Class | Transient (`CLEAR_ON_DESELECT`) | Persistent (objects and arrays) |
 | --- | --- | --- |
-| `Session` | 4 AES transient keys 128; record engines: 3 AES-CBC 144, 2 CMAC 64; counter, `verified`, `waited`, stream/export/import state words 10 → **346** | key headers 160; engine objects 500 |
+| `Session` | 4 AES transient keys 128; record engines (§16.2 item 10: each output engine and the inbound MAC doubled): 4 AES-CBC 192, 4 CMAC 128; counter, `verified`, `waited`, stream/export/import and record-gate state words 18 → **466** | key headers 160; engine objects ≈ 800 (estimate) |
 | `State` | — | `state` 274 (§4) |
 | `Wallet` | session seed 64; wrap keys `K_enc`, `K_mac` 2 × 32 (in `Mem`) → **128** | `wrapKey` 72 |
-| `Derivation` | secp256k1 cache 170 (parent key uncompressed); ed25519 cache 105; working node 101; HMAC pad 192 → **568** | — |
+| `Derivation` | secp256k1 cache 154 (parent key uncompressed, path of `D − 1 = 6` indices); ed25519 cache 89; working node 101; HMAC pad 192 → **536** | — |
 | `ModArith` | scratch: 2 × 64 RSA in/out, 4 × 32 operands → **256** | 4 RSA-512 private keys `(ℓ,2)`, `(n,2)`, `(p,2)`, `(p,(p+1)/4)` → **736** |
 | `Secp256k1` | transient EC private key 272; 2 × 65 point scratch 130; ECDSA `Signature` 112 → **514** | key header 84; constants 200 |
 | `Wei25519` | transient EC private key 272 → **272** | key header 84; constants 220 |
 | `Ed25519` | stream: `a` 32, `r` 32, `R`, `A` points 130 → **194** (in `Mem`, no encoding on the card) | — (`edCounter` in `state`) |
 | `Transfer` | pending sender ID 16; 2 scratch AES keys 64 (in `Mem`) → **80** | `linkKey` 772; 2 peer-key slots 760; key headers 80 |
-| `Identity` | — | `idKey` 772; `caKey` 380 |
+| `Identity` | its own ECDSA `Signature` 112 (§16.2 item 10) → **112** | `idKey` 772; `caKey` 380 |
 | `Ecdsa` | — | 4 rotating verify keys 1,520 (§5.4) |
-| `Mem` (shared engines) | AES-CBC 48; CMAC 32; SHA-256 128; SHA-512 208 → **416** | engine objects 400 |
+| `Mem` (engines) | per-purpose AES engines (§16.2 item 10): storage, `VERIFY`, transfer and transfer check — 4 AES-CBC 192, 4 CMAC 128; SHA-256 128; SHA-512 208; key-wipe burn buffer 32 → **688** | engine objects ≈ 1,000 (estimate) |
 | `NdefApplet` | selected file 2 | CC + message ≤ 117 |
-| **Total** | **2,780** of 3,990 → margin 1,210 B (30 %) | **≈ 7.1 KB** + CAP 28,273 B load components (the `qntx-card.cap` file is 135,784 B) of 157,524 B |
+| **Total** | **3,248** of 3,990 → margin 742 B (19 %); harden4 added 496 B (engines 352, identity ECDSA 112, burn 32) and the depth-7 caches returned 32 | **≈ 7.1 KB** + CAP 31,562 B load components (the `qntx-card.cap` file is 146,456 B) of 157,524 B |
 
 Budget rule (acceptance): transient total ≤ 3,390 B (15 % margin on the 3,990 B JCAlgTest
 pool) as reported by the simulator's memory accounting (§8) and, on real cards, by
 `JCSystem.getAvailableMemory` after install (§10). The pool measured on card A is ≈ 4,130 B
-(audit-impl §6): the final card-A run leaves 1,328 B of the 4,128 B `CLEAR_ON_DESELECT` pool free
-after install (32 %) against the simulator's 2,780 B used, and the production install consumes
-7,064 B of persistent memory (`memory.json`) against the ≈ 7.1 KB estimate above. The install
+(audit-impl §6): the final card-A run
+(`realcard/5b341e69d4e222e9a048ded64a669ebdeac4e34774a9b89a4e2ed5db4f26aa53.txt`)
+leaves 864 B of the 4,128 B `CLEAR_ON_DESELECT` pool free after install (21 %) — 3,264 B
+used against the simulator's 3,248 B — and the production install consumes 7,608 B of
+persistent memory (`memory.json`) against the ≈ 7.1 KB estimate above (the seven per-purpose
+engine objects of §16.2 item 10 are estimates). The install
 journal charge is 0 B on card A (`install-journal.json`), which calibrates
 `INSTALL_ALLOC_CHARGE = 0` (§8 patch 2). Commit capacity is consumed per page: 512 B per array page and per
 `setKey`/`setS`, 1,024 B per `setW`/`genKeyPair` on card A (audit-impl F-12); every named
@@ -340,12 +343,20 @@ Coded constants (RM(1,4) codewords, pairwise Hamming distance ≥ 8, generated a
 | `WAIT` gate before the comparison once `f_a ≥ F` (§9.5): a single check — a skipped wait yields at most one unwaited attempt and the guess bound stays `L` | `Wallet.verify` |
 | Two-branch structure for T-OK: two independent `KDF108` + CMAC computations; T-OK, seed decryption and `verified` are reachable only through two independent branches whose fall-through path is failure; each compares a coded result with `CHECK_OK` (§16.2.3) | `Wallet.verify` |
 | Seed fingerprint: after a match, `fp'` recomputed and compared with the stored `fp` (constant time, twice) before T-OK (§9.5 step 8) | `Wallet.verify` |
-| Verification results coded as `CHECK_OK`/`CHECK_FAIL`/`CHECK_MALFORMED` (§16.2 item 1): `Secp256k1.verifyHash` derives the coded result from the engine's boolean through two independent conditionals (`CHECK_FAIL ^ CHECK_STEP_1 ^ CHECK_STEP_2 = CHECK_OK`), so a single skipped branch yields a non-codeword every caller rejects. Double evaluation of a verification means recomputation, never a stored-result re-test: the transfer gates listed in the next row, `Identity.personalize`'s certificate (`verify` run twice), `Ecdsa` self-verification (`verifyHash` run twice); the BIP-340 and Ed25519 self-verifications compute `V` once and evaluate the comparison twice; the `Session.unwrap` record tag is computed once and compared twice; the `Identity.signHash` self-verification is evaluated once — releasing a bad identity signature needs a computation fault plus a skipped check | `Secp256k1.verifyHash`, `Identity`, `Ecdsa`, `Bip340`, `Ed25519`, `Session.unwrap`, `Transfer` |
+| Verification results coded as `CHECK_OK`/`CHECK_FAIL`/`CHECK_MALFORMED` (§16.2 item 1): `Secp256k1.verifyHash` derives the coded result from the engine's boolean through two independent conditionals (`CHECK_FAIL ^ CHECK_STEP_1 ^ CHECK_STEP_2 = CHECK_OK`), so a single skipped branch yields a non-codeword every caller rejects. Double evaluation of a verification means recomputation, never a stored-result re-test: the transfer gates listed in the next row, `Identity.personalize`'s certificate (`verify` run twice), `Ecdsa` self-verification (`verifyHash` run twice); the BIP-340 and Ed25519 self-verifications compute `V` once and evaluate the comparison twice; the `Session.unwrap` record tag is computed twice by two engines into separately pre-filled buffers, each compared with the received tag (§16.2 item 10); the `Identity.signHash` self-verification is evaluated once — releasing a bad identity signature needs a computation fault plus a skipped check | `Secp256k1.verifyHash`, `Identity`, `Ecdsa`, `Bip340`, `Ed25519`, `Session.unwrap`, `Transfer` |
 | Independent recomputation of every check that gates seed export, the peer-key slot write or seed import (§16.2 item 4): each such check is evaluated once at its checking-order position (data error → `6A80`, missing condition → `6985`) and again by recomputation immediately before the effect it guards (`6F00`), reusing no result, flag, hash or key-object content of the first evaluation: `EXPORT` `P1 = 0x00` — certificate (`Identity.verifyCert`), membership (`memberSlot`, members re-read and IDs recomputed, the slot index compared) and `sig_T` (`offerSignature`: `A_T` decompressed again and compared in constant time with the peer-key slot read back by `getW`, the offer hash recomputed into a separate buffer, the verification repeated), recomputed after `hashM` and before `signHash`, which writes `sig_S` over the certificate's signature and `LK_T` in the buffer, and before the pending export keys and `E` are produced; `EXPORT` `P1 = 0x01` — the pending-export state checked on the pending word and then on a separate shadow word holding `PENDING_EXPORT_SHADOW`, before the payload is encrypted under `K_te`; `IMPORT` `P1 = 0x00` — certificate and, when not `BLANK`, membership with `life` read again before the peer-slot `setW`, `sig_S` (`verifyHash`: `A_S` decompressed again and compared with the slot read back, `A` and `LK` re-read, `TH` recomputed into a separate buffer, the verification repeated) before the pending import keys are derived from the recomputed `TH`; `IMPORT` `P1 = 0x01` — the MAC recomputed before the in-place decryption, and, when not `BLANK`, the three re-seal equality checks plus `life` equal to a value read again before T-INSTALL; `OFFER` — `life` before T-OFFER; `EXPORT` `P1 = 0x01` — `verified` (the shadow word) before the payload; the `LOADED`-only checks are written `if (life != BLANK)` so a skipped branch enters them. The peer-key slots hold `P_init` until written — a point whose discrete logarithm is unknown, so a slot never silently behaves as a key the attacker controls. Ending a pending state overwrites `K_te`/`K_tm` with fresh random values, never a constant, so a pending check bypassed by a fault encrypts/MACs under keys nobody holds | `Transfer`, `Session.endPending` |
 | Key and seed derivations computed twice and compared (§16.2 item 5): `EXPORT`/`IMPORT` `P1 = 0x00` derive the transfer keys from two ECDH products in separate buffers — the scalar `e` is loaded twice and the range check repeated — with two `Kdf.kdf` calls whose outputs are compared in constant time before any `setKey`, and each loaded key is read back by `getKey` and compared; `OPEN` derives its session keys by two KDFs compared and read back the same way and re-checks `x` in range; `CREATE` `P1 = 0x00` draws `t` into a wiped slot checked non-zero and computes the seed twice into separate buffers, compared and checked non-zero (§9.4) | `Transfer.export0`/`import0`, `Transfer.loadKeys`, `Session.open`, `Secp256k1.inRange`, `Wallet.create` |
-| Staged copies compared with their source (§16.2 item 5): every copy of seed material or of an access hash into a staging buffer that feeds T-CREATE, T-CHANGE, T-INSTALL or an `EXPORT` `P1 = 0x01` payload is followed by a constant-time `Bytes.equal` against the source — a skipped or mis-offset copy can only make the values differ | `Wallet.create` (seed, access hash), `Wallet.install` (seed, access hash), `Wallet.change` (access hash), `Transfer.export1` (seed, `accessHash_T`) |
+| Staged copies compared with their source (§16.2 item 5): every copy of seed material or of an access hash into a staging buffer that feeds T-CREATE, T-CHANGE, T-INSTALL or an `EXPORT` `P1 = 0x01` payload is followed by a constant-time `Bytes.equal` against the source — a skipped or mis-offset copy can only make the values differ | `Wallet.create` (seed, access hash), `Wallet.install` (seed, access hash, members), `Wallet.change` (access hash), `Transfer.export1` (seed, `accessHash_T`) |
 | Bounded APDU reception: `receiveAll` faults `6F00` on a `receiveBytes` call that returns 0 bytes, so a transport or platform that stalls delivery faults instead of spinning | `WalletApplet.receiveAll` |
-| Self-verification of every signature (§16.2.6): detects faults in the signing computation; for hardened ECDSA leaves and Ed25519 it does not detect a fault that rewrote the private key before signing — the host's check against the cached public key does; `Ecdsa` recomputes the verification twice, `Bip340`/`Ed25519` compute `V` once and evaluate the comparison twice, so a forced result needs a second, matching fault in the signing computation | `Ecdsa` (leaf public key via `PACE_GM(IL, K_par)` for non-hardened leaves), `Bip340` (`Q = P_even + t·G` via `PACE_GM`; check `s·G + (−e·Q) = R`), `Ed25519` (`S·B + (−k·A) = R`) |
+| Engines per purpose and keyed outputs computed twice (§16.2 item 10): record inbound/outbound, transfer, storage wrap, `VERIFY`, wallet ECDSA and identity ECDSA each own their `Cipher`/`Signature`; the response record and the `EXPORT` `P1 = 0x01` record are encrypted by two independently initialised engines into separate pre-filled buffers and the ciphertexts compared, the tags computed by two engines and compared, before any byte is output | `Session.wrap`, `Transfer.export1`, `Mem`, `Identity` |
+| Key objects never wiped to a known value (§16.2 item 10): transient AES keys get fresh random bytes then `clearKey`; session keys random, engines re-armed, then cleared; EC scalar slots get a random scalar | `Mem.wipeKey`, `Session.teardown`/`endPending`, `Secp256k1.wipeScalar`, `Wei25519` |
+| Inbound MACs and fingerprints computed twice into differently pre-filled buffers, each computation loading its inputs (counter included) itself (§16.2 item 10) | `Session.unwrap`, `Transfer.import1`, `Wallet.verify` |
+| Command-record gate re-checked by the dispatcher: coded authenticated word and plaintext length set by `unwrap` last, cleared before each record and after each response, compared twice before dispatch (§16.2 item 10) | `Session.unwrap`/`clearRx`, `WalletApplet.session`/`inner` |
+| Session counter incremented from two reads, compared, written, read back twice; response plaintext length computed twice and bounded (§16.2 item 10) | `Session.afterResponse`, `Session.wrap` |
+| A new storage wrap opened again by the `VERIFY` engines before it is stored: keys re-derived, tag recomputed, ciphertext decrypted, fingerprint recomputed into pre-filled buffers, each compared with the wrap and with the seed; the transfer-key check loads each operand's array itself, so one substituted reference makes the operands differ (§16.2 item 10) | `Wallet.wrapCheck`, `Transfer.loadKeys` |
+| Session seed checked against the stored `fp` on every path that persists or transfers it (§16.2 item 12): `CHANGE` compares the new seal's fingerprint — computed by `wrap` from `mem.seed` — with the stored `fp` before T-CHANGE; `EXPORT` `P1 = 0x01` recomputes the fingerprint of the staged payload seed into a pre-filled buffer and compares it with the stored `fp` before the payload is encrypted. The stored fingerprint is the reference outside transient memory: a fault altering `mem.seed` in place passes the staging compares, whose operands both load the same corrupted array | `Wallet.change`, `Transfer.export1`, `Wallet.seedFingerprint`/`storedFingerprint` |
+| Nonces derived twice from independently loaded inputs, compared, the public-input nonce refused, the random input drawn non-zero; Ed25519 `prefix` recomputed for the second derivation; `edCounter` incremented twice, committed and read back twice (§16.2 item 11). Self-verification does not cover nonces | `Bip340.sign`, `Ed25519.begin` |
+| Self-verification of every signature (§16.2.6): detects faults in the computation of the signature from its nonce and key (a wrong scalar, point, challenge or recombination), not faults in the nonce derivation (§16.2 item 11); for hardened ECDSA leaves and Ed25519 it does not detect a fault that rewrote the private key before signing — the host's check against the cached public key does; `Ecdsa` recomputes the verification twice, `Bip340`/`Ed25519` compute `V` once and evaluate the comparison twice, so a forced result needs a second, matching fault in the signing computation | `Ecdsa` (leaf public key via `PACE_GM(IL, K_par)` for non-hardened leaves), `Bip340` (`Q = P_even + t·G` via `PACE_GM`; check `s·G + (−e·Q) = R`), `Ed25519` (`S·B + (−k·A) = R`) |
 | Share masking of secret products with the §16.2.7 order: `s = ((k + e·d₁) mod n + e·d₂) mod n`, `S = ((r + k·a₁) mod ℓ + k·a₂) mod ℓ`; `d₁`, `a₁` fresh uniform per signature; no intermediate equals `e·d` or `k·a` | `ModArith.mulMasked`, used by `Bip340` and `Ed25519` |
 | Structural binding of the seed to the code (D6) | `Wallet.verify`/`unwrap` decrypt only after `CHECK_OK` |
 | Constant time (§16.4); every RSA operand reduced below the modulus in constant time before `doFinal` | `Bytes.equal`, `ModArith` (fixed loop bounds, masks instead of branches) |
@@ -383,19 +394,33 @@ and a release needs the faults listed in the last column.
 | Self-verification — BIP-340 / Ed25519 | `V = R` compared | compared again | `V`, computed once: releasing a faulty signature needs `V` to equal its `R` — a second, matching fault | refused | a faulty signature plus a matching fault on `V` (or both comparisons) |
 | `Identity.signHash` self-verification | once | — | — | a computation fault alone is refused | a computation fault plus a skipped check |
 | `verifyHash` coded result | — | — | the engine boolean belongs to one call; every gate's two evaluations are two calls | one skipped conditional yields a non-codeword; a corrupted boolean affects one evaluation | — |
+| Response record | `reEnc` ct into `W`, `rm` tag over it | `reEnc2` ct in place, `rm2` tag over the other ct, both compared (`6F00`) | the plaintext and `K_re`/`K_rm` — the keys were read back at `OPEN` and are only ever random afterwards; a fault on the plaintext is a wrong answer, still encrypted | refused | both engines of a pair faulted alike |
+| `EXPORT` `P1 = 0x01` record | `xferCbc` ct, `xferMac` tag | `xferCbc2` ct into `W`, `xferMac2` tag, compared (`6F00`) | the payload (staged and compared with its sources) and `K_te`/`K_tm` (derived twice, read back; random and cleared outside a pending export) | refused | both engines faulted alike |
+| Command record tag | `cm` into a slot pre-filled `A5` | `cm2` into a slot pre-filled `5A`, each loading `ctr` and `ct` itself | the received record (attacker input) and `K_cm` | refused | both computations faulted to the attacker's tag |
+| BIP-340 nonce | `t_aux`, `k'` into `H` | `t_aux`, `k'` again into `N`, compared; `k' ≠ TaggedHash(x(Q) ‖ m)` | `d`, `x(Q)`, `m`, the `aux` slot — each loaded by each derivation; `aux` drawn non-zero | refused | both derivations faulted alike |
+| Ed25519 nonce and counter | `N` from read 1, `r` into `H` | `N` from read 2, compared; read back twice; `r` again into `P` with `prefix` recomputed, compared; `r ≠ SHA-512(label ‖ ID ‖ N)` | the leaf key in `N`, the `Zr` slot (drawn non-zero), `ID` (public) | refused | both derivations or both increments faulted alike |
 
-The simulator's single-fault sweep (`GateSweepTest`, §9) instruments the applet with five
-site kinds — branches, invokes, data loads, stores and arithmetic — and, per scenario, counts
-one unfaulted run (which must be refused), then re-runs the scenario on a fresh card once per
-(site, occurrence, mode) under a watchdog of fifty times the counting run's site hits. Branch
-sites are swept TAKE and FALL; invoke sites SKIP and — for `short`/`byte`/`boolean` results,
-applet and Java Card API calls alike — FORCED to every coded value of `Const`; data loads
-ZERO, ONES and FLIP; stores skipped; arithmetic evaluated to its left operand. Data, store
-and arithmetic faults are woven only inside the gate methods this section lists; branch and
-invoke faults apply to every applet method. Branch and invoke sites are swept at every
+The simulator's single-fault sweep (`GateSweepTest` and `GateSweep4Test`, §9) instruments the applet
+with eight site kinds — the five below plus review4's argument operands (`#g`: an `int` argument of
+any invoke zeroed, set to −1 or its low bit flipped), handle substitution (`#h`: a reference loaded
+by `getfield`/`getstatic` replaced by every other field of the owner with the same type) and
+two-instruction skips (`#k`: an adjacent pair replaced stack-neutrally; pairs with control flow,
+stack shuffles or object creation are counted as unweavable) — woven in every applet class
+(`ModArith` and `Wei25519` keep branch, invoke and argument sites), runs every scenario under both
+key semantics (`qntx.sim.keySemantics=copy|read`), and adds the predicates K (a signature whose
+nonce is public or shared), O2 (response plaintext on the wire or a response under a key other than
+`K_re`), O3 (a forged or replayed record executed) and the leak check of secret windows in any
+response. The original five — branches, invokes, data loads, stores and arithmetic — and, per
+scenario, counts one unfaulted run (which must be refused), then re-runs the scenario on a fresh
+card once per (site, occurrence, mode) under a watchdog of fifty times the counting run's site hits.
+Branch sites are swept TAKE and FALL; invoke sites SKIP and — for `short`/`byte`/`boolean` results,
+applet and Java Card API calls alike — FORCED to every coded value of `Const`; data loads ZERO, ONES
+and FLIP; stores skipped; arithmetic evaluated to its left operand. In the sweep task data, store
+and arithmetic faults are woven in every applet class but `ModArith` and `Wei25519` (`dsa=*`); the
+faster `faultGates` weave keeps the gate-method set listed here for its numbered-site tests; branch
+and invoke faults apply to every applet method. Branch and invoke sites are swept at every
 occurrence; a data, store or arithmetic site executed more than eight times is sampled at
-occurrences {1, 2, 3, last} plus four evenly spaced ones (each CSV row carries a `sampled`
-flag).
+occurrences {1, 2, 3, last} plus four evenly spaced ones (each CSV row carries a `sampled` flag).
 
 Two scenario families are swept. The attack scenarios replay an outsider's path — `VERIFY`
 with a wrong code at each count boundary, the unverified forms of `CHANGE`, `ERASE`,
@@ -595,13 +620,13 @@ development card A (J3R180 hardware reporting JCOP build `J3R3510236310400`, CPL
 (`$A/audit-impl/evidence/card/functional.out`); admission must be repeated on each production
 batch. Multi-card flows are simulation-only while only one development card exists.
 
-Final card-A run (2026-11-27, CAP sha256 `aeb9012e…6efab`, record
-`realcard/aeb9012e….txt`): the whole suite passed once,
-63 tests green, flows/tearing/NVM rows `unavailable` as designed; admission 6 ran the full
+Final card-A run (2026-11-30, CAP sha256 `5b341e69…aa53`, record
+`realcard/5b341e69….txt`): the whole suite passed once,
+65 tests green, flows/tearing/NVM rows `unavailable` as designed; admission 6 ran the full
 §4.2 decision rule (80 × 10⁶ bits, every statistic's proportion and P-value_T inside bounds,
-`rng.json`); every timing row is inside its bound (`timing.md`, reproduced in the README;
+`rng.json`); every bounded timing row is inside its bound (`timing.md`, reproduced in the README;
 EXPORT/IMPORT timed against a host-emulated member, `EmuMember`);
-the install journal charged 0 B and `CLEAR_ON_DESELECT` shows 32 % free after init
+the install journal charged 0 B and `CLEAR_ON_DESELECT` shows 21 % free after init
 (`install-journal.json`, `memory.json`).
 
 ## 11. Tools

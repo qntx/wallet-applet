@@ -33,6 +33,7 @@ final class CodedStateTest {
         Const.CHECK_OK,
         Const.CHECK_MALFORMED,
         Const.SESSION_OPEN,
+        Const.RECORD_OK,
         Const.PENDING_STREAM,
         Const.PENDING_EXPORT,
         Const.PENDING_IMPORT
@@ -40,7 +41,7 @@ final class CodedStateTest {
 
     @Test
     void codesAreDistinctAndEightBitsApart() {
-        assertEquals(16, CODES.length);
+        assertEquals(17, CODES.length);
         for (short c : CODES) {
             assertTrue(c != 0 && c != (short) 0xFFFF, "coded value must not be 0 or FFFF");
         }

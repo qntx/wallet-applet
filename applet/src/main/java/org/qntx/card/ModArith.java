@@ -367,18 +367,22 @@ final class ModArith {
     }
 
     /**
-     * {@code x ← (m − x) mod m} when {@code bit == 1}, unchanged when {@code bit == 0} — the
-     * constant-time conditional negation of §16.4 (BIP-341/BIP-340 key and nonce parity, §12.2).
-     * Computes {@code m − x} into {@code W[32..64)} then selects under the {@code −bit} mask; no
-     * branch on {@code bit}. {@code x < m} in place.
+     * {@code x ← m − x} in one constant-time borrow loop. Every caller passes {@code x ∈ [1, m−1]},
+     * so the result is already reduced and needs no conditional subtraction; {@code x = 0} produces
+     * {@code m}, which the RSA_NOPAD arithmetic rejects as input out of range. Used only where the
+     * decision to negate is public, so the caller's branch is allowed by §16.4.
      */
-    void negateIf(byte m, byte[] x, short xOff, short bit) {
-        byte[] w = mem.W;
-        subMod(m, Const.ZEROS, (short) 0, x, xOff, w, (short) 32);
-        byte mask = (byte) (0 - (bit & 1));
-        for (short i = 0; i < 32; i++) {
-            short j = (short) (xOff + i);
-            x[j] ^= (byte) (mask & (x[j] ^ w[(short) (32 + i)]));
+    void negate(byte m, byte[] x, short xOff) {
+        short modOff = (short) (m * 64 + M32);
+        short borrow = 0;
+        for (short i = 31; i >= 0; i--) {
+            short t =
+                    (short)
+                            ((MOD[(short) (modOff + i)] & 0xFF)
+                                    - (x[(short) (xOff + i)] & 0xFF)
+                                    - borrow);
+            x[(short) (xOff + i)] = (byte) t;
+            borrow = (short) ((t >> 8) & 1);
         }
     }
 

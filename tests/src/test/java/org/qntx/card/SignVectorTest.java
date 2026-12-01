@@ -202,7 +202,7 @@ final class SignVectorTest {
     void ed25519StreamsTheExactVectorSignatures() throws Exception {
         Map<String, Object> doc = Vecs.load("ed25519.json");
         // chunk schedules exercise arbitrary splits: the long message takes full 236-byte
-        // updates, depth-10 alternates odd sizes and ends mid-chunk
+        // updates, depth-7 alternates odd sizes and ends mid-chunk
         int[][] schedules = {
             {160}, {60, 100}, {128}, {236, 236, 236, 236, 236, 66}, {160}, {37, 191}
         };

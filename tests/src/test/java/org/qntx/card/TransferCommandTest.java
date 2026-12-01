@@ -232,10 +232,8 @@ final class TransferCommandTest {
         byte[] kTm = aesKey(applet, "kTm");
         assertEquals(0x9000, t.inner(INS_STATUS, 0, new byte[0]).sw());
         assertEquals(0, words[6] | words[7], "STATUS ended the pending import");
-        assertFalse(Arrays.equals(kTe, aesKey(applet, "kTe")), "kTe overwritten");
-        assertFalse(Arrays.equals(kTm, aesKey(applet, "kTm")), "kTm overwritten");
-        assertFalse(Arrays.equals(new byte[16], aesKey(applet, "kTe")), "kTe not a constant");
-        assertFalse(Arrays.equals(new byte[16], aesKey(applet, "kTm")), "kTm not a constant");
+        assertFalse(aesInitialized(applet, "kTe"), "kTe cleared");
+        assertFalse(aesInitialized(applet, "kTm"), "kTm cleared");
         assertArrayEquals(
                 new byte[16], (byte[]) Internals.memField(applet, "sender"), "sender wiped");
     }
@@ -262,10 +260,8 @@ final class TransferCommandTest {
         byte[] kTm = aesKey(applet, "kTm");
         assertEquals(0x9000, s.inner(INS_STATUS, 0, new byte[0]).sw());
         assertEquals(0, words[6] | words[7], "STATUS ended the pending export");
-        assertFalse(Arrays.equals(kTe, aesKey(applet, "kTe")), "kTe overwritten");
-        assertFalse(Arrays.equals(kTm, aesKey(applet, "kTm")), "kTm overwritten");
-        assertFalse(Arrays.equals(new byte[16], aesKey(applet, "kTe")), "kTe not a constant");
-        assertFalse(Arrays.equals(new byte[16], aesKey(applet, "kTm")), "kTm not a constant");
+        assertFalse(aesInitialized(applet, "kTe"), "kTe cleared");
+        assertFalse(aesInitialized(applet, "kTm"), "kTm cleared");
         assertArrayEquals(
                 new byte[16], (byte[]) Internals.memField(applet, "sender"), "sender wiped");
     }
@@ -288,6 +284,11 @@ final class TransferCommandTest {
         ((AESKey) Internals.memField((javacard.framework.Applet) applet, name))
                 .getKey(out, (short) 0);
         return out;
+    }
+
+    private static boolean aesInitialized(Object applet, String name) {
+        return ((AESKey) Internals.memField((javacard.framework.Applet) applet, name))
+                .isInitialized();
     }
 
     @Test
@@ -321,9 +322,9 @@ final class TransferCommandTest {
         // the §9.14 payload wipe must run before the response lands — a dropped call
         // shows up as one wipe fewer (the session's own tail wipe hides the effect)
         assertEquals(
-                11,
+                18,
                 org.qntx.card.sim.Fault.calls("Bytes.wipe"),
-                "payload, seed, sender and scratch wipes of IMPORT P1=1");
+                "payload, seed, sender, wrapCheck, burn and scratch wipes of IMPORT P1=1");
         assertArrayEquals(new byte[64], Internals.seedBytes(applet), "staged seed not wiped");
         assertArrayEquals(
                 new byte[Internals.secpCacheBytes(applet).length],
@@ -400,11 +401,27 @@ final class TransferCommandTest {
         Side t = new Side();
         Side s = new Side();
         s.create(Ids.cardId(t.a));
-        byte[][] e = new byte[2][];
-        s.exportTo(t, t.offer(), Vecs.accessHash(), Vecs.accessHashNew(), e);
+        byte[] offer = t.offer();
+        s.session = Vecs.open(s.card);
+        assertEquals(0x9000, s.inner(INS_VERIFY, 0, Vecs.accessHash()).sw());
+        byte[] data = new byte[226];
+        System.arraycopy(Vecs.certFor(t.a), 0, data, 0, 97);
+        System.arraycopy(offer, 0, data, 97, 129);
+        byte[] rolling = new byte[96];
+        Arrays.fill(rolling, 0, 32, (byte) 0x01);
+        Arrays.fill(rolling, 32, 64, (byte) 0x77);
+        Arrays.fill(rolling, 64, 96, (byte) 0x33);
+        org.qntx.card.sim.Rng.fixRolling(rolling);
+        try {
+            assertEquals(0x9000, s.inner(INS_EXPORT, 0, data).sw());
+        } finally {
+            org.qntx.card.sim.Rng.reset();
+        }
         byte[] sbuf = new byte[32];
         assertEquals(32, Internals.ephKey(s.card.applet(Spec.WALLET_AID)).getS(sbuf, (short) 0));
-        assertArrayEquals(new byte[32], sbuf, "ephemeral scalar not wiped");
+        byte[] wipe = new byte[32];
+        Arrays.fill(wipe, (byte) 0x77);
+        assertArrayEquals(wipe, sbuf, "ephemeral scalar not random-overwritten");
     }
 
     @Test

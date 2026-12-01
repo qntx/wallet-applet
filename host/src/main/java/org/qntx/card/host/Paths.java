@@ -4,11 +4,14 @@ package org.qntx.card.host;
 
 /**
  * Derivation paths of spec/protocol.md §9.2: the wire form is {@code depth(1) ‖ u32(index₁) ‖ … ‖
- * u32(index_depth)} with {@code depth ∈ [1, 10]}; a hardened index {@code i'} is {@code i + 2³¹}.
- * The string form is {@code m/44'/60'/0'/0/0}; the master path {@code "m"} has depth 0 and no wire
- * form.
+ * u32(index_depth)} with {@code depth ∈ [1, MAX_DEPTH]}; a hardened index {@code i'} is {@code i +
+ * 2³¹}. The string form is {@code m/44'/60'/0'/0/0}; the master path {@code "m"} has depth 0 and no
+ * wire form.
  */
 public final class Paths {
+    /** Maximum derivation depth of spec/protocol.md §9.2. */
+    public static final int MAX_DEPTH = 7;
+
     static final long HARDENED = 0x80000000L;
 
     private Paths() {}
@@ -17,7 +20,8 @@ public final class Paths {
      * {@code m/44'/60'/0'/0/0} → {@code depth(1) ‖ u32(index)…}. The master path {@code "m"}
      * encodes as the single byte {@code 0x00}.
      *
-     * @throws IllegalArgumentException on a malformed path or a depth outside {@code [1, 10]}
+     * @throws IllegalArgumentException on a malformed path or a depth outside {@code [1,
+     *     MAX_DEPTH]}
      */
     public static byte[] wire(String path) {
         long[] indices = indices(path);
@@ -44,8 +48,9 @@ public final class Paths {
             throw new IllegalArgumentException("path must start with m/: " + path);
         }
         String[] parts = path.substring(2).split("/", -1);
-        if (parts.length > 10) {
-            throw new IllegalArgumentException("path depth must be in [1, 10]: " + path);
+        if (parts.length > MAX_DEPTH) {
+            throw new IllegalArgumentException(
+                    "path depth must be in [1, " + MAX_DEPTH + "]: " + path);
         }
         long[] out = new long[parts.length];
         for (int i = 0; i < parts.length; i++) {

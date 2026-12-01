@@ -3,6 +3,8 @@
 package org.qntx.card;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
@@ -42,6 +44,7 @@ final class ComparisonFaultTest {
     private static final int INS_IMPORT = 0x42;
     private static final int INS_OFFER = 0x40;
     private static final String EQUAL = "Bytes.equal";
+    private static final String EQUALCOPY = "Bytes.equalCopy";
     private static final String ISZERO = "Bytes.isZero";
     private static final String INRANGE = "Secp256k1.inRange";
     private static final String AGREE = "Secp256k1.agree";
@@ -172,6 +175,140 @@ final class ComparisonFaultTest {
         assertEquals("{1=28416, 2=28416}", map.toString(), "open equal");
     }
 
+    // ── Session.wrap/export1: the duplicated output comparisons ────────────
+
+    @Test
+    void responsePadMismatchIsFault() throws Exception {
+        Card card = Vecs.blankSelf();
+        Vecs.open(card);
+        org.qntx.card.Session session = Internals.session(card.applet(Spec.WALLET_AID));
+        Fault.arm("Bytes.pad", 1, (short) 0);
+        try {
+            ISOException e =
+                    assertThrows(
+                            ISOException.class,
+                            () -> session.wrapBuffer(new byte[261], (short) 0, (short) 0x9000));
+            assertEquals(Const.SW_FAULT, e.getReason());
+        } finally {
+            Fault.reset();
+        }
+    }
+
+    @Test
+    void responseLengthOver192IsFault() throws Exception {
+        Card card = Vecs.blankSelf();
+        Vecs.open(card);
+        org.qntx.card.Session session = Internals.session(card.applet(Spec.WALLET_AID));
+        ISOException e =
+                assertThrows(
+                        ISOException.class,
+                        () -> session.wrapBuffer(new byte[261], (short) 200, (short) 0x9000));
+        assertEquals(Const.SW_FAULT, e.getReason());
+    }
+
+    @Test
+    void responseCiphertextMismatchIsFault() throws Exception {
+        responseCopyFault(1);
+    }
+
+    @Test
+    void responseTagMismatchIsFault() throws Exception {
+        responseCopyFault(2);
+    }
+
+    @Test
+    void exportCiphertextMismatchIsFault() throws Exception {
+        exportCopyFault(1);
+    }
+
+    @Test
+    void exportTagMismatchIsFault() throws Exception {
+        exportCopyFault(2);
+    }
+
+    @Test
+    void counterIncrementMismatchTearsDown() throws Exception {
+        Card card = Vecs.blankSelf();
+        Vecs.open(card);
+        var applet = card.applet(Spec.WALLET_AID);
+        org.qntx.card.Session session = Internals.session(applet);
+        short c = counter(applet);
+        Fault.arm("Session.getWord", 3, (short) (c + 1));
+        Fault.arm("Session.getWord", 5, (short) (c + 2));
+        try {
+            session.afterResponse((short) 0x9000);
+        } finally {
+            Fault.reset();
+        }
+        assertFalse(
+                Internals.sessionKey(applet, "kce").isInitialized(),
+                "counter mismatch did not tear down");
+    }
+
+    @Test
+    void firstCounterReadbackMismatchTearsDown() throws Exception {
+        counterReadbackMismatchTearsDown(4);
+    }
+
+    @Test
+    void secondCounterReadbackMismatchTearsDown() throws Exception {
+        counterReadbackMismatchTearsDown(5);
+    }
+
+    private static void responseCopyFault(int nth) throws Exception {
+        Card card = Vecs.blankSelf();
+        Vecs.open(card);
+        org.qntx.card.Session session = Internals.session(card.applet(Spec.WALLET_AID));
+        Fault.arm(EQUALCOPY, nth, Const.CHECK_FAIL);
+        try {
+            ISOException e =
+                    assertThrows(
+                            ISOException.class,
+                            () -> session.wrapBuffer(new byte[261], (short) 0, (short) 0x9000));
+            assertEquals(Const.SW_FAULT, e.getReason());
+        } finally {
+            Fault.reset();
+        }
+    }
+
+    private static void exportCopyFault(int nth) throws Exception {
+        EmuMember target = new EmuMember();
+        Side source = loaded(target);
+        assertEquals(0x9000, source.inner(INS_EXPORT, 0, target.exportRequest()).sw());
+        Fault.arm(EQUALCOPY, nth, Const.CHECK_FAIL);
+        try {
+            Response r = source.inner(INS_EXPORT, 1, Vecs.accessHashNew());
+            assertEquals(0x6F00, r.sw());
+            assertEquals(0, r.data().length, "faulted export released data");
+        } catch (org.qntx.card.host.SessionBrokenException torn) {
+            // a fault escaping the record layer is the same refusal: no export payload exists
+        } finally {
+            Fault.reset();
+        }
+    }
+
+    private static void counterReadbackMismatchTearsDown(int nth) throws Exception {
+        Card card = Vecs.blankSelf();
+        Vecs.open(card);
+        var applet = card.applet(Spec.WALLET_AID);
+        org.qntx.card.Session session = Internals.session(applet);
+        short c = counter(applet);
+        Fault.arm("Session.getWord", nth, (short) (c + 2));
+        try {
+            session.afterResponse((short) 0x9000);
+        } finally {
+            Fault.reset();
+        }
+        assertFalse(
+                Internals.sessionKey(applet, "kce").isInitialized(),
+                "counter readback mismatch did not tear down");
+    }
+
+    private static short counter(Object applet) {
+        byte[] words = Internals.words((javacard.framework.Applet) applet);
+        return (short) (((words[4] & 0xFF) << 8) | (words[5] & 0xFF));
+    }
+
     // ── CREATE: zero checks and staged copies ────────────────────────────────
 
     @Test
@@ -234,7 +371,10 @@ final class ComparisonFaultTest {
             map.put(n, sw(() -> Vecs.roundtrip(c2, s2, INS_CREATE, 0, 0, data).sw()));
             Fault.reset();
         }
-        assertEquals("{1=28416, 2=28416, 3=28416, 4=28416}", map.toString(), "create0 equal");
+        assertEquals(
+                "{1=28416, 2=28416, 3=28416, 4=28416, 5=28416, 6=28416, 7=28416, 8=28416}",
+                map.toString(),
+                "create0 equal");
     }
 
     /**
@@ -258,7 +398,7 @@ final class ComparisonFaultTest {
                                         0x9000,
                                         Vecs.roundtrip(card, session, INS_CREATE, 0, 0, data)
                                                 .sw()));
-        assertEquals(8, w, "create0 Bytes.wipe calls");
+        assertEquals(13, w, "create0 Bytes.wipe calls, including wrapCheck and burn wipes");
     }
 
     /**
@@ -284,7 +424,10 @@ final class ComparisonFaultTest {
         assertEquals(0x6F00, sw, "forced staged-seed compare");
         // 11 wipes: the compare-fail branch wipes the staged seed — a mutation dropping
         // that Bytes.wipe call leaves 10
-        assertEquals(11, Fault.calls("Bytes.wipe"), "create1 Bytes.wipe calls");
+        assertEquals(
+                19,
+                Fault.calls("Bytes.wipe"),
+                "create1 Bytes.wipe calls, including rule-B burn wipes");
     }
 
     @Test
@@ -329,7 +472,9 @@ final class ComparisonFaultTest {
         }
         // the staged seed and access-hash copies are compared before install (§16.2 item 4)
         assertEquals(
-                "{1=28416, 2=28416, 3=36864, 4=28416, 5=28416}", map.toString(), "create1 equal");
+                "{1=28416, 2=28416, 3=36864, 4=28416, 5=28416, 6=28416, 7=28416, 8=28416, 9=28416}",
+                map.toString(),
+                "create1 equal");
     }
 
     // ── CHANGE: the staged access hash ───────────────────────────────────────
@@ -353,7 +498,10 @@ final class ComparisonFaultTest {
             map.put(n, sw(() -> s2.inner(INS_CHANGE, 0, Vecs.accessHashNew()).sw()));
             Fault.reset();
         }
-        assertEquals("{1=28416, 2=28416, 3=28416}", map.toString(), "change equal");
+        assertEquals(
+                "{1=28416, 2=28416, 3=28416, 4=28416, 5=28416, 6=28416, 7=28416, 8=28416}",
+                map.toString(),
+                "change equal");
     }
 
     // ── EXPORT/IMPORT: the second scalar checks and the key comparisons ──────
@@ -509,8 +657,10 @@ final class ComparisonFaultTest {
             map.put(n, sw);
             source.reopen(true);
         }
-        // the staged seed and access-hash copies are compared before sealing (§16.2 item 4)
-        assertEquals("{1=28416, 2=28416, 3=28416, 4=28416}", map.toString(), "export1 equal");
+        // the staged seed and access-hash copies are compared before sealing (§16.2 item 4),
+        // the staged seed's fingerprint against the stored fp before encryption (§16.2 item 12)
+        assertEquals(
+                "{1=28416, 2=28416, 3=28416, 4=28416, 5=28416}", map.toString(), "export1 equal");
     }
 
     @Test
@@ -614,9 +764,9 @@ final class ComparisonFaultTest {
             map.put(n, sw);
             target.reopen(false);
         }
-        // the staged seed and access-hash copies are compared before install (§16.2 item 4)
+        // the staged seed, access-hash and member copies are compared before install (§16.2 item 4)
         assertEquals(
-                "{1=28416, 2=28416, 3=27264, 4=28416, 5=36864, 6=27264, 7=36864, 8=36864, 9=27264, 10=27264, 11=27264, 12=28416, 13=28416, 14=28416, 15=28416, 16=28416, 17=28416}",
+                "{1=28416, 2=28416, 3=27264, 4=28416, 5=36864, 6=27264, 7=36864, 8=36864, 9=27264, 10=27264, 11=27264, 12=28416, 13=28416, 14=28416, 15=28416, 16=28416, 17=28416, 18=28416, 19=28416, 20=28416, 21=28416, 22=28416}",
                 map.toString(),
                 "import1 equal");
     }

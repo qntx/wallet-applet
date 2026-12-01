@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.qntx.card.sim;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import javacard.security.CryptoException;
@@ -34,6 +36,7 @@ public final class Fault {
     private static final class Slot {
         int calls;
         final Set<Integer> nth = new HashSet<>();
+        final Map<Integer, Short> values = new HashMap<>();
         short value;
         boolean throwing;
         boolean skipping;
@@ -64,6 +67,9 @@ public final class Fault {
     public static final int SITE_FLIP = 8;
 
     /** The {@link #calls} key the ECDSA verify wrapper counts under. */
+    /** Handle site: the {@code value}-th other field of the same owner and declared type. */
+    public static final int SITE_HANDLE = 9;
+
     public static final String ECDSA_VERIFY = "ECDSA.verify";
 
     /**
@@ -93,6 +99,8 @@ public final class Fault {
     private static final Map<String, Integer> counts = new HashMap<>();
     private static final Map<String, SiteSlot> armedSites = new HashMap<>();
     private static final Map<String, Integer> sites = new HashMap<>();
+    private static final Map<String, Integer> handleCounts = new HashMap<>();
+    private static final Map<String, List<java.lang.reflect.Field>> handleFields = new HashMap<>();
     private static volatile boolean active;
     private static int storeArmed;
     private static int storeSeen;
@@ -101,6 +109,10 @@ public final class Fault {
     private static int ecdsaCalls;
     private static int verifyTrueArmed;
     private static int verifyTrueSeen;
+    private static int digestLengthArmed;
+    private static int digestLengthSeen;
+    private static short digestLengthValue;
+    private static byte[] digestLengthMatch;
     private static long hitBudget;
     private static long hits;
 
@@ -116,6 +128,7 @@ public final class Fault {
         s.calls = 0;
         s.nth.add(nth);
         s.value = value;
+        s.values.put(nth, value);
         s.throwing = false;
         s.skipping = false;
         active = true;
@@ -214,6 +227,50 @@ public final class Fault {
     }
 
     /**
+     * Makes the {@code nth} {@code MessageDigest.update}/{@code doFinal} call — counted since
+     * arming across the simulator's wrapped digest engines — receive {@code value} as its length
+     * argument. This is the minimal argument-fault API for nonce-input rows that zero or
+     * sign-corrupt a length; the instruction weave can skip the whole call but cannot rewrite one
+     * operand.
+     */
+    public static void armDigestLength(int nth, short value) {
+        digestLengthArmed = nth;
+        digestLengthSeen = 0;
+        digestLengthValue = value;
+        active = true;
+    }
+
+    /** Arms the first digest update/final input whose region equals {@code match} byte for byte. */
+    public static void armDigestLength(byte[] match, short value) {
+        digestLengthMatch = match.clone();
+        digestLengthValue = value;
+        active = true;
+    }
+
+    /** The digest input length after an armed argument fault, or {@code length} unchanged. */
+    static short digestLength(byte[] input, short offset, short length) {
+        if (digestLengthMatch != null
+                && length == digestLengthMatch.length
+                && regionEquals(input, offset, digestLengthMatch)) {
+            digestLengthMatch = null;
+            return digestLengthValue;
+        }
+        if (digestLengthArmed != 0 && ++digestLengthSeen == digestLengthArmed) {
+            return digestLengthValue;
+        }
+        return length;
+    }
+
+    private static boolean regionEquals(byte[] input, short offset, byte[] match) {
+        for (int i = 0; i < match.length; i++) {
+            if (input[offset + i] != match[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * Makes the {@code nth} {@code verify}/{@code verifyPreComputedHash} call — counted since
      * arming across every wrapped {@code ALG_ECDSA_SHA_256} engine — return {@code true} regardless
      * of the signature: a data fault on the verification result. {@code nth = 0} faults every call.
@@ -252,6 +309,13 @@ public final class Fault {
         return Collections.unmodifiableMap(sites);
     }
 
+    /**
+     * A stable copy of {@link #siteCounts}; the live map mutates even while test code iterates it.
+     */
+    public static Map<String, Integer> siteSnapshot() {
+        return Map.copyOf(sites);
+    }
+
     /** Disarms every method and site and clears the call and site counters. */
     public static void reset() {
         armed.clear();
@@ -263,6 +327,9 @@ public final class Fault {
         ecdsaFlipArmed = 0;
         verifyTrueArmed = 0;
         verifyTrueSeen = 0;
+        digestLengthArmed = 0;
+        digestLengthSeen = 0;
+        digestLengthMatch = null;
         hitBudget = 0;
         hits = 0;
     }
@@ -323,6 +390,65 @@ public final class Fault {
             return s.mode;
         }
         return ++s.seen == s.nth ? s.mode : 0;
+    }
+
+    /**
+     * The woven guard of a handle site (a reference getfield/getstatic): the loaded {@code value},
+     * or on the armed {@link #SITE_HANDLE} occurrence the value of the {@code value}-th other field
+     * of {@code owner} with the same declared type and staticness (sorted by name; review4 HANDLE).
+     */
+    public static Object handle(
+            Object value, Object obj, Class<?> owner, String field, String key) {
+        if (!active) {
+            return value;
+        }
+        hit();
+        sites.merge(key, 1, Integer::sum);
+        List<java.lang.reflect.Field> cands = handleCandidates(owner, field);
+        handleCounts.putIfAbsent(key, cands.size());
+        SiteSlot s = armedSites.get(key);
+        if (s == null || s.mode != SITE_HANDLE || (s.nth != 0 && ++s.seen != s.nth)) {
+            return value;
+        }
+        int idx = s.value - 1;
+        if (idx < 0 || idx >= cands.size()) {
+            return value;
+        }
+        try {
+            return cands.get(idx).get(obj);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** The number of substitution candidates of a handle site seen executing (0 if none). */
+    public static int handleCount(String key) {
+        return handleCounts.getOrDefault(key, 0);
+    }
+
+    private static List<java.lang.reflect.Field> handleCandidates(Class<?> owner, String field) {
+        return handleFields.computeIfAbsent(
+                owner.getName() + "." + field,
+                k -> {
+                    try {
+                        java.lang.reflect.Field f = owner.getDeclaredField(field);
+                        boolean st = java.lang.reflect.Modifier.isStatic(f.getModifiers());
+                        List<java.lang.reflect.Field> out = new ArrayList<>();
+                        for (java.lang.reflect.Field c : owner.getDeclaredFields()) {
+                            if (!c.getName().equals(field)
+                                    && c.getType() == f.getType()
+                                    && java.lang.reflect.Modifier.isStatic(c.getModifiers())
+                                            == st) {
+                                c.setAccessible(true);
+                                out.add(c);
+                            }
+                        }
+                        out.sort(java.util.Comparator.comparing(java.lang.reflect.Field::getName));
+                        return out;
+                    } catch (NoSuchFieldException e) {
+                        return List.of();
+                    }
+                });
     }
 
     /**
@@ -387,6 +513,6 @@ public final class Fault {
         if (s.throwing) {
             CryptoException.throwIt(CryptoException.ILLEGAL_VALUE);
         }
-        return s.value;
+        return s.values.getOrDefault(s.calls, s.value);
     }
 }

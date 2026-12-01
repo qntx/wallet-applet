@@ -29,6 +29,7 @@ final class CountingDigest extends MessageDigest {
     }
 
     public void update(byte[] inBuff, short inOffset, short inLength) {
+        inLength = Fault.digestLength(inBuff, inOffset, inLength);
         inner.update(inBuff, inOffset, inLength);
         CardRuntime rt = CardRuntime.current();
         if (rt != null) {
@@ -38,6 +39,7 @@ final class CountingDigest extends MessageDigest {
 
     public short doFinal(
             byte[] inBuff, short inOffset, short inLength, byte[] outBuff, short outOffset) {
+        inLength = Fault.digestLength(inBuff, inOffset, inLength);
         short len = inner.doFinal(inBuff, inOffset, inLength, outBuff, outOffset);
         CardRuntime rt = CardRuntime.current();
         if (rt != null) {

@@ -34,11 +34,16 @@ final class Wallet {
     private static final short W_CT = 112;
     private static final short W_TAG = 176;
     private static final short W_FP = 192;
+    private static final short W_TAG2 = 224;
 
     /** {@link Mem#P} layout: stored tag/fingerprint staging and {@code ID(A)} for CREATE. */
     private static final short P_STAG = 0;
 
     private static final short P_SFP = 16;
+
+    /** VERIFY's second fingerprint output ({@code P[48..80)}), disjoint from the stored-fp read. */
+    private static final short P_FP2 = 48;
+
     private static final short P_IDA = 113;
 
     /** {@link Mem#H} slot of the 49-byte {@code members} staging block of CREATE and T-INSTALL. */
@@ -50,6 +55,13 @@ final class Wallet {
      * overwrites {@code H}, and the members block is staged after the draw loop.
      */
     private static final short H_SEED = 0;
+
+    /** {@link #wrapCheck} buffers: decrypted seed, re-derived keys, recomputed tag; second fp. */
+    private static final short H_CHK_SEED = 64;
+
+    private static final short H_CHK_KEYS = 128;
+    private static final short H_CHK_TAG = 160;
+    private static final short P_CHK_FP = 0;
 
     private final Mem mem;
     private final State state;
@@ -227,7 +239,7 @@ final class Wallet {
         // the access hash is staged only now: ModArith owns W[0..96) and W[128..256),
         // so the master check above would have clobbered an earlier copy (§5.1)
         Util.arrayCopy(buf, dataOff, w, W_H, Const.HASH_LEN);
-        wrap(w, mem.seed, (short) 0);
+        wrap(w);
         // W_T is dead past the draw loop: the link-scalar overwrite of §4.3
         secp.randomScalar(w, W_T);
         // the staged access hash is compared with its source, immediately before the
@@ -300,22 +312,23 @@ final class Wallet {
         if (gate(fc) != Const.CHECK_OK) {
             gateFail();
         }
-        // step 7: two independent KDF108+CMAC computations (§16.2 item 3)
-        if (match(w) != Const.CHECK_OK) {
+        // step 7: two independent KDF108+CMAC computations into differently
+        // pre-filled output slots (§16.2 item 10)
+        if (match(w, W_TAG, (byte) 0xA5) != Const.CHECK_OK) {
             mismatch(fb);
         }
-        if (match(w) != Const.CHECK_OK) {
+        if (match(w, W_TAG2, (byte) 0x5A) != Const.CHECK_OK) {
             mismatch(fb);
         }
         // step 8: match() has just read the stored ct into W_CT for the CMAC — the
         // freshest read is already in place, a second read could only be stale
-        mem.aesCbc.init(mem.kEnc, Cipher.MODE_DECRYPT, Const.ZEROS, (short) 0, (short) 16);
-        mem.aesCbc.doFinal(w, W_CT, (short) 64, mem.seed, (short) 0);
-        if (fingerprint() != Const.CHECK_OK) {
+        mem.verifyCbc.init(mem.kEnc, Cipher.MODE_DECRYPT, Const.ZEROS, (short) 0, (short) 16);
+        mem.verifyCbc.doFinal(w, W_CT, (short) 64, mem.seed, (short) 0);
+        if (seedFingerprint(mem.seed, (short) 0, w, W_FP, (byte) 0xA5) != Const.CHECK_OK) {
             Bytes.wipe(mem.seed, (short) 0, (short) mem.seed.length);
             ISOException.throwIt(Const.SW_FAULT);
         }
-        if (fingerprint() != Const.CHECK_OK) {
+        if (seedFingerprint(mem.seed, (short) 0, mem.P, P_FP2, (byte) 0x5A) != Const.CHECK_OK) {
             Bytes.wipe(mem.seed, (short) 0, (short) mem.seed.length);
             ISOException.throwIt(Const.SW_FAULT);
         }
@@ -333,11 +346,18 @@ final class Wallet {
         byte[] w = mem.W;
         Util.arrayCopy(buf, dataOff, w, W_H, Const.HASH_LEN);
         mem.random.nextBytes(w, W_NEWKEY, Const.AES_KEY_LEN);
-        wrap(w, mem.seed, (short) 0);
+        wrap(w);
         // the staged access hash is compared with its source, immediately before the
         // guarded checks (§16.2 item 4): a skipped copy leaves whatever unwrap's
         // scratch held, which the host never sent
         if (Bytes.equal(w, W_H, buf, dataOff, Const.HASH_LEN) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        // the new seal's fingerprint — computed by wrap() from mem.seed — must equal the
+        // stored fp: the session seed has not changed since VERIFY (§16.2 item 12). W_FP
+        // is untouched since wrap() wrote it, and the scratch fp read reuses P_SFP, which
+        // nothing after this point needs (wrapCheck's P use ran inside wrap)
+        if (storedFingerprint(w, W_FP) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         // the guarded check, evaluated twice, immediately before T-CHANGE (§16.2 item 4);
@@ -494,15 +514,17 @@ final class Wallet {
      * {@code tag}, constant time. Loads both {@code K_enc} and {@code K_mac} so a match leaves
      * {@code K_enc} ready for the decryption of step 8.
      */
-    private short match(byte[] w) {
-        Kdf.kdf108(mem, wrapKey, Const.LABEL_WRAP, w, W_H, Const.HASH_LEN, w, W_KEYS);
+    private short match(byte[] w, short tagOff, byte fill) {
+        Kdf.kdf108(
+                mem, mem.verifyMac, wrapKey, Const.LABEL_WRAP, w, W_H, Const.HASH_LEN, w, W_KEYS);
         mem.kEnc.setKey(w, W_KEYS);
         mem.kMac.setKey(w, (short) (W_KEYS + 16));
         state.read(State.OFF_CT, w, W_CT, (short) 64);
-        mem.cmac.init(mem.kMac, Signature.MODE_SIGN);
-        mem.cmac.sign(w, W_CT, (short) 64, w, W_TAG);
+        Util.arrayFillNonAtomic(w, tagOff, (short) 16, fill);
+        mem.verifyMac.init(mem.kMac, Signature.MODE_SIGN);
+        mem.verifyMac.sign(w, W_CT, (short) 64, w, tagOff);
         state.read(State.OFF_TAG, mem.P, P_STAG, (short) 16);
-        return Bytes.equal(w, W_TAG, mem.P, P_STAG, (short) 16);
+        return Bytes.equal(w, tagOff, mem.P, P_STAG, (short) 16);
     }
 
     /** VERIFY step 9–10: {@code f₁ = fb + 1} — {@code f₁ = L} erases, else {@code 63Cx}. */
@@ -516,14 +538,27 @@ final class Wallet {
     }
 
     /**
-     * One independent fingerprint check of VERIFY step 8: recomputes {@code SHA-256(label ‖ seed)}
-     * into {@code W_FP} and compares with the stored {@code fp}, constant time.
+     * One independent fingerprint check of VERIFY step 8 — and of every path that persists or
+     * transfers the session seed (§16.2 item 12): recomputes {@code SHA-256(label ‖ seed)} of
+     * {@code seed[sOff]} into the pre-filled {@code out[outOff..+32)} and compares it with the
+     * stored {@code fp}, constant time. The stored fingerprint is the session seed's reference
+     * outside transient memory: a fault that alters {@code mem.seed} in place after VERIFY is
+     * caught here before the seed is re-sealed or exported.
      */
-    private short fingerprint() {
-        byte[] w = mem.W;
-        fpHash(mem.seed, (short) 0, w, W_FP);
+    short seedFingerprint(byte[] seed, short sOff, byte[] out, short outOff, byte fill) {
+        Util.arrayFillNonAtomic(out, outOff, Const.HASH_LEN, fill);
+        fpHash(seed, sOff, out, outOff);
         state.read(State.OFF_FP, mem.P, P_SFP, Const.HASH_LEN);
-        return Bytes.equal(w, W_FP, mem.P, P_SFP, Const.HASH_LEN);
+        return Bytes.equal(out, outOff, mem.P, P_SFP, Const.HASH_LEN);
+    }
+
+    /**
+     * The stored {@code fp} compared with {@code fp[off..+32)}, constant time — for a fingerprint
+     * already computed (CHANGE's new seal, whose {@code fpHash} ran inside {@link #wrap}).
+     */
+    short storedFingerprint(byte[] fp, short off) {
+        state.read(State.OFF_FP, mem.P, P_SFP, Const.HASH_LEN);
+        return Bytes.equal(fp, off, mem.P, P_SFP, Const.HASH_LEN);
     }
 
     /**
@@ -553,18 +588,69 @@ final class Wallet {
      * {@code W_NEWKEY} is loaded into {@code mem.kMac} temporarily to run KDF108 (the persistent
      * {@code wrapKey.setKey} happens only inside the transaction); then {@code kEnc ‖ kMac} derive
      * from the hash at {@code W_H} and {@code W_CT}, {@code W_TAG}, {@code W_FP} are filled from
-     * the seed at {@code seed[sOff]}.
+     * the seed in {@link Mem#seed}. The seed is not a parameter: §16.2 item 10 requires the
+     * computation and its check to load guarded operands independently, so each use reads {@code
+     * mem.seed} itself.
      */
-    private void wrap(byte[] w, byte[] seed, short sOff) {
+    private void wrap(byte[] w) {
         mem.kMac.setKey(w, W_NEWKEY);
-        Kdf.kdf108(mem, mem.kMac, Const.LABEL_WRAP, w, W_H, Const.HASH_LEN, w, W_KEYS);
+        Kdf.kdf108(
+                mem, mem.storeMac, mem.kMac, Const.LABEL_WRAP, w, W_H, Const.HASH_LEN, w, W_KEYS);
         mem.kEnc.setKey(w, W_KEYS);
         mem.kMac.setKey(w, (short) (W_KEYS + 16));
-        mem.aesCbc.init(mem.kEnc, Cipher.MODE_ENCRYPT, Const.ZEROS, (short) 0, (short) 16);
-        mem.aesCbc.doFinal(seed, sOff, (short) 64, w, W_CT);
-        mem.cmac.init(mem.kMac, Signature.MODE_SIGN);
-        mem.cmac.sign(w, W_CT, (short) 64, w, W_TAG);
-        fpHash(seed, sOff, w, W_FP);
+        mem.storeCbc.init(mem.kEnc, Cipher.MODE_ENCRYPT, Const.ZEROS, (short) 0, (short) 16);
+        mem.storeCbc.doFinal(mem.seed, (short) 0, (short) 64, w, W_CT);
+        mem.storeMac.init(mem.kMac, Signature.MODE_SIGN);
+        mem.storeMac.sign(w, W_CT, (short) 64, w, W_TAG);
+        fpHash(mem.seed, (short) 0, w, W_FP);
+        wrapCheck();
+    }
+
+    /**
+     * The new wrap is opened again before the transaction that stores it (§16.2 item 10): the
+     * {@code VERIFY} engines — independent of the storage engines that produced it — re-derive the
+     * keys from the staged access hash and the new wrap key, recompute the tag, decrypt the
+     * ciphertext and re-hash the fingerprint, each into its own pre-filled buffer ({@code
+     * H[64..176)}, {@code P[0..32)}, free in all three callers once the members block is staged in
+     * {@code H[0..49)}) and compared with what {@link #wrap} produced and with the seed it wrapped.
+     * The seed is not a parameter: §16.2 item 10 requires this check to load it independently of
+     * {@link #wrap}, so one substituted reference makes the operands differ.
+     */
+    private void wrapCheck() {
+        Util.arrayFillNonAtomic(mem.H, H_CHK_SEED, (short) 112, (byte) 0xA5);
+        Util.arrayFillNonAtomic(mem.P, P_CHK_FP, Const.HASH_LEN, (byte) 0x5A);
+        mem.kMac.setKey(mem.W, W_NEWKEY);
+        Kdf.kdf108(
+                mem,
+                mem.verifyMac,
+                mem.kMac,
+                Const.LABEL_WRAP,
+                mem.W,
+                W_H,
+                Const.HASH_LEN,
+                mem.H,
+                H_CHK_KEYS);
+        if (Bytes.equal(mem.H, H_CHK_KEYS, mem.W, W_KEYS, Const.HASH_LEN) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        mem.kEnc.setKey(mem.H, H_CHK_KEYS);
+        mem.kMac.setKey(mem.H, (short) (H_CHK_KEYS + 16));
+        mem.verifyMac.init(mem.kMac, Signature.MODE_SIGN);
+        mem.verifyMac.sign(mem.W, W_CT, (short) 64, mem.H, H_CHK_TAG);
+        if (Bytes.equal(mem.H, H_CHK_TAG, mem.W, W_TAG, (short) 16) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        mem.verifyCbc.init(mem.kEnc, Cipher.MODE_DECRYPT, Const.ZEROS, (short) 0, (short) 16);
+        mem.verifyCbc.doFinal(mem.W, W_CT, (short) 64, mem.H, H_CHK_SEED);
+        if (Bytes.equal(mem.H, H_CHK_SEED, mem.seed, (short) 0, (short) 64) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        fpHash(mem.H, H_CHK_SEED, mem.P, P_CHK_FP);
+        if (Bytes.equal(mem.P, P_CHK_FP, mem.W, W_FP, Const.HASH_LEN) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        Bytes.wipe(mem.H, H_CHK_SEED, (short) 112);
+        Bytes.wipe(mem.P, P_CHK_FP, Const.HASH_LEN);
     }
 
     /**
@@ -585,12 +671,13 @@ final class Wallet {
         Util.arrayCopy(buf, (short) (dataOff + 1), mem.seed, (short) 0, (short) 64);
         Util.arrayCopy(buf, (short) (dataOff + 65), w, W_H, Const.HASH_LEN);
         h[H_MEMBERS] = (byte) c;
-        Util.arrayCopy(buf, (short) (dataOff + 98), h, (short) (H_MEMBERS + 1), (short) (c * 16));
-        for (short i = (short) (H_MEMBERS + 1 + c * 16); i != (short) (H_MEMBERS + 49); i++) {
+        short idsLen = (short) (c * 16);
+        Util.arrayCopy(buf, (short) (dataOff + 98), h, (short) (H_MEMBERS + 1), idsLen);
+        for (short i = (short) (H_MEMBERS + 1 + idsLen); i != (short) (H_MEMBERS + 49); i++) {
             h[i] = 0;
         }
         mem.random.nextBytes(w, W_NEWKEY, Const.AES_KEY_LEN);
-        wrap(w, mem.seed, (short) 0);
+        wrap(w);
         secp.randomScalar(w, W_T);
         // the staged seed and access hash are compared with their payload sources,
         // immediately before the guarded life reads (§16.2 item 4): a skipped copy
@@ -601,6 +688,19 @@ final class Wallet {
             ISOException.throwIt(Const.SW_FAULT);
         }
         if (Bytes.equal(w, W_H, buf, (short) (dataOff + 65), Const.HASH_LEN) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        // the staged members block is compared with its payload source in one call: the
+        // count byte c at 97 and the IDs at 98.. are contiguous in the §9.13 payload, so the
+        // staged c relates to the payload byte and the staged IDs to theirs together —
+        // wrapCheck owns the same scratch regions, so a substituted H reference must surface
+        // here rather than in a committed member list (§16.2 item 4)
+        if (Bytes.equal(h, H_MEMBERS, buf, (short) (dataOff + 97), (short) (1 + idsLen))
+                != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        if (Bytes.isZero(h, (short) (H_MEMBERS + 1 + idsLen), (short) (48 - idsLen))
+                != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         // the guarded life check, evaluated twice, immediately before T-INSTALL (§16.2 item 4)

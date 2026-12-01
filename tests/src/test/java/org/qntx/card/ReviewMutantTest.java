@@ -63,6 +63,43 @@ final class ReviewMutantTest {
         mutant(CMP, Fault.SITE_INVERT);
     }
 
+    /** R4-12 m22: the source mutant accepting {@code verified = 0xFFFF} is killed. */
+    @Test
+    void m22VerifiedffffIsKilled() throws Exception {
+        new SessionShadowTest().corruptVerifiedffffIsFaultForEveryVerifiedOnlyCommand();
+    }
+
+    /**
+     * R4-12 m42: {@code Bytes.equal}'s fixed loop executes the same number of data loads whether
+     * the inputs differ at byte 0 or at the last byte; the early-exit mutant does not.
+     */
+    @Test
+    void m42BytesEqualHasNoEarlyExit() {
+        int first = equalDataExecutions(0);
+        int last = equalDataExecutions(31);
+        assertEquals(last, first, "Bytes.equal load count depends on the difference position");
+    }
+
+    private static int equalDataExecutions(int diffAt) {
+        byte[] a = new byte[32];
+        byte[] b = new byte[32];
+        b[diffAt] = 1;
+        Fault.countCalls();
+        try {
+            assertEquals(Const.CHECK_FAIL, Bytes.equal(a, (short) 0, b, (short) 0, (short) 32));
+            int total = 0;
+            for (Map.Entry<String, Integer> e : Fault.siteSnapshot().entrySet()) {
+                if (e.getKey().startsWith("Bytes.equal#d")) {
+                    total += e.getValue();
+                }
+            }
+            assertTrue(total > 0, "no Bytes.equal data sites counted");
+            return total;
+        } finally {
+            Fault.reset();
+        }
+    }
+
     /** Both review attacks stay refused under the mutant; the legitimate flow fails first. */
     private static void mutant(String site, int mode) throws Exception {
         // sanity: both fault targets really are sites on the export path of an

@@ -72,6 +72,7 @@ import javacardx.crypto.Cipher;
  *             key (domain(195), the §8.5 SELECT reload cost); 14 nextBytes 32 B;
  *             15 Util.arrayFillNonAtomic 256 B transient; 16 a 256-iteration byte
  *             compare loop like Bytes.equal.
+ * 70   sem  P1 1..9: AES-CBC/CMAC read-current-key and PLAIN_XY scalar probe
  * </pre>
  *
  * <p>Key slots: RSA private 0–1 ({@code TYPE_RSA_PRIVATE}/{@code LENGTH_RSA_512}); EC slots 0–1
@@ -103,6 +104,7 @@ public final class AdmissionProbe extends Applet {
     private static final byte INS_MEM = 0x40;
     private static final byte INS_CAPSCAN = 0x50;
     private static final byte INS_PRIM = 0x60;
+    private static final byte INS_KEYSEM = 0x70;
 
     private final RSAPrivateKey[] rsa;
     private final ECPrivateKey[] ecPriv;
@@ -304,8 +306,65 @@ public final class AdmissionProbe extends Applet {
                 return capScan(p1, buf, lc);
             case INS_PRIM:
                 return prim(p1, buf[ISO7816.OFFSET_P2], buf, lc);
+            case INS_KEYSEM:
+                return keySem(p1, buf, lc);
             default:
                 ISOException.throwIt(ISO7816.SW_INS_NOT_SUPPORTED);
+                return 0;
+        }
+    }
+
+    /**
+     * Key-semantics probe Q1–Q3 and its clearKey/EC extensions. State deliberately persists across
+     * APDUs: P1 1 AES-CBC init (key ‖ IV), 2 set AES key, 3 AES-CBC doFinal 16 B, 4 clearKey, 5
+     * CMAC init (key), 6 CMAC sign 16 B, 7 PLAIN_XY init (S), 8 setS after init, 9 PLAIN_XY
+     * generateSecret(P). CryptoException reaches the caller as 6F00|reason.
+     */
+    private short keySem(byte p1, byte[] buf, short lc) {
+        switch (p1) {
+            case 1:
+                require(lc, (short) 32);
+                primAes.setKey(buf, ISO7816.OFFSET_CDATA);
+                primCipher.init(
+                        primAes,
+                        Cipher.MODE_ENCRYPT,
+                        buf,
+                        (short) (ISO7816.OFFSET_CDATA + 16),
+                        (short) 16);
+                return 0;
+            case 2:
+                require(lc, (short) 16);
+                primAes.setKey(buf, ISO7816.OFFSET_CDATA);
+                return 0;
+            case 3:
+                require(lc, (short) 16);
+                return primCipher.doFinal(buf, ISO7816.OFFSET_CDATA, (short) 16, buf, (short) 0);
+            case 4:
+                primAes.clearKey();
+                return 0;
+            case 5:
+                require(lc, (short) 16);
+                primAes.setKey(buf, ISO7816.OFFSET_CDATA);
+                primCmac.init(primAes, Signature.MODE_SIGN);
+                return 0;
+            case 6:
+                require(lc, (short) 16);
+                return primCmac.sign(buf, ISO7816.OFFSET_CDATA, (short) 16, buf, (short) 0);
+            case 7:
+                require(lc, (short) 32);
+                ecPrivTransient.setS(buf, ISO7816.OFFSET_CDATA, (short) 32);
+                plainXy.init(ecPrivTransient);
+                return 0;
+            case 8:
+                require(lc, (short) 32);
+                ecPrivTransient.setS(buf, ISO7816.OFFSET_CDATA, (short) 32);
+                return 0;
+            case 9:
+                require(lc, (short) 65);
+                return plainXy.generateSecret(
+                        buf, ISO7816.OFFSET_CDATA, (short) 65, buf, (short) 0);
+            default:
+                ISOException.throwIt(ISO7816.SW_INCORRECT_P1P2);
                 return 0;
         }
     }
