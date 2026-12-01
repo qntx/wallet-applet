@@ -13,7 +13,8 @@ writer — or a leaked token with `contents: write` — from changing `main` or 
 | Only admins create, move or delete `v*` release tags       | Ruleset `release tags` (`release-tags.json`) |
 
 The required checks are the jobs of `ci.yml`, which runs on every pull request: `lint`, `build`,
-`vectors` and `sweep (0)` … `sweep (7)`. Renaming a job or changing the sweep shard count changes
+`vectors` and `sweep (copy, 0)` … `sweep (copy, 7)`, `sweep (read, 0)` … `sweep (read, 7)`.
+Renaming a job or changing the sweep matrix changes
 these names; update `main.json` and rerun `apply.sh` in the same pull request, or `main` stops
 accepting merges.
 
