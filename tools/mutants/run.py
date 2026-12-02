@@ -111,20 +111,37 @@ def run_one(root: Path, row, mode: str, outdir: Path, keep: bool):
                         "tasks.withType<Test>().configureEach { failFast = true }\n"
                     )
             cmd = gradle_cmd(mode, row.get("killing test classes", ""), filter_script)
-            with log.open("w") as lf:
-                lf.write("$ " + " ".join(cmd) + "\n")
-                lf.flush()
-                proc = subprocess.run(
-                    cmd,
-                    cwd=tmp,
-                    stdout=lf,
-                    stderr=subprocess.STDOUT,
-                    env=env,
-                    timeout=1800,
+            # a repository that answers "not found" or fails transiently is infrastructure, not a
+            # mutant outcome (review5 R5-07): retry with refreshed dependencies, then report it
+            # as an error so the shard fails closed without calling it a compile error
+            for attempt in range(3):
+                start = log.stat().st_size if attempt else 0
+                run_cmd = cmd + (["--refresh-dependencies"] if attempt else [])
+                with log.open("a" if attempt else "w") as lf:
+                    lf.write("$ " + " ".join(run_cmd) + "\n")
+                    lf.flush()
+                    proc = subprocess.run(
+                        run_cmd,
+                        cwd=tmp,
+                        stdout=lf,
+                        stderr=subprocess.STDOUT,
+                        env=env,
+                        timeout=1800,
+                    )
+                body = log.read_text(errors="replace")[start:]
+                infra = proc.returncode != 0 and (
+                    "Could not resolve all files for configuration" in body
+                    or "Could not resolve all artifacts for configuration" in body
+                    or "Could not resolve all dependencies for configuration" in body
                 )
-            body = log.read_text(errors="replace")
+                if not infra:
+                    break
+                time.sleep(30 * (attempt + 1))
             compile_bad = "Compilation failed" in body or "compileJava FAILED" in body or "error:" in body.split("FAILURE:")[-1]
-            if proc.returncode == 0:
+            if infra:
+                status = "error"
+                detail = "dependency resolution failed after retries (infrastructure)"
+            elif proc.returncode == 0:
                 status = "survived"
                 detail = "tests passed"
             elif "No tests found for given includes" in body:
