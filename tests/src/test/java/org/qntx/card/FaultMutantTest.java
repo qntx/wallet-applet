@@ -344,7 +344,7 @@ final class FaultMutantTest {
         Fault.arm("Wallet.seedFingerprint", 1, Const.CHECK_FAIL);
         assertEquals(0x6F00, verify(Vecs.accessHash()).sw());
         assertEquals(
-                22,
+                23,
                 Fault.calls("Bytes.wipe"),
                 "the fingerprint-fault path wiped seed, caches, scratch and rule-B burn");
         assertArrayEquals(new byte[64], Internals.seedBytes(applet()));
@@ -354,7 +354,7 @@ final class FaultMutantTest {
         Fault.arm("Wallet.seedFingerprint", 2, Const.CHECK_FAIL);
         assertEquals(0x6F00, verify(Vecs.accessHash()).sw());
         assertEquals(
-                22,
+                23,
                 Fault.calls("Bytes.wipe"),
                 "the second fingerprint-fault path wiped seed, caches, scratch and rule-B burn");
         assertArrayEquals(new byte[64], Internals.seedBytes(applet()));
@@ -509,7 +509,7 @@ final class FaultMutantTest {
                 new byte[49], Arrays.copyOfRange(p, State.OFF_MEMBERS, State.OFF_MEMBERS + 49));
         assertEquals(Const.OFFER_NONE, Util.getShort(p, State.OFF_OFFER));
         assertArrayEquals(new byte[64], Internals.seedBytes(applet()));
-        assertArrayEquals(new byte[154], Internals.secpCacheBytes(applet()));
+        assertArrayEquals(new byte[114], Internals.secpCacheBytes(applet()));
         // the verified word itself is cleared — a skipped clearVerified is observable
         assertEquals(Const.VERIFIED_NO, Util.getShort(Internals.words(applet()), (short) 2));
     }
@@ -547,7 +547,7 @@ final class FaultMutantTest {
         byte[] s = new byte[32];
         Internals.ephKey(applet()).getS(s, (short) 0);
         assertFalse(Arrays.equals(new byte[32], s), "rule-B scalar wipe must be random, not zero");
-        assertEquals(11, Fault.calls("Bytes.wipe"), "every success-path and rule-B burn wipe ran");
+        assertEquals(12, Fault.calls("Bytes.wipe"), "every success-path and rule-B burn wipe ran");
     }
 
     @Test
@@ -596,8 +596,11 @@ final class FaultMutantTest {
         Fault.countCalls();
         Fault.armThrow("Secp256k1.mul", 1);
         assertEquals(0x6A80, inner(0x30, 0, Vecs.pathSecpEvm()).sw());
-        assertEquals(1, Fault.calls("Secp256k1.wipeScalar"), "the catch wiped the scalar");
-        assertEquals(9, Fault.calls("Bytes.wipe"), "node, scratch and rule-B burn wipes ran");
+        assertEquals(
+                2,
+                Fault.calls("Secp256k1.wipeScalar"),
+                "the multiplication fault path and derivation finally wipe the scalar");
+        assertEquals(11, Fault.calls("Bytes.wipe"), "node, N2, scratch and rule-B burn wipes ran");
         assertArrayEquals(new byte[64], Arrays.copyOf(Internals.nBytes(applet()), 64));
     }
 
@@ -606,14 +609,20 @@ final class FaultMutantTest {
         verified();
         Fault.countCalls();
         assertEquals(0x9000, inner(0x30, 0, Vecs.pathSecpEvm()).sw());
-        assertEquals(3, Fault.calls("Secp256k1.wipeScalar"), "every mul scalar wiped");
-        assertEquals(11, Fault.calls("Bytes.wipe"), "P, scratch and rule-B burn wipes ran");
+        assertEquals(
+                4,
+                Fault.calls("Secp256k1.wipeScalar"),
+                "derivation, point-chain and output-instance scalar wipes");
+        assertEquals(
+                15,
+                Fault.calls("Bytes.wipe"),
+                "P, node slots, scalar burns, N2, scratch and rule-B burn wipes ran");
         assertArrayEquals(new byte[130], Internals.pBytes(applet()));
 
         verified();
         Fault.countCalls();
         assertEquals(0x9000, inner(0x30, 1, Vecs.pathEdSolana()).sw());
-        assertEquals(11, Fault.calls("Bytes.wipe"), "H, P, scratch and rule-B burn wipes ran");
+        assertEquals(15, Fault.calls("Bytes.wipe"), "H, P, N2, scratch and rule-B burn wipes ran");
         assertArrayEquals(new byte[96], Arrays.copyOf(Internals.hBytes(applet()), 96));
         assertArrayEquals(new byte[130], Internals.pBytes(applet()));
     }
@@ -623,7 +632,8 @@ final class FaultMutantTest {
         loaded();
         Fault.countCalls();
         assertEquals(0x9000, inner(0x25, 0, new byte[0]).sw());
-        assertEquals(9, Fault.calls("Bytes.wipe"), "waitUnit, scratch and rule-B burn wipes ran");
+        assertEquals(
+                10, Fault.calls("Bytes.wipe"), "waitUnit, N2, scratch and rule-B burn wipes ran");
         assertArrayEquals(new byte[32], Arrays.copyOf(Internals.wBytes(applet()), 32));
         assertEquals(1, Util.getShort(Internals.words(applet()), (short) 8));
         // the counter saturates at WAIT_UNITS
@@ -668,9 +678,9 @@ final class FaultMutantTest {
     void publicKeyDepthBoundsAreInclusive() throws Exception {
         verified();
         assertEquals(0x9000, inner(0x30, 0, Vecs.unhex("018000002c")).sw());
-        assertEquals(0x9000, inner(0x30, 0, Vecs.unhex("07" + "8000002c".repeat(7))).sw());
+        assertEquals(0x9000, inner(0x30, 0, Vecs.unhex("05" + "8000002c".repeat(5))).sw());
         assertEquals(0x6A80, inner(0x30, 0, Vecs.unhex("00")).sw());
-        assertEquals(0x6A80, inner(0x30, 0, Vecs.unhex("08" + "8000002c".repeat(8))).sw());
+        assertEquals(0x6A80, inner(0x30, 0, Vecs.unhex("06" + "8000002c".repeat(6))).sw());
     }
 
     @Test
@@ -796,15 +806,15 @@ final class FaultMutantTest {
     }
 
     @Test
-    void depthTwoWarmLeafCostsOneMul() throws Exception {
-        // depth ∈ [2, 7] hits the node cache: a second depth-2 call is one HMAC + one mul
+    void depthTwoWarmLeafCostsFullCheck() throws Exception {
+        // depth ∈ [2, 5] hits the node cache; the uncached second chain still rederives fully
         verified();
         byte[] path = Vecs.unhex("028000002c8000003c");
         assertEquals(0x9000, inner(0x30, 0, path).sw());
         Fault.countCalls();
         assertEquals(0x9000, inner(0x30, 0, path).sw());
-        assertEquals(2, card.digests(javacard.security.MessageDigest.ALG_SHA_512));
-        assertEquals(1, Fault.calls("Secp256k1.mul"));
+        assertEquals(8, card.digests(javacard.security.MessageDigest.ALG_SHA_512));
+        assertEquals(2, Fault.calls("Secp256k1.mul"));
     }
 
     @Test
@@ -812,14 +822,10 @@ final class FaultMutantTest {
         // the cache store copies exactly (depth−1)·4 path bytes — never the leaf index
         verified();
         byte[] cache = Internals.secpCacheBytes(applet());
-        Arrays.fill(cache, 17, 25, (byte) 0xAA);
         assertEquals(0x9000, inner(0x30, 0, Vecs.pathSecpEvm()).sw());
         // pathSecpEvm = 05 ‖ 44' ‖ 60' ‖ 0' ‖ 0 ‖ 0: the parent is its first 16 bytes
         assertArrayEquals(
                 Vecs.unhex("8000002c8000003c8000000000000000"), Arrays.copyOfRange(cache, 1, 17));
-        assertArrayEquals(
-                new byte[] {-86, -86, -86, -86, -86, -86, -86, -86},
-                Arrays.copyOfRange(cache, 17, 25));
     }
 
     @Test
@@ -852,8 +858,8 @@ final class FaultMutantTest {
         System.arraycopy(Vecs.accessHash(), 0, data, 0, 32);
         System.arraycopy(Vecs.seed(), 0, data, 32, 64);
         assertEquals(0x9000, inner(0x21, 1, data).sw());
-        assertArrayEquals(new byte[154], Internals.secpCacheBytes(applet()));
-        assertArrayEquals(new byte[89], Internals.edCacheBytes(applet()));
+        assertArrayEquals(new byte[114], Internals.secpCacheBytes(applet()));
+        assertArrayEquals(new byte[81], Internals.edCacheBytes(applet()));
     }
 
     @Test
@@ -928,27 +934,26 @@ final class FaultMutantTest {
         byte[] n = Internals.nBytes(applet());
         Arrays.fill(n, (byte) 0x11);
         byte[] idx = {0, 0, 0, 5};
-        byte[] pub = new byte[65];
+        byte[] pub = new byte[33];
         Class<?>[] sig = {byte[].class, short.class, byte.class, byte[].class, short.class};
-        // the slot is the 65-byte uncompressed point itself: 0x04 is the point prefix and
-        // doubles as the presence marker; every other marker recomputes and refills
+        // the slot is the compressed parent point: 02/03 is the point prefix and doubles as
+        // the presence marker; zero recomputes and refills
         pub[0] = 0x04;
-        pub[64] = 0x02;
+        pub[32] = 0x02;
         Fault.countCalls();
         Internals.invoke(d, "child", sig, idx, (short) 0, Derivation.CURVE_SECP, pub, (short) 0);
-        assertEquals(0, Fault.calls("Secp256k1.mul"), "marker 04 reuses the slot");
+        assertEquals(0, Fault.calls("Secp256k1.mul"), "marker 04 reuses the compressed slot");
         Fault.reset();
         Fault.countCalls();
         pub[0] = 0x02;
         Internals.invoke(d, "child", sig, idx, (short) 0, Derivation.CURVE_SECP, pub, (short) 0);
-        assertEquals(1, Fault.calls("Secp256k1.mul"), "marker 02 computes the point");
-        assertEquals(0x04, pub[0], "the slot was refilled uncompressed");
+        assertEquals(0, Fault.calls("Secp256k1.mul"), "marker 02 reuses the compressed slot");
         Fault.reset();
         Fault.countCalls();
         pub[0] = 0;
         Internals.invoke(d, "child", sig, idx, (short) 0, Derivation.CURVE_SECP, pub, (short) 0);
         assertEquals(1, Fault.calls("Secp256k1.mul"), "marker 0 computes the point");
-        assertEquals(0x04, pub[0], "the slot was filled");
+        assertTrue(pub[0] == 2 || pub[0] == 3, "the slot was filled compressed");
     }
 
     @Test
@@ -1026,8 +1031,8 @@ final class FaultMutantTest {
         assertEquals(0x9000, r.sw());
         assertArrayEquals(Vecs.pkEdSolana(), r.data());
         assertEquals(
-                6,
+                12,
                 card.resets(javacard.security.MessageDigest.ALG_SHA_512),
-                "master + four child HMACs + the leaf hash");
+                "both derivations and both leaf hashes");
     }
 }

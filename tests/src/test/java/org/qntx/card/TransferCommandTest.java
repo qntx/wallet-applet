@@ -322,7 +322,7 @@ final class TransferCommandTest {
         // the §9.14 payload wipe must run before the response lands — a dropped call
         // shows up as one wipe fewer (the session's own tail wipe hides the effect)
         assertEquals(
-                18,
+                19,
                 org.qntx.card.sim.Fault.calls("Bytes.wipe"),
                 "payload, seed, sender, wrapCheck, burn and scratch wipes of IMPORT P1=1");
         assertArrayEquals(new byte[64], Internals.seedBytes(applet), "staged seed not wiped");

@@ -479,8 +479,7 @@ final class DerivationDoc {
                     {"btc-bip84", "m/84'/0'/0'/0/0"},
                     {"btc-bip86", "m/86'/0'/0'/0/0"},
                     {"nostr", "m/44'/1237'/0'/0/0"},
-                    {"btc-bip48", "m/48'/0'/0'/2'/0/0"},
-                    {"depth-7", "m/0/1'/2/3'/4/5'/6"},
+                    {"depth-5", "m/0'/1'/2'/0/1"},
                 }) {
             secp256k1.add(secpEntry(e[0], e[1], Hd.bip32Derive(TEMPLATE_SEED, e[1])));
         }
@@ -489,7 +488,7 @@ final class DerivationDoc {
                 new String[][] {
                     {"solana", "m/44'/501'/0'/0'"},
                     {"solana-1", "m/44'/501'/1'/0'"},
-                    {"depth-7", "m/0'/1'/2'/3'/4'/5'/6'"},
+                    {"depth-5", "m/0'/1'/2'/3'/4'"},
                 }) {
             ed25519.add(edEntry(e[0], e[1], Hd.slip10Derive(TEMPLATE_SEED, e[1])));
         }

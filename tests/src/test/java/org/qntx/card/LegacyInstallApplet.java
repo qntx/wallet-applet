@@ -25,7 +25,7 @@ public final class LegacyInstallApplet extends Applet {
         Wei25519 wei = new Wei25519(mem);
         Identity identity = new Identity(mem, state, secp);
         Session session = new Session(mem, state, secp, identity);
-        Derivation derivation = new Derivation(mem, session, secp, wei, modArith);
+        Derivation derivation = new Derivation(mem, state, session, secp, wei, modArith);
         Ecdsa ecdsa = new Ecdsa(mem, session, derivation, secp);
         Bip340 bip340 = new Bip340(mem, session, derivation, secp, modArith);
         Ed25519 ed25519 = new Ed25519(mem, state, session, derivation, wei, modArith, identity);

@@ -161,12 +161,19 @@ final class VectorTest {
                 if (path.equals("m")) {
                     continue;
                 }
-                Response r = publicKey(0, Vecs.unhex(wireOf(path)));
-                assertEquals(0x9000, r.sw(), path);
-                byte[] expected = new byte[65];
-                System.arraycopy(hex(node, "publicKey"), 0, expected, 0, 33);
-                System.arraycopy(hex(node, "chainCode"), 0, expected, 33, 32);
-                assertArrayEquals(expected, r.data(), path);
+                byte[] wire = Vecs.unhex(wireOf(path));
+                Response r = publicKey(0, wire);
+                boolean shape = wire[0] <= 5;
+                for (int i = 0; shape && i < (wire[0] & 0xff) - 2; i++) {
+                    shape = (wire[1 + i * 4] & 0x80) != 0;
+                }
+                assertEquals(shape ? 0x9000 : 0x6A80, r.sw(), path);
+                if (shape) {
+                    byte[] expected = new byte[65];
+                    System.arraycopy(hex(node, "publicKey"), 0, expected, 0, 33);
+                    System.arraycopy(hex(node, "chainCode"), 0, expected, 33, 32);
+                    assertArrayEquals(expected, r.data(), path);
+                }
             }
         }
         byte[] seed = hex(Vecs.obj(doc, "templates"), "seed");

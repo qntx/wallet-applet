@@ -85,14 +85,16 @@ final class SignDifferentialTest {
         assertEquals(0x9000, Vecs.roundtrip(card, session, 0x22, 0, 0, Vecs.accessHash()).sw());
     }
 
-    /** A random wire path: depth 1–7, each index hardened with probability ½. */
+    /**
+     * A random wire path: depth 1–5 in the §9.2 shape: every index before the last two hardened.
+     */
     private static byte[] wirePath() {
-        int depth = 1 + Vecs.RND.nextInt(7);
+        int depth = 1 + Vecs.RND.nextInt(5);
         byte[] wire = new byte[1 + 4 * depth];
         wire[0] = (byte) depth;
         for (int i = 0; i < depth; i++) {
             int index = Vecs.RND.nextInt() & 0x7FFFFFFF;
-            if (Vecs.RND.nextBoolean()) {
+            if (i < depth - 2 || Vecs.RND.nextBoolean()) {
                 index |= 0x80000000;
             }
             wire[1 + 4 * i] = (byte) (index >>> 24);
@@ -103,7 +105,7 @@ final class SignDifferentialTest {
         return wire;
     }
 
-    /** A random all-hardened wire path (SLIP-10) of depth 1–7. */
+    /** A random all-hardened wire path (SLIP-10) of depth 1–5. */
     private static byte[] wirePathHardened() {
         byte[] wire = wirePath();
         for (int i = 0; i < (wire[0] & 0xFF); i++) {

@@ -86,20 +86,25 @@ final class NodeCacheTest {
     }
 
     @Test
-    void warmLeafCostsOneHmacAndOneMul() throws Exception {
+    void warmLeafCostsCacheHmacAndFullCheck() throws Exception {
         verified();
         assertEquals(0x9000, pk(0, "m/44'/60'/0'/0/0").sw()); // cold: caches the parent
         Fault.countCalls();
-        // warm non-hardened leaf: one HMAC-SHA512 (2 doFinal) + one PLAIN_XY for the output
+        // warm non-hardened leaf: one cached-chain HMAC plus the uncached check chain;
+        // the two parent points of the check chain and the two output instances multiply
         assertEquals(0x9000, pk(0, "m/44'/60'/0'/0/1").sw());
-        assertEquals(2, card.digests(MessageDigest.ALG_SHA_512), "one HMAC-SHA512");
-        assertEquals(1, Fault.calls("Secp256k1.mul"), "one PLAIN_XY for the output key");
+        assertEquals(14, card.digests(MessageDigest.ALG_SHA_512), "seven HMAC-SHA512s");
+        assertEquals(
+                4, Fault.calls("Secp256k1.mul"), "parent-point and leaf-instance multiplications");
         Fault.reset();
 
         // a warm ed25519 leaf: one HMAC-SHA512 + SHA-512(sk)
         assertEquals(0x9000, pk(1, "m/44'/501'/0'/0'").sw());
         assertEquals(0x9000, pk(1, "m/44'/501'/0'/1'").sw());
-        assertEquals(3, card.digests(MessageDigest.ALG_SHA_512), "HMAC + SHA-512(sk)");
+        assertEquals(
+                14,
+                card.digests(MessageDigest.ALG_SHA_512),
+                "cached and check HMACs + both SHA-512(sk) instances");
     }
 
     @Test
@@ -111,11 +116,11 @@ final class NodeCacheTest {
         System.arraycopy(Vecs.pathSecpEvm(), 0, data, 32, Vecs.pathSecpEvm().length);
         assertEquals(0x9000, Vecs.roundtrip(card, session, 0x31, 0, 0, data).sw());
         Fault.countCalls();
-        // the warm non-hardened leaf costs one HMAC-SHA512 (2 doFinal); K_par comes from
-        // the cache and the independent Q is a PACE_GM, not Secp256k1.mul
+        // the warm non-hardened leaf costs one cached-chain HMAC-SHA512, with deriveCheck
+        // recomputing the full chain independently and Q multiplied from the checked leaf
         assertEquals(0x9000, Vecs.roundtrip(card, session, 0x31, 0, 0, data).sw());
-        assertEquals(2, card.digests(MessageDigest.ALG_SHA_512), "one HMAC-SHA512");
-        assertEquals(0, Fault.calls("Secp256k1.mul"), "no parent point multiplication");
+        assertEquals(14, card.digests(MessageDigest.ALG_SHA_512), "seven HMAC-SHA512s");
+        assertEquals(3, Fault.calls("Secp256k1.mul"), "check-chain parent points plus Q");
         Fault.reset();
     }
 
@@ -128,13 +133,13 @@ final class NodeCacheTest {
         assertNotZero(Internals.edCacheBytes(applet()));
         // a fresh VERIFY wipes both caches (step 1)
         assertEquals(0x9000, Vecs.roundtrip(card, session, 0x22, 0, 0, Vecs.accessHash()).sw());
-        assertArrayEquals(new byte[154], Internals.secpCacheBytes(applet()));
-        assertArrayEquals(new byte[89], Internals.edCacheBytes(applet()));
+        assertArrayEquals(new byte[114], Internals.secpCacheBytes(applet()));
+        assertArrayEquals(new byte[81], Internals.edCacheBytes(applet()));
 
         assertEquals(0x9000, pk(0, "m/44'/60'/0'/0/0").sw());
         assertNotZero(Internals.secpCacheBytes(applet()));
         assertEquals(0x9000, Vecs.roundtrip(card, session, 0x24, 0, 0, new byte[0]).sw());
-        assertArrayEquals(new byte[154], Internals.secpCacheBytes(applet()));
+        assertArrayEquals(new byte[114], Internals.secpCacheBytes(applet()));
 
         // teardown: verified again on a fresh wallet, derive, then deselect
         session = Vecs.open(card);
@@ -142,8 +147,8 @@ final class NodeCacheTest {
         assertEquals(0x9000, pk(0, "m/44'/60'/0'/0/0").sw());
         assertNotZero(Internals.secpCacheBytes(applet()));
         card.transmit(Spec.SELECT);
-        assertArrayEquals(new byte[154], Internals.secpCacheBytes(applet()));
-        assertArrayEquals(new byte[89], Internals.edCacheBytes(applet()));
+        assertArrayEquals(new byte[114], Internals.secpCacheBytes(applet()));
+        assertArrayEquals(new byte[81], Internals.edCacheBytes(applet()));
     }
 
     private static byte[] createData() {

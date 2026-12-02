@@ -333,19 +333,19 @@
       "signature": "93f14320f8ca984ad6cb0a3b726f7a09d653bd390056d31acb305ba729e380648e3b7fb12a296473f7017c47d2ac85a03d0dc0152dc1d98fe68c706046cb6375"
     },
     {
-      "name": "depth-7",
-      "path": "m/0/1'/2/3'/4/5'/6",
-      "wire": "0700000000800000010000000280000003000000048000000500000006",
-      "privateKey": "55e51e7992120fdc1d2cbf5fef1706f9fd623656e81ee694ea030ec8002d54c2",
-      "publicKey": "03598f74071c335483b4a92bca53eb99e87d1aaeb9e2fa939bbf5aea6c35d4a5b2",
-      "internalKey": "598f74071c335483b4a92bca53eb99e87d1aaeb9e2fa939bbf5aea6c35d4a5b2",
-      "tweak": "fd9fab4fe910caec2ca298d969544c065085fa94b09e77f07a7e9d277c17d7e8",
-      "tweakedKey": "a7ba8cd656febb100f75d9797a3d450c5323c43dc87f915b907b8e5f7bea8326",
-      "outputKey": "2b05cdea738c5ebbbe266ef6d1ced8ad0b127efc046248b30cad6130acbcbbcb",
-      "outputKeyOddY": false,
-      "message": "95ac3de07d5faa0019d6400a5ab723736c992852a5a0f2168f978ac90aa9abf9",
-      "aux": "521162374868107dbab55169e92e6a0dc837f9031e10d1f3a71c25e835bba6c9",
-      "signature": "4b79075997454b48881aedea74385cae003d90b17243034849a742cf28a944ec7cb39a2b2bb921ef8d756c7872c917a436b5571bd309e629db20cf44b6e998ac"
+      "name": "depth-5",
+      "path": "m/0'/1'/2'/0/1",
+      "wire": "058000000080000001800000020000000000000001",
+      "privateKey": "8e47fbeda313c8c96c6a93a4a2afd233d777059ed403eb4dca40c487026aa24b",
+      "publicKey": "031bf6693f4de07fdb8049aa7d89ece7f275c997f8ba3ca05325ea08ac4e0671ac",
+      "internalKey": "1bf6693f4de07fdb8049aa7d89ece7f275c997f8ba3ca05325ea08ac4e0671ac",
+      "tweak": "89da4a148b2dfe934fa85e4c16dace6cfa917633b9ee994b12abbae128fe5e1c",
+      "tweakedKey": "fb924e26e81a35c9e33dcaa7742afc37ddc94d7b95334e39083d54e6f6c9fd12",
+      "outputKey": "589f6501a35cf96321db7d6281f69bf8bad90b305251e960f97d76685e62b130",
+      "outputKeyOddY": true,
+      "message": "b3262883a1f17f9ff81c32ddcf96619fcdcadc5776b79340f048551097b5205b",
+      "aux": "c2834d70c352963844100154d67391970309857e738bb3c9eaa91a259e92daac",
+      "signature": "631f68052ee88c0f9a4d8cecd14fa087683763afa531e9aeae68028ccd2afa15f9e63d55e0b513fa937586aeff8ee36de407e1c7150e2e32f19dc25561c1e812"
     }
   ],
   "invalidTweak": [

@@ -98,11 +98,22 @@ final class Ed25519 {
             ISOException.throwIt(ISO7816.SW_CONDITIONS_NOT_SATISFIED);
         }
         derivation.derive(buf, Derivation.CURVE_ED, dataOff);
-        derivation.edKey(h, H_SCALAR, H_PREFIX); // a → H[160..192), prefix → H[96..128)
+        derivation.deriveCheck(buf, Derivation.CURVE_ED, (short) (ISO7816.OFFSET_CDATA + 3));
+        derivation.checkLeaf();
+        derivation.edKey(
+                n, (short) 0, h, H_SCALAR, H_PREFIX); // a → H[160..192), prefix → H[96..128)
         Util.arrayCopy(h, H_SCALAR, ed, ED_A, (short) 32);
         wei.mulBase(ed, ED_A, ed, ED_PT_A); // A = a·G_W
-        // identity.id clobbers P[65..130) and parts of W — called before r is computed
+        // identity.id clobbers P[65..130) and parts of W — called before the second key use
         identity.id(h, H_ID);
+        // the second instance derives a′ from N2 and compares the point the stream will use
+        byte[] p = mem.P;
+        byte[] w = mem.W;
+        derivation.edKey(mem.N2, (short) 0, w, (short) 0, (short) 32);
+        wei.mulBase(w, (short) 0, p, (short) 0);
+        if (Bytes.equal(p, (short) 1, ed, (short) (ED_PT_A + 1), (short) 64) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         // the guarded check, evaluated twice, immediately before T-EDCTR (§16.2 item 4);
         // the second evaluation reads the shadow word
         if (session.verified() != Const.VERIFIED_YES) {
@@ -146,7 +157,6 @@ final class Ed25519 {
         mem.sha512.doFinal(n, N_R1, (short) 4, h, (short) 0);
         // prefix₂ is the second half of SHA-512(k_leaf), computed before the reverse below
         // overwrites the leaf key in N[0..32)
-        byte[] p = mem.P;
         mem.sha512.reset();
         mem.sha512.doFinal(n, (short) 0, (short) 32, p, (short) 64);
         // r₂ loads Zr, prefix₂, ID and N_R2 itself; the two raw digests must match
@@ -169,13 +179,27 @@ final class Ed25519 {
         if (Bytes.equal(h, (short) 0, p, (short) 64, (short) 64) != Const.CHECK_FAIL) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        Bytes.wipe(p, (short) 0, (short) 128);
         Bytes.reverse(h, (short) 0, n, (short) 0, (short) 64);
         modArith.reduce512(n, (short) 0, ed, ED_R);
         wei.mulBase(ed, ED_R, ed, ED_PT_R); // R = r·G_W — the doFinal reset left
         // the empty stream context H of §12.3 that update/finish extend
+
+        // R′ is the output instance: the second run's raw digest is reduced in its own slot
+        // and multiplied into P, so the bytes leaving the card are not the stream copy
+        Bytes.reverse(p, (short) 0, n, (short) 0, (short) 64);
+        modArith.reduce512(n, (short) 0, h, (short) 64);
+        wei.mulBase(h, (short) 64, p, (short) 0);
+        // I.1: the digest/prefix scratch behind the point slot is dead before P becomes the
+        // copy source; P then holds only the public R′
+        Bytes.wipe(p, Const.POINT_LEN, (short) (p.length - Const.POINT_LEN));
+        Util.arrayCopy(p, (short) 1, buf, (short) 0, (short) 64);
+        if (Bytes.equal(buf, (short) 0, ed, (short) (ED_PT_R + 1), (short) 64) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        if (Bytes.equal(buf, (short) 0, ed, (short) 0, (short) 64) != Const.CHECK_FAIL) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         session.setPending(Const.PENDING_STREAM); // armed last (§9.2)
-        Util.arrayCopy(ed, (short) (ED_PT_R + 1), buf, (short) 0, (short) 64);
         return (short) 64;
     }
 
@@ -212,16 +236,6 @@ final class Ed25519 {
         // S = ((r + k·a₁) + k·a₂) mod ℓ, shares re-drawn per signature (§16.2 item 7)
         modArith.share(ModArith.MOD_L, ed, ED_A, h, (short) 0, h, (short) 32);
         modArith.mulMasked(ModArith.MOD_L, h, F_R, F_K, (short) 0, (short) 32, F_S, F_TMP);
-        // self-verify (§16.2 item 6): c = ℓ − k, V = S·G_W + c·A must equal R — twice
-        modArith.negate(ModArith.MOD_L, h, F_K); // c = ℓ − k; k ∈ [1, ℓ−1]
-        wei.mul(h, F_K, ed, ED_PT_A, p, (short) 0);
-        wei.mulAdd(h, F_S, p, (short) 0, p, (short) 65);
-        if (Bytes.equal(p, (short) 65, ed, ED_PT_R, Const.POINT_LEN) != Const.CHECK_OK) {
-            ISOException.throwIt(Const.SW_FAULT);
-        }
-        if (Bytes.equal(p, (short) 65, ed, ED_PT_R, Const.POINT_LEN) != Const.CHECK_OK) {
-            ISOException.throwIt(Const.SW_FAULT);
-        }
         // the guarded check, evaluated twice, immediately before the output (§16.2 item 4);
         // the second evaluation reads the shadow word
         if (session.verified() != Const.VERIFIED_YES) {
@@ -230,7 +244,25 @@ final class Ed25519 {
         if (session.verifiedShadow() != Const.VERIFIED_YES) {
             ISOException.throwIt(Const.SW_FAULT);
         }
+        // I.1: only S survives in H while the output bytes are assembled
+        Bytes.wipe(h, (short) 0, F_S);
+        Bytes.wipe(h, F_TMP, (short) 64);
         Bytes.reverse(h, F_S, buf, (short) 0, (short) 32); // le32(S)
+        // I.3: re-read the bytes that leave, reverse them into their own slot and repeat the
+        // stream verification. The raw challenge digest is still in N, so c = ℓ − k is rebuilt
+        // after the wipe rather than trusted from H.
+        Bytes.reverse(n, (short) 0, h, (short) 0, (short) 64);
+        modArith.reduce512(h, (short) 0, h, F_K);
+        modArith.negate(ModArith.MOD_L, h, F_K);
+        Bytes.reverse(buf, (short) 0, h, F_R, (short) 32);
+        wei.mul(h, F_K, ed, ED_PT_A, p, (short) 0);
+        wei.mulAdd(h, F_R, p, (short) 0, p, (short) 65);
+        if (Bytes.equal(p, (short) 65, ed, ED_PT_R, Const.POINT_LEN) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        if (Bytes.equal(p, (short) 65, ed, ED_PT_R, Const.POINT_LEN) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         // §12.3: wipe the stream here as well — endDispatch ends it again on any outcome
         Bytes.wipe(ed, (short) 0, (short) ed.length);
         Bytes.wipe(h, (short) 0, (short) h.length);

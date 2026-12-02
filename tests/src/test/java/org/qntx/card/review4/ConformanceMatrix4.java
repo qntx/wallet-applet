@@ -2248,7 +2248,7 @@ public final class ConformanceMatrix4 {
                 p + "pk-depth0",
                 0x6A80,
                 got,
-                "§9.2 paths Lc=1+4*0 ok then depth not in [1,7] -> 6A80");
+                "§9.2 paths Lc=1+4*0 ok then depth not in [1,5] -> 6A80");
         byte[] d8 = new byte[33];
         d8[0] = 0x08;
         got = sendInner(m, H4.cat(new byte[] {0x30, 0, 0}, d8));

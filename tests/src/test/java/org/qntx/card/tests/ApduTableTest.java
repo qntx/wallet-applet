@@ -453,6 +453,7 @@ final class ApduTableTest {
                     String keyName =
                             switch (sym.substring("sig.ecdsa.".length())) {
                                 case "bip84Account" -> "btc-bip84-account";
+                                case "depth5" -> "depth-5";
                                 default -> sym.substring("sig.ecdsa.".length());
                             };
                     byte[] pk =
@@ -465,7 +466,8 @@ final class ApduTableTest {
                     // 64 bytes R_x ‖ s under the BIP-340 output key of the template
                     assertTrue(actual.length - pos >= 64, name + ": response too short");
                     byte[] sig = Arrays.copyOfRange(actual, pos, pos + 64);
-                    byte[] pk = Vecs.hex(Vecs.secpTemplate("btc-bip86"), "publicKey");
+                    String keyName = sym.equals("sig.bip340.depth5") ? "depth-5" : "btc-bip86";
+                    byte[] pk = Vecs.hex(Vecs.secpTemplate(keyName), "publicKey");
                     byte[] internal = Arrays.copyOfRange(pk, 1, 33);
                     byte[] out =
                             sym.equals("sig.bip340.bip86")

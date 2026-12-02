@@ -252,11 +252,11 @@ public final class Diff4 {
     }
 
     private static long[] path(Random rnd, boolean hardenedOnly) {
-        int depth = 1 + rnd.nextInt(7);
+        int depth = 1 + rnd.nextInt(5);
         long[] p = new long[depth];
         for (int i = 0; i < depth; i++) {
             long idx = rnd.nextInt() & 0x7FFFFFFFL;
-            boolean hard = hardenedOnly || rnd.nextBoolean();
+            boolean hard = hardenedOnly || i < depth - 2 || rnd.nextBoolean();
             p[i] = hard ? idx | 0x80000000L : idx;
         }
         return p;

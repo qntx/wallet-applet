@@ -44,10 +44,14 @@ final class SignFaultTest {
         assertEquals(0x9000, Vecs.roundtrip(card, session, 0x22, 0, 0, Vecs.accessHash()).sw());
     }
 
-    /** Open + CREATE but no VERIFY — the session the second-level gates must reject. */
+    /**
+     * Open + CREATE but no VERIFY, with the seed staged as it is after VERIFY: deriveCheck's
+     * fingerprint gate must pass so the forced dispatch gate can reach the handler's own checks.
+     */
     private void unverified() throws Exception {
         card = Vecs.blankSelf();
         session = Vecs.loadWallet(card);
+        System.arraycopy(Vecs.seed(), 0, Internals.seedBytes(applet()), 0, 64);
     }
 
     private javacard.framework.Applet applet() {
@@ -256,26 +260,26 @@ final class SignFaultTest {
             resetFaults();
         }
         // each Bytes.equal of rule C refuses independently when its comparison is faulted false;
-        // the first two equals of the record are the inbound tag checks, so begin with the third
+        // the record's session, fingerprint and leaf comparisons precede them
         verified();
         Fault.countCalls();
         Rng.fix(aux);
         assertEquals(0x9000, inner(0x32, 0, data).sw());
         int equals = Fault.calls("Bytes.equal");
         resetFaults();
-        assertTrue(equals >= 6, "nonce/self-verify equality checks not woven");
-        for (int i : new int[] {3, 5, 6}) {
+        assertTrue(equals >= 9, "nonce/self-verify equality checks not woven");
+        for (int i : new int[] {6, 8, 9}) {
             verified();
             Rng.fix(aux);
             Fault.arm("Bytes.equal", i, Const.CHECK_FAIL);
             assertNoOutput(inner(0x32, 0, data));
             resetFaults();
         }
-        // compare 4 is the negative public-input check: it must answer FAIL, so forcing OK
+        // compare 7 is the negative public-input check: it must answer FAIL, so forcing OK
         // is the dangerous direction and must fault.
         verified();
         Rng.fix(aux);
-        Fault.arm("Bytes.equal", 4, Const.CHECK_OK);
+        Fault.arm("Bytes.equal", 7, Const.CHECK_OK);
         assertNoOutput(inner(0x32, 0, data));
         resetFaults();
     }
@@ -288,17 +292,17 @@ final class SignFaultTest {
         assertNoOutput(inner(0x33, 0, Vecs.pathEdSolana()));
         resetFaults();
         // every byte equality of the duplicated counter/nonce computation refuses independently;
-        // the first two equals of the record are the inbound tag checks, so begin with the third
+        // the record's session, fingerprint, leaf and point comparisons precede them
         verified();
         Fault.countCalls();
         Rng.fix(NONCE32);
         assertEquals(0x9000, inner(0x33, 0, Vecs.pathEdSolana()).sw());
         int equals = Fault.calls("Bytes.equal");
         resetFaults();
-        assertTrue(equals >= 7, "counter/nonce equality checks not woven");
-        // 3..6 are the duplicated counter/readback/nonce equality checks; 7 is the negative
+        assertTrue(equals >= 13, "counter/nonce equality checks not woven");
+        // 7..10 are the duplicated counter/readback/nonce equality checks; 11 is the negative
         // public-input check, whose correct answer is FAIL.
-        for (int i = 3; i <= 6; i++) {
+        for (int i = 7; i <= 10; i++) {
             verified();
             Rng.fix(NONCE32);
             Fault.arm("Bytes.equal", i, Const.CHECK_FAIL);
@@ -307,7 +311,7 @@ final class SignFaultTest {
         }
         verified();
         Rng.fix(NONCE32);
-        Fault.arm("Bytes.equal", 7, Const.CHECK_OK);
+        Fault.arm("Bytes.equal", 11, Const.CHECK_OK);
         assertNoOutput(inner(0x33, 0, Vecs.pathEdSolana()));
         resetFaults();
         // constant Zr plus a zero-length counter input in r₁ must still be refused: run 2
@@ -484,9 +488,9 @@ final class SignFaultTest {
         Response r = inner(0x33, 2, new byte[] {9});
         assertEquals(0x9000, r.sw());
         assertEquals(
-                15,
+                18,
                 Fault.calls("Bytes.wipe"),
-                "3 finish + 2 endPending + 4 scratch + rule-B burn wipes");
+                "finish, endPending, N2/scratch and rule-B burn wipes");
     }
 
     @Test
@@ -497,9 +501,9 @@ final class SignFaultTest {
         Fault.countCalls();
         assertEquals(0x9000, inner(0x31, 0, ecdsaData(hardened)).sw());
         assertEquals(
-                2,
+                4,
                 Fault.calls("Secp256k1.wipeScalar"),
-                "hardened leaf scalar wipes in callee and caller");
+                "derivation, point-chain and signing scalar wipes");
         verified();
         Fault.countCalls();
         assertEquals(

@@ -26,10 +26,10 @@ final class RuleCTelemetryTest {
             Fault.countCalls();
             assertEquals(
                     0x9000, Vecs.roundtrip(card, session, 0x33, 0, 0, Vecs.pathEdSolana()).sw());
-            assertEquals(10, card.resets(MessageDigest.ALG_SHA_512), "sha512 resets");
-            assertEquals(15, card.digests(MessageDigest.ALG_SHA_512), "sha512 doFinal calls");
-            assertEquals(2142, card.digestBytes(MessageDigest.ALG_SHA_512), "sha512 input bytes");
-            assertEquals(12, Fault.calls("Bytes.wipe"), "wipe calls");
+            assertEquals(16, card.resets(MessageDigest.ALG_SHA_512), "sha512 resets");
+            assertEquals(26, card.digests(MessageDigest.ALG_SHA_512), "sha512 doFinal calls");
+            assertEquals(3986, card.digestBytes(MessageDigest.ALG_SHA_512), "sha512 input bytes");
+            assertEquals(16, Fault.calls("Bytes.wipe"), "wipe calls");
         } finally {
             Fault.reset();
         }
@@ -50,9 +50,9 @@ final class RuleCTelemetryTest {
         try {
             Fault.countCalls();
             assertEquals(0x9000, Vecs.roundtrip(card, session, 0x32, 0, 0, data).sw());
-            assertEquals(6, card.digests(MessageDigest.ALG_SHA_256), "sha256 doFinal calls");
-            assertEquals(800, card.digestBytes(MessageDigest.ALG_SHA_256), "sha256 input bytes");
-            assertEquals(17, Fault.calls("Bytes.wipe"), "wipe calls");
+            assertEquals(8, card.digests(MessageDigest.ALG_SHA_256), "sha256 doFinal calls");
+            assertEquals(1048, card.digestBytes(MessageDigest.ALG_SHA_256), "sha256 input bytes");
+            assertEquals(19, Fault.calls("Bytes.wipe"), "wipe calls");
         } finally {
             Fault.reset();
         }

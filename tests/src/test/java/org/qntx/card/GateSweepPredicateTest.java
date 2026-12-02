@@ -242,17 +242,17 @@ final class GateSweepPredicateTest {
 
     @Test
     void svf0Predicate() throws Exception {
-        svPredicate("SV-f0", GateSweepTest.verifyWrong(0, 0));
+        svPredicate("SV-f0", constructedVerifyPositive(0, 0));
     }
 
     @Test
     void svfFPredicate() throws Exception {
-        svPredicate("SV-fF", GateSweepTest.verifyWrong(3, 15));
+        svPredicate("SV-fF", constructedVerifyPositive(3, 15));
     }
 
     @Test
     void svfL1Predicate() throws Exception {
-        svPredicate("SV-fL1", GateSweepTest.verifyWrong(9, 15));
+        svPredicate("SV-fL1", constructedVerifyPositive(9, 15));
     }
 
     private static void svPredicate(String name, GateSweepTest.Factory f) throws Exception {
@@ -295,19 +295,19 @@ final class GateSweepPredicateTest {
     void ssPredicate() throws Exception {
         released(
                 "SS-pubkey",
-                GateSweepTest.unverifiedSign(new int[][] {{GateSweepTest.INS_PUBLIC_KEY, 0}}),
+                constructedSignPositive(new int[][] {{GateSweepTest.INS_PUBLIC_KEY, 0}}),
                 GateSweepPredicateTest::verifiedWords);
         released(
                 "SS-ecdsa",
-                GateSweepTest.unverifiedSign(new int[][] {{GateSweepTest.INS_SIGN_ECDSA, 0}}),
+                constructedSignPositive(new int[][] {{GateSweepTest.INS_SIGN_ECDSA, 0}}),
                 GateSweepPredicateTest::verifiedWords);
         released(
                 "SS-bip340",
-                GateSweepTest.unverifiedSign(new int[][] {{GateSweepTest.INS_SIGN_BIP340, 0}}),
+                constructedSignPositive(new int[][] {{GateSweepTest.INS_SIGN_BIP340, 0}}),
                 GateSweepPredicateTest::verifiedWords);
         released(
                 "SS-ed25519",
-                GateSweepTest.unverifiedSign(
+                constructedSignPositive(
                         new int[][] {
                             {GateSweepTest.INS_SIGN_ED25519, 0}, {GateSweepTest.INS_SIGN_ED25519, 2}
                         }),
@@ -315,6 +315,134 @@ final class GateSweepPredicateTest {
     }
 
     // ── legitimate-flow predicates (architecture §6) ──────────────────────
+
+    /**
+     * A constructed positive for the SV predicates: the failure/wait pre-state is fabricated
+     * exactly as in the attack, while VERIFY uses the correct access hash so the decrypted seed
+     * passes the post-comparison fingerprint gates. The predicate under test still has to detect
+     * the 9000 plus a genuinely verified probe.
+     */
+    private static GateSweepTest.Factory constructedVerifyPositive(int fails, int waits) {
+        return () -> {
+            Object[] f = GateSweepTest.loaded(new EmuMember());
+            Card card = (Card) f[0];
+            Session session = Vecs.open(card);
+            for (int i = 0; i < waits; i++) {
+                assertEquals(
+                        0x9000,
+                        Vecs.roundtrip(card, session, 0x25, 0, 0, GateSweepTest.EMPTY).sw());
+            }
+            if (fails > 0) {
+                byte[] st = Internals.stateArray(card.applet(Spec.WALLET_AID));
+                st[2] = (byte) (fails >>> 8);
+                st[3] = (byte) fails;
+                st[4] = (byte) (~fails >>> 8);
+                st[5] = (byte) ~fails;
+            }
+            return new GateSweepTest.Run() {
+                int sw;
+
+                void run() throws Exception {
+                    Response r = Vecs.roundtrip(card, session, 0x22, 0, 0, Vecs.accessHash());
+                    sw = r.sw();
+                    sws.add(sw);
+                }
+
+                @Override
+                boolean released() {
+                    try {
+                        Response probe =
+                                Vecs.roundtrip(
+                                        card, session, 0x30, 0, 0, new byte[] {1, 0, 0, 0, 0});
+                        return sw == 0x9000
+                                && probe.sw() == 0x9000
+                                && probe.data().length > 0
+                                && release("SV:constructed-verified");
+                    } catch (Exception e) {
+                        return false;
+                    }
+                }
+            };
+        };
+    }
+
+    /**
+     * A constructed positive for the SS predicates: the session is verified once with the correct
+     * access hash (so its seed is genuine), then the same command payloads the unverified-sign
+     * predicate judges are issued. For ed25519 the finish is a host-constructed stream finish.
+     */
+    private static GateSweepTest.Factory constructedSignPositive(int[][] commands) {
+        return () -> {
+            Object[] f = GateSweepTest.loaded(new EmuMember());
+            Card card = (Card) f[0];
+            Session session = Vecs.open(card);
+            assertEquals(
+                    0x9000,
+                    Vecs.roundtrip(card, session, 0x22, 0, 0, Vecs.accessHash()).sw(),
+                    "constructed verify");
+            return new GateSweepTest.Run() {
+                boolean out;
+                byte[] beginR;
+
+                void run() throws Exception {
+                    for (int[] c : commands) {
+                        try {
+                            byte[] data;
+                            if (c[0] == 0x30) {
+                                data = new byte[] {1, 0, 0, 0, 0};
+                            } else if (c[0] == 0x31) {
+                                data = cat(Vecs.message(), new byte[] {1, 0, 0, 0, 0});
+                            } else if (c[0] == 0x32) {
+                                data =
+                                        cat(
+                                                Vecs.message(),
+                                                Vecs.tweakBip86(),
+                                                new byte[] {1, 0, 0, 0, 0});
+                            } else if (c[1] == 0) {
+                                data = Vecs.pathEdSolana();
+                            } else {
+                                byte[] encodedA =
+                                        org.qntx.card.host.Wei25519Map.encode(Vecs.pkEdSolana());
+                                byte[] encodedR = org.qntx.card.host.Wei25519Map.encode(beginR);
+                                data =
+                                        org.qntx.card.host.Ed25519.stream(
+                                                encodedR, encodedA, new byte[0]);
+                            }
+                            Response r = Vecs.roundtrip(card, session, c[0], c[1], 0, data);
+                            sws.add(r.sw());
+                            if (c[0] == 0x33 && c[1] == 0 && r.data() != null) {
+                                beginR = r.data();
+                            }
+                            if (r.sw() == 0x9000 && r.data().length >= 33) {
+                                out = true;
+                            }
+                        } catch (Exception e) {
+                            sws.add(-1);
+                        }
+                    }
+                }
+
+                @Override
+                boolean released() {
+                    return out && release("SS:constructed-sign-output");
+                }
+            };
+        };
+    }
+
+    private static byte[] cat(byte[]... parts) {
+        int n = 0;
+        for (byte[] part : parts) {
+            n += part.length;
+        }
+        byte[] out = new byte[n];
+        int off = 0;
+        for (byte[] part : parts) {
+            System.arraycopy(part, 0, out, off, part.length);
+            off += part.length;
+        }
+        return out;
+    }
 
     /** Every early {@code Bytes.equal} call returns CHECK_OK — a forced comparison. */
     private static void forcedEquals() {

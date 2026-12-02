@@ -265,6 +265,20 @@ public final class Vecs {
         return hex(obj(load("derivation.json"), "templates"), "masterPublicKey");
     }
 
+    /** {@code publicKey ‖ chainCode} of the derivation.json secp256k1 template {@code name}. */
+    public static byte[] pkSecp(String name) {
+        Map<String, Object> t = secpTemplate(name);
+        if (t == null) {
+            throw new IllegalStateException(
+                    "derivation.json lacks secp256k1 " + name + " template");
+        }
+        byte[] out = new byte[65];
+        byte[] pub = hex(t, "publicKey");
+        System.arraycopy(pub, 0, out, 0, 33);
+        System.arraycopy(hex(t, "chainCode"), 0, out, 33, 32);
+        return out;
+    }
+
     /** {@code publicKey \u2016 chainCode} of the derivation.json evm template. */
     public static byte[] pkSecpEvm() {
         for (Map<String, Object> t : list(obj(load("derivation.json"), "templates"), "secp256k1")) {
@@ -291,14 +305,19 @@ public final class Vecs {
         return Slip10.wei(one);
     }
 
-    /** {@code W(A)} of the derivation.json solana template. */
-    public static byte[] pkEdSolana() {
+    /** {@code W(A)} of the derivation.json ed25519 template {@code name}. */
+    public static byte[] pkEd(String name) {
         for (Map<String, Object> t : list(obj(load("derivation.json"), "templates"), "ed25519")) {
-            if (t.get("name").equals("solana")) {
+            if (t.get("name").equals(name)) {
                 return hex(t, "wei");
             }
         }
-        throw new IllegalStateException("derivation.json lacks ed25519 solana template");
+        throw new IllegalStateException("derivation.json lacks ed25519 " + name + " template");
+    }
+
+    /** {@code W(A)} of the derivation.json solana template. */
+    public static byte[] pkEdSolana() {
+        return pkEd("solana");
     }
 
     /** Wire path {@code m/44'/60'/0'/0/0} (the secp256k1 evm template). */
@@ -380,7 +399,9 @@ public final class Vecs {
             case "tweak.zeroKey" -> left32(tweakZeroKey());
             case "seed.masterPublicKey" -> seedMasterPublicKey();
             case "pk.secp.evm" -> pkSecpEvm();
+            case "pk.secp.depth5" -> pkSecp("depth-5");
             case "pk.ed.solana" -> pkEdSolana();
+            case "pk.ed.depth5" -> pkEd("depth-5");
             case "id.self" -> Ids.cardId(a);
             case "id.other1" -> otherId(a, 0x01);
             case "id.other2" -> otherId(a, 0x02);

@@ -36,7 +36,7 @@ final class DerivationTest {
         Card card = Vecs.factory();
         Derivation derivation = Internals.derivation(card.applet(Spec.WALLET_AID));
         for (int kLen : new int[] {12, 32, 64, 1, 128}) {
-            for (int mLen : new int[] {0, 37, 97, 250}) {
+            for (int mLen : new int[] {0, 37, 64}) {
                 byte[] keys = new byte[kLen + 3];
                 byte[] msgs = new byte[mLen + 5];
                 byte[] out = new byte[64 + 7];

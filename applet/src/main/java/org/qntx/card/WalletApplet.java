@@ -39,7 +39,7 @@ public final class WalletApplet extends Applet {
         wei = new Wei25519(mem);
         identity = new Identity(mem, state, secp);
         session = new Session(mem, state, secp, identity);
-        derivation = new Derivation(mem, session, secp, wei, modArith);
+        derivation = new Derivation(mem, state, session, secp, wei, modArith);
         ecdsa = new Ecdsa(mem, session, derivation, secp);
         bip340 = new Bip340(mem, session, derivation, secp, modArith);
         ed25519 = new Ed25519(mem, state, session, derivation, wei, modArith, identity);

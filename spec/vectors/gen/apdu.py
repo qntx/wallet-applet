@@ -97,15 +97,19 @@ SYMBOLS = {
     "seed.masterPublicKey": "response only, 33 bytes: compressed BIP-32 master public key of {seed} (derivation.json templates.masterPublicKey)",
     "masterPublicKey.any": "response only, 33 bytes: a compressed secp256k1 point (prefix 02 or 03, x on the curve); the value is random",
     "pk.secp.evm": "response only, 65 bytes: publicKey(33) ‖ chainCode(32) of m/44'/60'/0'/0/0 under {seed} (derivation.json templates)",
+    "pk.secp.depth5": "response only, 65 bytes: publicKey(33) ‖ chainCode(32) of m/0'/1'/2'/0/1 under {seed} (derivation.json templates)",
     "pk.ed.solana": "response only, 64 bytes: W(A) of m/44'/501'/0'/0' under {seed} (derivation.json templates)",
+    "pk.ed.depth5": "response only, 64 bytes: W(A) of m/0'/1'/2'/3'/4' under {seed} (derivation.json templates)",
     "digest": "32 bytes: a fixed SIGN_ECDSA digest (any value)",
     "message": "32 bytes: a fixed SIGN_BIP340 message (any value)",
     "tweak.bip86": "32 bytes: TaggedHash(\"TapTweak\", x(P)) (BIP-341) where P is the public key of m/86'/0'/0'/0/0 under {seed} (derivation.json templates btc-bip86)",
     "tweak.zeroKey": "32 bytes: n - d0' where d0' is the private key of m/86'/0'/0'/0/0 under {seed}, replaced by n - d0 when its public key has odd y (§12.2); the tweaked key d0' + t is 0 mod n",
     "sig.ecdsa.evm": "response only, 64 bytes: r ‖ s with r, s in [1, n-1], a valid ECDSA signature (§12.1, e = int({digest})) under the public key of m/44'/60'/0'/0/0 under {seed} (derivation.json templates evm); random nonce",
     "sig.ecdsa.bip84Account": "response only, 64 bytes: r ‖ s with r, s in [1, n-1], a valid ECDSA signature of {digest} under the public key of m/84'/0'/0' under {seed} (derivation.json templates btc-bip84-account); random nonce",
+    "sig.ecdsa.depth5": "response only, 64 bytes: r ‖ s with r, s in [1, n-1], a valid ECDSA signature of {digest} under the public key of m/0'/1'/2'/0/1 under {seed}; random nonce",
     "sig.bip340.bip86": "response only, 64 bytes: R_x ‖ s, a valid BIP-340 signature of {message} under the x-only output key x(P_even + int({tweak.bip86})·G) of m/86'/0'/0'/0/0 under {seed}; random aux",
     "sig.bip340.untweaked": "response only, 64 bytes: R_x ‖ s, a valid BIP-340 signature of {message} under x(P) where P is the public key of m/86'/0'/0'/0/0 under {seed}; random aux",
+    "sig.bip340.depth5": "response only, 64 bytes: R_x ‖ s, a valid BIP-340 signature of {message} under the x-only output key of m/0'/1'/2'/0/1 under {seed}; random aux",
     "wei.any": "response only, 64 bytes: X ‖ Y of a point on Wei25519 (§10.4) other than the base point; the nonce is random",
     "ed25519.S.any": "response only, 32 bytes: le32(S) with int_le(S) < l; S depends on the random nonce of the stream's begin",
     "peer.cert": "97 bytes: the certificate of {peer}, a second card personalized under ca1 (cert = A_peer ‖ Sign(ca1, \"qntx-card/v1/cert\" ‖ A_peer))",
@@ -185,6 +189,10 @@ PATH_SOLANA = "04" + "8000002c" + "800001f5" + "80000000" + "80000000"  # m/44'/
 PATH_SOLANA_SOFT = "04" + "8000002c" + "800001f5" + "80000000" + "00000000"  # m/44'/501'/0'/0
 PATH_BIP84_ACCOUNT = "03" + "80000054" + "80000000" + "80000000"  # m/84'/0'/0'
 PATH_BIP86 = "05" + "80000056" + "80000000" + "80000000" + "00000000" + "00000000"  # m/86'/0'/0'/0/0
+PATH_SHAPE5 = "05" + "80000000" + "80000001" + "80000002" + "00000000" + "00000001"  # m/0'/1'/2'/0/1
+PATH_ED5 = "05" + "80000000" + "80000001" + "80000002" + "80000003" + "80000004"  # m/0'/1'/2'/3'/4'
+PATH_NONCONFORMING5 = "05" + "8000002c" + "00000000" + "80000000" + "00000000" + "00000000"  # m/44'/0/0'/0/0
+DEPTH_SIX = "06" + "80000000" * 6
 DEPTH_EIGHT = "08" + "80000000" * 8
 # secp256k1 group order n and the largest 32-byte value, both rejected as tweaks (§12.2)
 ORDER_N = "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141"
@@ -476,11 +484,16 @@ COMMANDS = [
             case("length-long", "LOADED", "verified", "300000" + PATH_EVM + "00", True, "6700"),
             case("unverified", "LOADED", "open", "300000" + PATH_EVM, True, "6982"),
             case("depth-zero", "LOADED", "verified", "30000000", True, "6a80"),
+            case("depth-six", "LOADED", "verified", "300000" + DEPTH_SIX, True, "6a80"),
             case("depth-eight", "LOADED", "verified", "30000008" + "80000000" * 8, True, "6a80"),
+            case("shape-nonconforming", "LOADED", "verified", "300000" + PATH_NONCONFORMING5, True, "6a80"),
             case("ed25519-depth-zero", "LOADED", "verified", "30010000", True, "6a80"),
+            case("ed25519-depth-six", "LOADED", "verified", "300100" + DEPTH_SIX, True, "6a80"),
             case("ed25519-not-hardened", "LOADED", "verified", "300100" + PATH_SOLANA_SOFT, True, "6a80"),
             case("success-secp256k1", "LOADED", "verified", "300000" + PATH_EVM, True, "9000", "{pk.secp.evm}"),
+            case("success-shape-depth5", "LOADED", "verified", "300000" + PATH_SHAPE5, True, "9000", "{pk.secp.depth5}"),
             case("success-ed25519", "LOADED", "verified", "300100" + PATH_SOLANA, True, "9000", "{pk.ed.solana}"),
+            case("success-ed25519-depth5", "LOADED", "verified", "300100" + PATH_ED5, True, "9000", "{pk.ed.depth5}"),
         ],
     },
     {
@@ -498,10 +511,13 @@ COMMANDS = [
             case("length-long", "LOADED", "verified", "310000{digest}" + PATH_EVM + "00", True, "6700"),
             case("unverified", "LOADED", "open", "310000{digest}" + PATH_EVM, True, "6982"),
             case("depth-zero", "LOADED", "verified", "310000{digest}00", True, "6a80"),
+            case("depth-six", "LOADED", "verified", "310000{digest}" + DEPTH_SIX, True, "6a80"),
             case("depth-eight", "LOADED", "verified", "310000{digest}" + DEPTH_EIGHT, True, "6a80"),
+            case("shape-nonconforming", "LOADED", "verified", "310000{digest}" + PATH_NONCONFORMING5, True, "6a80"),
             # a non-hardened leaf (public derivation check) and a hardened leaf (k·G check)
             case("success-evm", "LOADED", "verified", "310000{digest}" + PATH_EVM, True, "9000", "{sig.ecdsa.evm}"),
             case("success-hardened-leaf", "LOADED", "verified", "310000{digest}" + PATH_BIP84_ACCOUNT, True, "9000", "{sig.ecdsa.bip84Account}"),
+            case("success-shape-depth5", "LOADED", "verified", "310000{digest}" + PATH_SHAPE5, True, "9000", "{sig.ecdsa.depth5}"),
         ],
     },
     {
@@ -519,12 +535,15 @@ COMMANDS = [
             case("unverified", "LOADED", "open", "320000{message}{tweak.bip86}" + PATH_BIP86, True, "6982"),
             # path before tweak: the tweak is also invalid here
             case("depth-zero", "LOADED", "verified", "320000{message}" + ORDER_N + "00", True, "6a80"),
+            case("depth-six", "LOADED", "verified", "320000{message}{tweak.bip86}" + DEPTH_SIX, True, "6a80"),
             case("depth-eight", "LOADED", "verified", "320000{message}{tweak.bip86}" + DEPTH_EIGHT, True, "6a80"),
+            case("shape-nonconforming", "LOADED", "verified", "320000{message}{tweak.bip86}" + PATH_NONCONFORMING5, True, "6a80"),
             case("tweak-n", "LOADED", "verified", "320000{message}" + ORDER_N + PATH_BIP86, True, "6a80"),
             case("tweak-max", "LOADED", "verified", "320000{message}" + MAX_32 + PATH_BIP86, True, "6a80"),
             case("tweaked-key-zero", "LOADED", "verified", "320000{message}{tweak.zeroKey}" + PATH_BIP86, True, "6a80"),
             case("success-bip86", "LOADED", "verified", "320000{message}{tweak.bip86}" + PATH_BIP86, True, "9000", "{sig.bip340.bip86}"),
             case("success-untweaked", "LOADED", "verified", "320000{message}" + "00" * 32 + PATH_BIP86, True, "9000", "{sig.bip340.untweaked}"),
+            case("success-shape-depth5", "LOADED", "verified", "320000{message}" + "00" * 32 + PATH_SHAPE5, True, "9000", "{sig.bip340.depth5}"),
         ],
     },
     {
@@ -546,9 +565,12 @@ COMMANDS = [
             case("update-no-stream", "LOADED", "verified", "330100aa", True, "6985"),
             case("finish-no-stream", "LOADED", "verified", "330200aa", True, "6985"),
             case("begin-depth-zero", "LOADED", "verified", "33000000", True, "6a80"),
+            case("begin-depth-six", "LOADED", "verified", "330000" + DEPTH_SIX, True, "6a80"),
             case("begin-depth-eight", "LOADED", "verified", "330000" + DEPTH_EIGHT, True, "6a80"),
+            case("begin-shape-nonconforming", "LOADED", "verified", "330000" + PATH_NONCONFORMING5, True, "6a80"),
             case("begin-not-hardened", "LOADED", "verified", "330000" + PATH_SOLANA_SOFT, True, "6a80"),
             case("begin-success", "LOADED", "verified", "330000" + PATH_SOLANA, True, "9000", "{wei.any}"),
+            case("begin-success-depth5", "LOADED", "verified", "330000" + PATH_ED5, True, "9000", "{wei.any}"),
             case("update-success", "LOADED", "streaming", "330100" + "00112233", True, "9000", ""),
             case("finish-success", "LOADED", "streaming", "330200" + "44556677", True, "9000", "{ed25519.S.any}"),
         ],

@@ -25,15 +25,19 @@
     "seed.masterPublicKey": "response only, 33 bytes: compressed BIP-32 master public key of {seed} (derivation.json templates.masterPublicKey)",
     "masterPublicKey.any": "response only, 33 bytes: a compressed secp256k1 point (prefix 02 or 03, x on the curve); the value is random",
     "pk.secp.evm": "response only, 65 bytes: publicKey(33) \u2016 chainCode(32) of m/44'/60'/0'/0/0 under {seed} (derivation.json templates)",
+    "pk.secp.depth5": "response only, 65 bytes: publicKey(33) \u2016 chainCode(32) of m/0'/1'/2'/0/1 under {seed} (derivation.json templates)",
     "pk.ed.solana": "response only, 64 bytes: W(A) of m/44'/501'/0'/0' under {seed} (derivation.json templates)",
+    "pk.ed.depth5": "response only, 64 bytes: W(A) of m/0'/1'/2'/3'/4' under {seed} (derivation.json templates)",
     "digest": "32 bytes: a fixed SIGN_ECDSA digest (any value)",
     "message": "32 bytes: a fixed SIGN_BIP340 message (any value)",
     "tweak.bip86": "32 bytes: TaggedHash(\"TapTweak\", x(P)) (BIP-341) where P is the public key of m/86'/0'/0'/0/0 under {seed} (derivation.json templates btc-bip86)",
     "tweak.zeroKey": "32 bytes: n - d0' where d0' is the private key of m/86'/0'/0'/0/0 under {seed}, replaced by n - d0 when its public key has odd y (\u00a712.2); the tweaked key d0' + t is 0 mod n",
     "sig.ecdsa.evm": "response only, 64 bytes: r \u2016 s with r, s in [1, n-1], a valid ECDSA signature (\u00a712.1, e = int({digest})) under the public key of m/44'/60'/0'/0/0 under {seed} (derivation.json templates evm); random nonce",
     "sig.ecdsa.bip84Account": "response only, 64 bytes: r \u2016 s with r, s in [1, n-1], a valid ECDSA signature of {digest} under the public key of m/84'/0'/0' under {seed} (derivation.json templates btc-bip84-account); random nonce",
+    "sig.ecdsa.depth5": "response only, 64 bytes: r \u2016 s with r, s in [1, n-1], a valid ECDSA signature of {digest} under the public key of m/0'/1'/2'/0/1 under {seed}; random nonce",
     "sig.bip340.bip86": "response only, 64 bytes: R_x \u2016 s, a valid BIP-340 signature of {message} under the x-only output key x(P_even + int({tweak.bip86})\u00b7G) of m/86'/0'/0'/0/0 under {seed}; random aux",
     "sig.bip340.untweaked": "response only, 64 bytes: R_x \u2016 s, a valid BIP-340 signature of {message} under x(P) where P is the public key of m/86'/0'/0'/0/0 under {seed}; random aux",
+    "sig.bip340.depth5": "response only, 64 bytes: R_x \u2016 s, a valid BIP-340 signature of {message} under the x-only output key of m/0'/1'/2'/0/1 under {seed}; random aux",
     "wei.any": "response only, 64 bytes: X \u2016 Y of a point on Wei25519 (\u00a710.4) other than the base point; the nonce is random",
     "ed25519.S.any": "response only, 32 bytes: le32(S) with int_le(S) < l; S depends on the random nonce of the stream's begin",
     "peer.cert": "97 bytes: the certificate of {peer}, a second card personalized under ca1 (cert = A_peer \u2016 Sign(ca1, \"qntx-card/v1/cert\" \u2016 A_peer))",
@@ -764,6 +768,14 @@
           "sw": "6a80"
         },
         {
+          "name": "depth-six",
+          "life": "LOADED",
+          "session": "verified",
+          "apdu": "30000006800000008000000080000000800000008000000080000000",
+          "inner": true,
+          "sw": "6a80"
+        },
+        {
           "name": "depth-eight",
           "life": "LOADED",
           "session": "verified",
@@ -772,10 +784,26 @@
           "sw": "6a80"
         },
         {
+          "name": "shape-nonconforming",
+          "life": "LOADED",
+          "session": "verified",
+          "apdu": "300000058000002c00000000800000000000000000000000",
+          "inner": true,
+          "sw": "6a80"
+        },
+        {
           "name": "ed25519-depth-zero",
           "life": "LOADED",
           "session": "verified",
           "apdu": "30010000",
+          "inner": true,
+          "sw": "6a80"
+        },
+        {
+          "name": "ed25519-depth-six",
+          "life": "LOADED",
+          "session": "verified",
+          "apdu": "30010006800000008000000080000000800000008000000080000000",
           "inner": true,
           "sw": "6a80"
         },
@@ -797,6 +825,15 @@
           "response": "{pk.secp.evm}"
         },
         {
+          "name": "success-shape-depth5",
+          "life": "LOADED",
+          "session": "verified",
+          "apdu": "300000058000000080000001800000020000000000000001",
+          "inner": true,
+          "sw": "9000",
+          "response": "{pk.secp.depth5}"
+        },
+        {
           "name": "success-ed25519",
           "life": "LOADED",
           "session": "verified",
@@ -804,6 +841,15 @@
           "inner": true,
           "sw": "9000",
           "response": "{pk.ed.solana}"
+        },
+        {
+          "name": "success-ed25519-depth5",
+          "life": "LOADED",
+          "session": "verified",
+          "apdu": "300100058000000080000001800000028000000380000004",
+          "inner": true,
+          "sw": "9000",
+          "response": "{pk.ed.depth5}"
         }
       ]
     },
@@ -884,10 +930,26 @@
           "sw": "6a80"
         },
         {
+          "name": "depth-six",
+          "life": "LOADED",
+          "session": "verified",
+          "apdu": "310000{digest}06800000008000000080000000800000008000000080000000",
+          "inner": true,
+          "sw": "6a80"
+        },
+        {
           "name": "depth-eight",
           "life": "LOADED",
           "session": "verified",
           "apdu": "310000{digest}088000000080000000800000008000000080000000800000008000000080000000",
+          "inner": true,
+          "sw": "6a80"
+        },
+        {
+          "name": "shape-nonconforming",
+          "life": "LOADED",
+          "session": "verified",
+          "apdu": "310000{digest}058000002c00000000800000000000000000000000",
           "inner": true,
           "sw": "6a80"
         },
@@ -908,6 +970,15 @@
           "inner": true,
           "sw": "9000",
           "response": "{sig.ecdsa.bip84Account}"
+        },
+        {
+          "name": "success-shape-depth5",
+          "life": "LOADED",
+          "session": "verified",
+          "apdu": "310000{digest}058000000080000001800000020000000000000001",
+          "inner": true,
+          "sw": "9000",
+          "response": "{sig.ecdsa.depth5}"
         }
       ]
     },
@@ -988,10 +1059,26 @@
           "sw": "6a80"
         },
         {
+          "name": "depth-six",
+          "life": "LOADED",
+          "session": "verified",
+          "apdu": "320000{message}{tweak.bip86}06800000008000000080000000800000008000000080000000",
+          "inner": true,
+          "sw": "6a80"
+        },
+        {
           "name": "depth-eight",
           "life": "LOADED",
           "session": "verified",
           "apdu": "320000{message}{tweak.bip86}088000000080000000800000008000000080000000800000008000000080000000",
+          "inner": true,
+          "sw": "6a80"
+        },
+        {
+          "name": "shape-nonconforming",
+          "life": "LOADED",
+          "session": "verified",
+          "apdu": "320000{message}{tweak.bip86}058000002c00000000800000000000000000000000",
           "inner": true,
           "sw": "6a80"
         },
@@ -1036,6 +1123,15 @@
           "inner": true,
           "sw": "9000",
           "response": "{sig.bip340.untweaked}"
+        },
+        {
+          "name": "success-shape-depth5",
+          "life": "LOADED",
+          "session": "verified",
+          "apdu": "320000{message}0000000000000000000000000000000000000000000000000000000000000000058000000080000001800000020000000000000001",
+          "inner": true,
+          "sw": "9000",
+          "response": "{sig.bip340.depth5}"
         }
       ]
     },
@@ -1156,10 +1252,26 @@
           "sw": "6a80"
         },
         {
+          "name": "begin-depth-six",
+          "life": "LOADED",
+          "session": "verified",
+          "apdu": "33000006800000008000000080000000800000008000000080000000",
+          "inner": true,
+          "sw": "6a80"
+        },
+        {
           "name": "begin-depth-eight",
           "life": "LOADED",
           "session": "verified",
           "apdu": "330000088000000080000000800000008000000080000000800000008000000080000000",
+          "inner": true,
+          "sw": "6a80"
+        },
+        {
+          "name": "begin-shape-nonconforming",
+          "life": "LOADED",
+          "session": "verified",
+          "apdu": "330000058000002c00000000800000000000000000000000",
           "inner": true,
           "sw": "6a80"
         },
@@ -1176,6 +1288,15 @@
           "life": "LOADED",
           "session": "verified",
           "apdu": "330000048000002c800001f58000000080000000",
+          "inner": true,
+          "sw": "9000",
+          "response": "{wei.any}"
+        },
+        {
+          "name": "begin-success-depth5",
+          "life": "LOADED",
+          "session": "verified",
+          "apdu": "330000058000000080000001800000028000000380000004",
           "inner": true,
           "sw": "9000",
           "response": "{wei.any}"

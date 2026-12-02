@@ -9,17 +9,15 @@ import javacard.security.MessageDigest;
 
 /**
  * SIGN_BIP340 (§9.10, §12.2): BIP-340 "Default Signing" with the BIP-341 tweak — {@code d₀} from
- * {@link Derivation}, parity-normalized, tweaked, the nonce hedged with 32 random bytes, the secret
- * product {@code e·d} recombined masked per §16.2 item 7, and the signature self-verified ({@code
- * s·G − e·Q = R}, §16.2 item 6) before output.
+ * the first derivation, parity-normalized, tweaked, the nonce hedged with 32 random bytes, the
+ * secret product {@code e·d} recombined masked per §16.2 item 7, and the output bytes self-verified
+ * against the second derivation's internal key.
  *
- * <p>Scratch layout: {@code P[0..65)} {@code P}/{@code P_even}, then {@code R}; {@code P[65..130)}
- * {@code Q}, then the self-verify point {@code V}; {@code N[0..65)} the self-verify's {@code T =
- * c·Q}; {@code H[0..32)} {@code d}, then {@code mulMasked}'s {@code tmp}; {@code H[32..64)} {@code
- * k'}; {@code H[64..96)} {@code t_aux}, then {@code e}/{@code c}; {@code H[96..128)} {@code aux},
- * then share {@code s₁}; {@code H[128..160)} share {@code s₂}; {@code H[160..192)} {@code s}.
- * {@link Mem#W} belongs to {@link ModArith} throughout; every secret slot is wiped by {@link
- * Mem#wipeScratch} on every path.
+ * <p>Scratch layout: {@code P[0..65)} the internal key {@code P}, then the output-verify point
+ * {@code V}; {@code P[65..130)} {@code Q}; {@code N[0..65)} the self-verify's {@code T = c·Q};
+ * {@code H[0..32)} {@code d}, then {@code mulMasked}'s {@code tmp}; {@code H[32..64)} {@code k'};
+ * {@code H[64..96)} {@code t_aux}, then {@code e}/{@code c}; {@code H[96..128)} {@code aux}, then
+ * share {@code s₁}; {@code H[128..160)} share {@code s₂}; {@code H[160..192)} {@code s}.
  */
 final class Bip340 {
     private final Mem mem;
@@ -45,13 +43,20 @@ final class Bip340 {
         byte[] h = mem.H;
         byte[] p = mem.P;
         byte[] n = mem.N;
+        byte[] n2 = mem.N2;
+        short base = ISO7816.OFFSET_CDATA + 3;
         short tweakOff = (short) (dataOff + 32);
         derivation.derive(buf, Derivation.CURVE_SECP, (short) (dataOff + 64));
+        derivation.deriveCheck(buf, Derivation.CURVE_SECP, (short) (base + 64));
+        derivation.checkLeaf();
         Util.arrayCopy(n, (short) 0, h, (short) 0, (short) 32); // d₀
-        secp.mul(n, (short) 0, Secp256k1.G, (short) 0, p, (short) 0);
+        secp.mul(n2, (short) 0, Secp256k1.G, (short) 0, p, (short) 0);
         secp.wipeScalar();
+        // the signing tweak copy is loaded through the handler offset; Q's copy below uses the
+        // literal offset, so a parameter fault cannot feed both instances from one read
+        Util.arrayCopy(buf, tweakOff, n, (short) 32, (short) 32);
         // §9.10 data checks after the path checks: t < n, then the tweaked key ≠ 0
-        if (modArith.below(ModArith.MOD_N, buf, tweakOff) != Const.CHECK_OK) {
+        if (modArith.below(ModArith.MOD_N, n, (short) 32) != Const.CHECK_OK) {
             ISOException.throwIt(ISO7816.SW_WRONG_DATA);
         }
         // §12.2: odd y(P) negates both d₀ (mod n) and y (mod p) — the BIP-341 internal key
@@ -61,15 +66,15 @@ final class Bip340 {
             modArith.negate(ModArith.MOD_N, h, (short) 0);
             modArith.negate(ModArith.MOD_P, p, (short) 33);
         }
-        modArith.addMod(ModArith.MOD_N, h, (short) 0, buf, tweakOff, h, (short) 0);
+        modArith.addMod(ModArith.MOD_N, h, (short) 0, n, (short) 32, h, (short) 0);
         if (Bytes.isZero(h, (short) 0, (short) 32) == Const.CHECK_OK) {
             ISOException.throwIt(ISO7816.SW_WRONG_DATA);
         }
-        if (Bytes.isZero(buf, tweakOff, (short) 32) == Const.CHECK_OK) {
+        if (Bytes.isZero(buf, (short) (base + 32), (short) 32) == Const.CHECK_OK) {
             // t = 0 signs with the even internal key; PACE_GM never gets a zero scalar
             Util.arrayCopy(p, (short) 0, p, (short) 65, Const.POINT_LEN);
         } else {
-            secp.mulAdd(buf, tweakOff, p, (short) 0, p, (short) 65);
+            secp.mulAdd(buf, (short) (base + 32), p, (short) 0, p, (short) 65);
         }
         // BIP-340 Sign's own negation: parity of the tweaked Q = d·G, not of P. The
         // self-verify's T = c·Q' needs the even point too, so y flips with the scalar
@@ -94,7 +99,7 @@ final class Bip340 {
         mem.sha256.update(h, (short) 64, (short) 32);
         mem.sha256.update(p, (short) 66, (short) 32);
         mem.sha256.doFinal(buf, dataOff, (short) 32, h, (short) 32);
-        // run 2 loads every input itself. N[0..96) is dead between the d₀ copy and the
+        // run 2 loads every input itself. N[0..96) is dead between the d₀/tweak copies and the
         // self-verify's T = c·Q; P[0..32) is dead between Q and R, so the public-input hash
         // can use it without another scratch array.
         tagged(Const.TAG_AUX);
@@ -148,17 +153,6 @@ final class Bip340 {
                 (short) 128,
                 (short) 160,
                 (short) 0);
-        // self-verify (§16.2 item 6): V = s·G − e·Q must equal R, even y — checked twice
-        modArith.negate(ModArith.MOD_N, h, (short) 64); // c = n − e; e ∈ [1, n−1]
-        secp.mul(h, (short) 64, p, (short) 65, n, (short) 0);
-        secp.wipeScalar();
-        secp.mulAdd(h, (short) 160, n, (short) 0, p, (short) 65);
-        if (verifyPoint(p) != Const.CHECK_OK) {
-            ISOException.throwIt(Const.SW_FAULT);
-        }
-        if (verifyPoint(p) != Const.CHECK_OK) {
-            ISOException.throwIt(Const.SW_FAULT);
-        }
         // the guarded check, evaluated twice, immediately before the output (§16.2 item 4);
         // the second evaluation reads the shadow word
         if (session.verified() != Const.VERIFIED_YES) {
@@ -167,8 +161,32 @@ final class Bip340 {
         if (session.verifiedShadow() != Const.VERIFIED_YES) {
             ISOException.throwIt(Const.SW_FAULT);
         }
+        // I.1: only s survives in H when the response bytes are assembled
+        Bytes.wipe(h, (short) 0, (short) 160);
+        // the response overwrites the plaintext message in the shared APDU buffer, so the
+        // literal-offset message load is taken into H before the response copy
+        Util.arrayCopy(buf, base, h, (short) 0, (short) 32);
         Util.arrayCopy(p, (short) 1, buf, (short) 0, (short) 32);
         Util.arrayCopy(h, (short) 160, buf, (short) 32, (short) 32);
+        // I.3: recompute e′ over the output R_x, x(Q) and the independently loaded message, then
+        // verify the s bytes that leave the card: V = s·G − e′·Q, twice
+        tagged(Const.TAG_CHALLENGE);
+        mem.sha256.update(buf, (short) 0, (short) 32);
+        mem.sha256.update(p, (short) 66, (short) 32);
+        mem.sha256.doFinal(h, (short) 0, (short) 32, h, (short) 64);
+        if (modArith.reduce(ModArith.MOD_N, h, (short) 64) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        modArith.negate(ModArith.MOD_N, h, (short) 64); // c′ = n − e′
+        secp.mul(h, (short) 64, p, (short) 65, n, (short) 0);
+        secp.wipeScalar();
+        secp.mulAdd(buf, (short) 32, n, (short) 0, p, (short) 0);
+        if (verifyPoint(p, buf) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        if (verifyPoint(p, buf) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         return (short) 64;
     }
 
@@ -181,13 +199,13 @@ final class Bip340 {
     }
 
     /**
-     * The self-verify check {@code x(V) = x(R)} (constant time) and {@code y(V)} even; {@code V} at
-     * {@code p[65..130)}, {@code R} at {@code p[0..65)}. Coded result.
+     * The output self-verify check {@code x(V) = buf[0..32)} (constant time) and {@code y(V)} even;
+     * {@code V} is at {@code p[0..65)}. Coded result.
      */
-    private short verifyPoint(byte[] p) {
+    private short verifyPoint(byte[] p, byte[] buf) {
         short r = Const.CHECK_FAIL;
-        if (Bytes.equal(p, (short) 66, p, (short) 1, (short) 32) == Const.CHECK_OK
-                && (p[129] & 1) == 0) {
+        if (Bytes.equal(p, (short) 1, buf, (short) 0, (short) 32) == Const.CHECK_OK
+                && (p[64] & 1) == 0) {
             r = Const.CHECK_OK;
         }
         return r;

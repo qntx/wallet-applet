@@ -11,7 +11,7 @@ final class Const {
     private Const() {}
 
     /** Maximum valid derivation depth of §9.2. */
-    static final byte MAX_DEPTH = 7;
+    static final byte MAX_DEPTH = 5;
 
     /** Proprietary class byte of every command after SELECT (§2). */
     static final byte CLA = (byte) 0x80;

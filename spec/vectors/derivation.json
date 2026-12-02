@@ -464,20 +464,12 @@
         "publicKey": "02b5011c8aaa6762baab7b1b343aff395af29dc1cf96a3406d752a766911e0bd1d"
       },
       {
-        "name": "btc-bip48",
-        "path": "m/48'/0'/0'/2'/0/0",
-        "wire": "06800000308000000080000000800000020000000000000000",
-        "privateKey": "46b584b1cff19d22c2afaa3cf41068ef2925b84e0b795b290ac44456f3f825fa",
-        "chainCode": "1804a012f914c7a02a5dce8c48d2012b807e3963ba1a8cdfd914477aa94b25dd",
-        "publicKey": "03dcfa6867746a6cfce3d3718b5f1310b6b6d49e01b77781d4f1f5f0b5f487a899"
-      },
-      {
-        "name": "depth-7",
-        "path": "m/0/1'/2/3'/4/5'/6",
-        "wire": "0700000000800000010000000280000003000000048000000500000006",
-        "privateKey": "55e51e7992120fdc1d2cbf5fef1706f9fd623656e81ee694ea030ec8002d54c2",
-        "chainCode": "c346aeaf8f4c0221bd8e047e7149c2c8875d7c54575e1d8c699539aa9659ee64",
-        "publicKey": "03598f74071c335483b4a92bca53eb99e87d1aaeb9e2fa939bbf5aea6c35d4a5b2"
+        "name": "depth-5",
+        "path": "m/0'/1'/2'/0/1",
+        "wire": "058000000080000001800000020000000000000001",
+        "privateKey": "8e47fbeda313c8c96c6a93a4a2afd233d777059ed403eb4dca40c487026aa24b",
+        "chainCode": "844dcedf6fdd1a59fc9667bac3bb78dd6129d7eb54711bca297fa1c8377922be",
+        "publicKey": "031bf6693f4de07fdb8049aa7d89ece7f275c997f8ba3ca05325ea08ac4e0671ac"
       }
     ],
     "ed25519": [
@@ -500,13 +492,13 @@
         "wei": "2e4089f2e678db19c93f79af7954c9690e47b8c7ee36cf54365cb30552d5d99d502332a0e82e35dc2f14c456f63f817220b89f7d2930a66b71d3b68a1bafa98c"
       },
       {
-        "name": "depth-7",
-        "path": "m/0'/1'/2'/3'/4'/5'/6'",
-        "wire": "0780000000800000018000000280000003800000048000000580000006",
-        "privateKey": "6ef7b0a6c6d988ce3045265111f32c073d519b029df66aa0b98cb411ef920de1",
-        "chainCode": "f5ac63a607afda6097771aab627334c4de8e05c5983d0c2c2116c65882160435",
-        "publicKey": "c5789080f2a127e14a554a9efa08498a9eee93ff6948313f572af925fd4f9cab",
-        "wei": "2894a6d7b34aa7165f5b532107a99f7808ae84f7e9709f0f87e7bf1db7c21a4f274f82f78139c8864f3a70c76b3181efb4630e12cb3cd1f16b1e4b16df5938ef"
+        "name": "depth-5",
+        "path": "m/0'/1'/2'/3'/4'",
+        "wire": "058000000080000001800000028000000380000004",
+        "privateKey": "2a06d9d4c5164165edb45f28b44716aaff9c143378e03e0ef380dec38e8175cc",
+        "chainCode": "ba37ee1a94318d25748fa8bfb22568d93143300f4232a0920b5746b5bc3fe594",
+        "publicKey": "f1b8f9c1f92ad6f854bc1fdc7306c720a80a2914bc468bbd0b6d452597db4f5a",
+        "wei": "52ecb2b97710dc8a33b69011da3ba513811b4f246f12152517eec7229373357a14aa7f6e9459f5b498db5e7f61507dd40b854e774b4e6f816d2509edb2ee6502"
       }
     ]
   },

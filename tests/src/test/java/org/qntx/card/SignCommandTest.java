@@ -315,10 +315,9 @@ final class SignCommandTest {
         System.arraycopy(Vecs.tweakBip86(), 0, data, 32, 32);
         System.arraycopy(Vecs.pathSecpEvm(), 0, data, 64, Vecs.pathSecpEvm().length);
         assertEquals(0x9000, inner(0x32, 0, data).sw());
-        // x(V) == x(R) is a Bytes.equal the self-check evaluates twice; the record's
-        // tag check is calls 1-2 and the cold derive's cache-path compare is call 3,
-        // so the first self-check read is 4
-        Fault.arm("Bytes.equal", 4, Const.CHECK_FAIL);
+        // x(V) == x(R) is a Bytes.equal the self-check evaluates twice; session, cache,
+        // fingerprint, leaf, nonce and public-input comparisons take the first eight reads
+        Fault.arm("Bytes.equal", 9, Const.CHECK_FAIL);
         assertEquals(0x6F00, inner(0x32, 0, data).sw());
     }
 

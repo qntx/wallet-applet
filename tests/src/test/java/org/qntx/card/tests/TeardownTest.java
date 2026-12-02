@@ -35,9 +35,9 @@ final class TeardownTest {
         assertArrayEquals(new byte[130], Internals.pBytes(applet), "Mem.P not wiped");
         assertArrayEquals(new byte[256], Internals.wBytes(applet), "Mem.W not wiped");
         assertArrayEquals(new byte[64], Internals.seedBytes(applet), "seed not wiped");
-        assertArrayEquals(new byte[154], Internals.secpCacheBytes(applet), "secpCache not wiped");
+        assertArrayEquals(new byte[114], Internals.secpCacheBytes(applet), "secpCache not wiped");
         assertArrayEquals(new byte[194], Internals.edStreamBytes(applet), "edStream not wiped");
-        assertArrayEquals(new byte[89], Internals.edCacheBytes(applet), "edCache not wiped");
+        assertArrayEquals(new byte[81], Internals.edCacheBytes(applet), "edCache not wiped");
         // the pending-transfer state of §9.14 (kTe, kTm, sender) dies with the session too;
         // rule B randomises the keys and then clearKey()s them (§16.2 item 4)
         assertFalse(

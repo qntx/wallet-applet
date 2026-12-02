@@ -14,6 +14,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.bouncycastle.math.ec.ECPoint;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
@@ -48,6 +49,8 @@ final class TimingRealCardTest {
     private static final long INIT_STEP_LIMIT_NS = 500_000_000L;
     private static final int RUNS = 20;
     private static final int TRANSFER_RUNS = 10;
+
+    private record ParityInput(byte[] wire, byte[] tweak, String path) {}
 
     private record Row(String name, List<Long> nanos) {
         double median() {
@@ -102,18 +105,63 @@ final class TimingRealCardTest {
     private static final byte[] SECP_MAX = depthPath(org.qntx.card.host.Paths.MAX_DEPTH, false);
     private static final byte[] ED_MAX = depthPath(org.qntx.card.host.Paths.MAX_DEPTH, true);
 
-    /** depth u32 indices 0..depth−1, optionally every index hardened — the worst-case shapes. */
-    private static byte[] depthPath(int depth, boolean hardened) {
+    /**
+     * Depth-u32 indices 0..depth−1 in the worst allowed §9.2 shape: for secp256k1 every index
+     * before the last two is hardened; ed25519 is always all-hardened.
+     */
+    private static byte[] depthPath(int depth, boolean ed25519) {
+        return depthPath(depth, ed25519, depth - 1);
+    }
+
+    /** {@link #depthPath(int, boolean)} with a selectable last index for the parity search. */
+    private static byte[] depthPath(int depth, boolean ed25519, int last) {
         byte[] out = new byte[1 + 4 * depth];
         out[0] = (byte) depth;
         for (int i = 0; i < depth; i++) {
-            long v = (hardened ? 0x80000000L : 0) + i;
+            boolean hard = ed25519 || i < depth - 2;
+            long v = (hard ? 0x80000000L : 0) + (i == depth - 1 ? last : i);
             out[1 + 4 * i] = (byte) (v >>> 24);
             out[2 + 4 * i] = (byte) (v >>> 16);
             out[3 + 4 * i] = (byte) (v >>> 8);
             out[4 + 4 * i] = (byte) v;
         }
         return out;
+    }
+
+    /**
+     * Searches the non-hardened last index and a small positive tweak host-side for y(P) odd and
+     * y(Q) odd — the parity pair with the most conditional work in the BIP-340 row.
+     */
+    private static ParityInput oddOddInput(int depth) {
+        for (int last = 0; last < 1024; last++) {
+            byte[] wire = depthPath(depth, false, last);
+            String path = org.qntx.card.host.Paths.format(wire);
+            byte[] pub =
+                    org.qntx.card.host.Crypto.decompress(
+                            org.qntx.card.host.Bip32.derive(Vecs.seed(), path).publicKey());
+            if ((pub[64] & 1) == 0) {
+                continue;
+            }
+            ECPoint point =
+                    org.qntx.card.host.Crypto.DOMAIN.getCurve().decodePoint(pub).normalize();
+            if (point.getAffineYCoord().toBigInteger().testBit(0)) {
+                point = point.negate();
+            }
+            for (int t = 1; t < 1024; t++) {
+                ECPoint q =
+                        point.add(org.qntx.card.host.Crypto.G.multiply(BigInteger.valueOf(t)))
+                                .normalize();
+                if (q.getAffineYCoord().toBigInteger().testBit(0)) {
+                    byte[] tweak = new byte[32];
+                    tweak[28] = (byte) (t >>> 24);
+                    tweak[29] = (byte) (t >>> 16);
+                    tweak[30] = (byte) (t >>> 8);
+                    tweak[31] = (byte) t;
+                    return new ParityInput(wire, tweak, path);
+                }
+            }
+        }
+        throw new IllegalStateException("no odd/odd parity input found for depth " + depth);
     }
 
     @Test
@@ -324,7 +372,7 @@ final class TimingRealCardTest {
 
     /**
      * Optional cold depth sweep for the §7 maximum-depth decision, enabled by {@code
-     * -PrealCardDepthSweep}: depths 5..MAX_DEPTH, n = 10, maxima reported with every other row.
+     * -PrealCardDepthSweep}: depths 1..MAX_DEPTH, n = 10, maxima reported with every other row.
      */
     @Test
     @Order(3)
@@ -342,9 +390,10 @@ final class TimingRealCardTest {
         byte[] tweak = new byte[32];
         tweak[31] = 1;
         Session s = Fixture.verified();
-        for (int depth = 5; depth <= org.qntx.card.host.Paths.MAX_DEPTH; depth++) {
+        for (int depth = 1; depth <= org.qntx.card.host.Paths.MAX_DEPTH; depth++) {
             byte[] secp = depthPath(depth, false);
             byte[] ed = depthPath(depth, true);
+            ParityInput oddOdd = oddOddInput(depth);
             for (int i = 0; i < 10; i++) {
                 cold(s);
                 publicKey(s, "sweep secp d" + depth, secp, 0);
@@ -353,13 +402,17 @@ final class TimingRealCardTest {
                 cold(s);
                 signEcdsa(s, "sweep d" + depth, secp);
                 cold(s);
-                signBip340(s, "sweep tweak d" + depth, tweak, secp);
+                signBip340(s, "sweep oddodd d" + depth, oddOdd.tweak(), oddOdd.wire());
                 cold(s);
                 signBip340(s, "sweep t0 d" + depth, new byte[32], secp);
                 cold(s);
                 signEd(s, 64, "sweep d" + depth + " cold", encodedA, ed);
             }
         }
+        byte[] depth6 = depthPath(6, false);
+        byte[] nonconforming = Vecs.unhex("058000000000000001800000020000000300000004");
+        assertEquals(0x6A80, Fixture.cmd(s, 0x30, 0, 0, depth6).sw(), "depth 6 is refused");
+        assertEquals(0x6A80, Fixture.cmd(s, 0x30, 0, 0, nonconforming).sw(), "shape is enforced");
         s.close();
     }
 

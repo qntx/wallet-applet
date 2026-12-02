@@ -149,12 +149,12 @@ final class Ed25519Doc {
                         Vec.det("ed25519/max-counter/message", 32)));
         out.add(
                 signCase(
-                        "depth-7",
-                        "m/0'/1'/2'/3'/4'/5'/6'",
+                        "depth-5",
+                        "m/0'/1'/2'/3'/4'",
                         card1,
-                        7L,
-                        Vec.det("ed25519/depth-7/zr"),
-                        Vec.det("ed25519/depth-7/message", 100)));
+                        5L,
+                        Vec.det("ed25519/depth-5/zr"),
+                        Vec.det("ed25519/depth-5/message", 100)));
         return out;
     }
 
