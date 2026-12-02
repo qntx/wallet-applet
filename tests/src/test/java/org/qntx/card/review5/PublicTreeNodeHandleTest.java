@@ -3,7 +3,6 @@
 package org.qntx.card.review5;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
@@ -33,8 +32,7 @@ final class PublicTreeNodeHandleTest {
             Map<String, String> v = r.values();
             assertEquals(0, r.exit(), r.out());
             assertEquals("true", v.get("CONTROL_EQ_HOST"), r.out());
-            assertEquals("9", v.get("HANDLE_CANDIDATES"), r.out());
-            assertTrue(Integer.parseInt(v.get("PUBLIC_MATCH_COUNT")) > 0, r.out());
+            assertEquals("0", v.get("PUBLIC_MATCH_COUNT"), r.out());
         }
     }
 

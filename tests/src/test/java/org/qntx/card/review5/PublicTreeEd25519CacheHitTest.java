@@ -3,6 +3,7 @@
 package org.qntx.card.review5;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -24,9 +25,9 @@ final class PublicTreeEd25519CacheHitTest {
             Map<String, String> v = r.values();
             assertEquals(0, r.exit(), r.out());
             assertEquals("true", v.get("CONTROL_EQ_HOST"), r.out());
-            assertEquals("9000", v.get("SW"), r.out());
+            assertNotEquals("9000", v.get("SW"), r.out());
             assertEquals("false", v.get("OUT_EQ_HONEST"), r.out());
-            assertEquals("true", v.get("OUT_EQ_PUBLIC_TREE"), r.out());
+            assertEquals("false", v.get("OUT_EQ_PUBLIC_TREE"), r.out());
         }
     }
 

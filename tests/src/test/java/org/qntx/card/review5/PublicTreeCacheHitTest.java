@@ -3,6 +3,7 @@
 package org.qntx.card.review5;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -25,11 +26,11 @@ final class PublicTreeCacheHitTest {
             Map<String, String> v = r.values();
             assertEquals(0, r.exit(), r.out());
             assertEquals("true", v.get("CONTROL_EQ_HOST"), r.out());
-            assertEquals("9000", v.get("SW"), r.out());
+            assertNotEquals("9000", v.get("SW"), r.out());
             assertEquals("false", v.get("OUT_EQ_HONEST"), r.out());
-            assertEquals("true", v.get("OUT_EQ_PUBLIC_TREE"), r.out());
-            assertEquals("true", v.get("ATTACKER_KEY_MATCHES"), r.out());
-            assertEquals("true", v.get("USER_CANNOT_SPEND"), r.out());
+            assertEquals("false", v.get("OUT_EQ_PUBLIC_TREE"), r.out());
+            assertEquals("false", v.get("ATTACKER_KEY_MATCHES"), r.out());
+            assertEquals("false", v.get("USER_CANNOT_SPEND"), r.out());
         }
     }
 
@@ -80,7 +81,10 @@ final class PublicTreeCacheHitTest {
         }
         System.out.println("ATTACKER_KEY_MATCHES=" + attackerMatches);
 
-        Session5.R5 sig = card.signEcdsa(PublicTree5.DIGEST, PublicTree5.ADDRESS);
+        Session5.R5 sig = new Session5.R5(0, null);
+        if (out.sw() == 0x9000) {
+            sig = card.signEcdsa(PublicTree5.DIGEST, PublicTree5.ADDRESS);
+        }
         H5.Node honestAddress = PublicTree5.honestSecp(PublicTree5.ADDRESS);
         byte[] honestAddressPub = PublicTree5.pubOfPrivate(honestAddress);
         boolean sigHonest = PublicTree5.signature(honestAddressPub, sig);

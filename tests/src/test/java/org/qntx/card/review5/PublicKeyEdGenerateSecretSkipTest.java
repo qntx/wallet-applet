@@ -3,6 +3,7 @@
 package org.qntx.card.review5;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import java.util.Arrays;
 import java.util.Map;
@@ -25,10 +26,13 @@ final class PublicKeyEdGenerateSecretSkipTest {
             Poc5.saveEvidence(getClass().getSimpleName() + "-" + semantics, r.out());
             Map<String, String> v = r.values();
             assertEquals(0, r.exit(), r.out());
-            assertEquals("9000", v.get("SW"), r.out());
-            assertEquals("true", v.get("BYTE0_FOUND"), r.out());
-            assertEquals("true", v.get("KEY_EQ_HOST"), r.out());
-            assertEquals("true", v.get("FORGE_BC_VERIFIES"), r.out());
+            assertNotEquals("9000", v.get("SW"), r.out());
+            assertEquals("false", v.get("BYTE0_FOUND"), r.out());
+            assertEquals("false", v.get("KEY_EQ_HOST"), r.out());
+            assertEquals("false", v.get("FORGE_BC_VERIFIES"), r.out());
+            for (int which = 1; which <= 2; which++) {
+                assertEquals("false", v.get("OCC" + which + "_LEAKS_KEY"), r.out());
+            }
         }
     }
 
@@ -91,11 +95,38 @@ final class PublicKeyEdGenerateSecretSkipTest {
                 forgery != null && SecretLeak5.bcEdVerify(honestEnc, SecretLeak5.MESSAGE, forgery);
         System.out.println("FORGE_BC_VERIFIES=" + verifies);
 
-        probe(card, site, "SKIP", -1, hostLeaf.k());
-        probe(card, site, "FORCE0", 0, hostLeaf.k());
-        probe(card, site, "FORCE65", 65, hostLeaf.k());
-        probe(card, site, "FORCE_CHECK_FAIL", 23205, hostLeaf.k());
-        probe(card, site, "FORCE_CHECK_OK", 26214, hostLeaf.k());
+        System.out.println("OCCURRENCES=2");
+        for (int which = 1; which <= 2; which++) {
+            Session5 occurrenceCard = PublicTree5.provisioned(ca, "OCC" + which);
+            Fault.reset();
+            Fault.armSite(site.key(), which, Fault.SITE_SKIP);
+            Session5.R5 occurrence = occurrenceCard.publicKey(1, SecretLeak5.ED_ACCOUNT);
+            Fault.reset();
+            boolean leaks =
+                    occurrence.data() != null
+                            && occurrence.data().length == 64
+                            && Arrays.equals(
+                                    Arrays.copyOfRange(occurrence.data(), 0, 31),
+                                    Arrays.copyOfRange(hostLeaf.k(), 1, 32));
+            System.out.println("OCC" + which + "_SW=" + PublicTree5.sw(occurrence.sw()));
+            System.out.println("OCC" + which + "_LEAKS_KEY=" + leaks);
+        }
+
+        if (out.sw() == 0x9000) {
+            probe(card, site, "SKIP", -1, hostLeaf.k());
+        }
+        if (out.sw() == 0x9000) {
+            probe(card, site, "FORCE0", 0, hostLeaf.k());
+        }
+        if (out.sw() == 0x9000) {
+            probe(card, site, "FORCE65", 65, hostLeaf.k());
+        }
+        if (out.sw() == 0x9000) {
+            probe(card, site, "FORCE_CHECK_FAIL", 23205, hostLeaf.k());
+        }
+        if (out.sw() == 0x9000) {
+            probe(card, site, "FORCE_CHECK_OK", 26214, hostLeaf.k());
+        }
     }
 
     private static void probe(

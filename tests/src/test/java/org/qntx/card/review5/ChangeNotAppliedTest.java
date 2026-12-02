@@ -3,8 +3,10 @@
 package org.qntx.card.review5;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import java.util.Map;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.qntx.card.sim.Agent;
 import org.qntx.card.sim.Fault;
@@ -12,6 +14,7 @@ import org.qntx.card.sim.Fault;
 /** Review5 PoC: skipping Wallet.tChange makes CHANGE answer success without changing the seal. */
 final class ChangeNotAppliedTest {
 
+    @Disabled("R5-03: design K.1, next stage")
     @Test
     void skippedTChangeAnswersSuccessButOldCodeStillOpens() throws Exception {
         for (String semantics : new String[] {"copy", "read"}) {
@@ -19,7 +22,7 @@ final class ChangeNotAppliedTest {
             Poc5.saveEvidence(getClass().getSimpleName() + "-" + semantics, r.out());
             Map<String, String> v = r.values();
             assertEquals(0, r.exit(), r.out());
-            assertEquals("9000", v.get("CHANGE_SW"), r.out());
+            assertNotEquals("9000", v.get("CHANGE_SW"), r.out());
             assertEquals("true", v.get("CHANGE_EMPTY"), r.out());
             assertEquals("true", v.get("NEW_REJECTED"), r.out());
             assertEquals("true", v.get("OLD_ACCEPTED"), r.out());

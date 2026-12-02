@@ -210,6 +210,18 @@ public final class Poc5 {
         throw new IllegalStateException("no method " + method + " in " + binaryName);
     }
 
+    /** Counts the invoke instructions of {@code owner.name} inside {@code method}. */
+    public static int invokeCount(String binaryName, String method, String owner, String name) {
+        String[] prefix = new String[1];
+        int count = 0;
+        for (Inv inv : invokes(binaryName, method, prefix)) {
+            if (inv.owner().equals(owner) && inv.name().equals(name)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     /**
      * Locates the {@code which}-th (1-based) invoke of {@code owner.name} inside {@code method} of
      * {@code binaryName} — e.g. {@code site("org.qntx.card.Session", "wrap",

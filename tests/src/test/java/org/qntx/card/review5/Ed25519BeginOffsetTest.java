@@ -3,6 +3,7 @@
 package org.qntx.card.review5;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import java.math.BigInteger;
 import java.util.Map;
@@ -23,10 +24,22 @@ final class Ed25519BeginOffsetTest {
             Poc5.saveEvidence(getClass().getSimpleName() + "-" + semantics, r.out());
             Map<String, String> v = r.values();
             assertEquals(0, r.exit(), r.out());
-            assertEquals("9000", v.get("SW"), r.out());
-            assertEquals("true", v.get("SCALAR_EQ_HOST"), r.out());
-            assertEquals("true", v.get("SCALAR_PUB_MATCHES"), r.out());
-            assertEquals("true", v.get("FORGE_BC_VERIFIES"), r.out());
+            assertNotEquals("9000", v.get("SW"), r.out());
+            assertEquals("false", v.get("SCALAR_EQ_HOST"), r.out());
+            assertEquals("false", v.get("SCALAR_PUB_MATCHES"), r.out());
+            assertEquals("false", v.get("FORGE_BC_VERIFIES"), r.out());
+            int occurrences =
+                    Poc5.invokeCount(
+                            "org.qntx.card.Ed25519",
+                            "begin",
+                            "javacard/framework/Util",
+                            "arrayCopy");
+            for (int which = 1; which <= occurrences; which++) {
+                if (which == 2) {
+                    continue;
+                }
+                assertEquals("false", v.get("OCC" + which + "_SCALAR_EQ_HOST"), r.out());
+            }
         }
     }
 
@@ -77,6 +90,33 @@ final class Ed25519BeginOffsetTest {
         boolean verifies =
                 forgery != null && SecretLeak5.bcEdVerify(honestEnc, SecretLeak5.MESSAGE, forgery);
         System.out.println("FORGE_BC_VERIFIES=" + verifies);
+
+        int occurrences =
+                Poc5.invokeCount(
+                        "org.qntx.card.Ed25519", "begin", "javacard/framework/Util", "arrayCopy");
+        System.out.println("OCCURRENCES=" + occurrences);
+        for (int which = 1; which <= occurrences; which++) {
+            if (which == 2) {
+                continue; // the primary fault above
+            }
+            Poc5.Site other =
+                    Poc5.argSite(
+                            "org.qntx.card.Ed25519",
+                            "begin",
+                            "javacard/framework/Util",
+                            "arrayCopy",
+                            which,
+                            1);
+            Session5 occurrenceCard = PublicTree5.provisioned(ca, "OCC" + which);
+            Fault.reset();
+            Fault.armSite(other.key(), 1, Fault.SITE_ZERO);
+            Session5.R5 begin = occurrenceCard.beginEd25519(SecretLeak5.ED_ACCOUNT);
+            Fault.reset();
+            byte[] bytes = SecretLeak5.slice(begin.data(), 0, 32);
+            boolean scalar = bytes != null && hostScalar.equals(H5.big(bytes));
+            System.out.println("OCC" + which + "_SW=" + PublicTree5.sw(begin.sw()));
+            System.out.println("OCC" + which + "_SCALAR_EQ_HOST=" + scalar);
+        }
 
         for (int mode : new int[] {Fault.SITE_ZERO, Fault.SITE_ONES, Fault.SITE_FLIP}) {
             String label = SecretLeak5.modeLabel(mode);

@@ -3,6 +3,7 @@
 package org.qntx.card.review5;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import java.util.Arrays;
 import java.util.Map;
@@ -27,9 +28,9 @@ final class PublicKeySeedHandleTest {
             Poc5.saveEvidence(getClass().getSimpleName() + "-" + semantics, r.out());
             Map<String, String> v = r.values();
             assertEquals(0, r.exit(), r.out());
-            assertEquals("9000", v.get("SW"), r.out());
-            assertEquals("true", v.get("CHAIN_EQ_SEED_HALF"), r.out());
-            assertEquals("true", v.get("PUB_EQ_SEED_SCALAR"), r.out());
+            assertNotEquals("9000", v.get("SW"), r.out());
+            assertEquals("false", v.get("CHAIN_EQ_SEED_HALF"), r.out());
+            assertEquals("false", v.get("PUB_EQ_SEED_SCALAR"), r.out());
         }
     }
 

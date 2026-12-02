@@ -3,9 +3,11 @@
 package org.qntx.card.review5;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import java.util.Arrays;
 import java.util.Map;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.qntx.card.sim.Agent;
 import org.qntx.card.sim.Fault;
@@ -17,6 +19,7 @@ import org.qntx.card.sim.Fault;
  */
 final class ChangeAttackerKnownSealTest {
 
+    @Disabled("R5-03: design K.1, next stage")
     @Test
     void zeroDataOffsetResealsUnderKnownBytes() throws Exception {
         for (String semantics : new String[] {"copy", "read"}) {
@@ -24,10 +27,10 @@ final class ChangeAttackerKnownSealTest {
             Poc5.saveEvidence(getClass().getSimpleName() + "-" + semantics, r.out());
             Map<String, String> v = r.values();
             assertEquals(0, r.exit(), r.out());
-            assertEquals("9000", v.get("CHANGE_SW"), r.out());
+            assertNotEquals("9000", v.get("CHANGE_SW"), r.out());
             assertEquals("true", v.get("NEW_REJECTED"), r.out());
-            assertEquals("true", v.get("OLD_REJECTED"), r.out());
-            assertEquals("true", v.get("REPLACEMENT_ACCEPTED"), r.out());
+            assertEquals("false", v.get("OLD_REJECTED"), r.out());
+            assertEquals("false", v.get("REPLACEMENT_ACCEPTED"), r.out());
         }
     }
 

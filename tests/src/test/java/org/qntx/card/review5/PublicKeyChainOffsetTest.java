@@ -3,6 +3,7 @@
 package org.qntx.card.review5;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import java.util.Arrays;
 import java.util.Map;
@@ -23,11 +24,21 @@ final class PublicKeyChainOffsetTest {
             Poc5.saveEvidence(getClass().getSimpleName() + "-" + semantics, r.out());
             Map<String, String> v = r.values();
             assertEquals(0, r.exit(), r.out());
-            assertEquals("9000", v.get("SW"), r.out());
-            assertEquals("true", v.get("CHAIN_EQ_LEAF_KEY"), r.out());
-            assertEquals("true", v.get("LEAF_KEY_EQ_HOST"), r.out());
-            assertEquals("true", v.get("RECOVERED_ADDRESS_MATCHES"), r.out());
-            assertEquals("true", v.get("DEPTH1_KEY_EQ_HOST"), r.out());
+            assertNotEquals("9000", v.get("SW"), r.out());
+            assertEquals("false", v.get("CHAIN_EQ_LEAF_KEY"), r.out());
+            assertEquals("false", v.get("LEAF_KEY_EQ_HOST"), r.out());
+            assertEquals("false", v.get("RECOVERED_ADDRESS_MATCHES"), r.out());
+            assertEquals("false", v.get("DEPTH1_KEY_EQ_HOST"), r.out());
+            int occurrences =
+                    Poc5.invokeCount(
+                            "org.qntx.card.Derivation",
+                            "publicKey",
+                            "javacard/framework/Util",
+                            "arrayCopy");
+            for (int which = 2; which <= occurrences; which++) {
+                assertNotEquals("9000", v.get("OCC" + which + "_SW"), r.out());
+                assertEquals("false", v.get("OCC" + which + "_CHAIN_EQ_LEAF_KEY"), r.out());
+            }
         }
     }
 
@@ -66,16 +77,64 @@ final class PublicKeyChainOffsetTest {
         System.out.println("LEAF_KEY_EQ_HOST=" + Arrays.equals(leakedKey, hostAccount.k()));
         System.out.println("CHAIN_EQ_HONEST_CHAIN=" + Arrays.equals(leakedKey, honestChain));
 
-        H5.Node recoveredAccount = new H5.Node(leakedKey, honestChain);
-        H5.Node recoveredAddress = PublicTree5.privateAddress(recoveredAccount);
-        Session5.R5 cardAddress = card.publicKey(0, PublicTree5.ADDRESS);
-        boolean addressMatches =
-                cardAddress.data() != null
-                        && Arrays.equals(
-                                PublicTree5.pubOfPrivate(recoveredAddress),
-                                Arrays.copyOfRange(cardAddress.data(), 0, 33));
-        System.out.println("ADDRESS_SW=" + PublicTree5.sw(cardAddress.sw()));
+        H5.Node recoveredAddress = null;
+        Session5.R5 cardAddress = null;
+        boolean addressMatches = false;
+        if (leakedKey != null) {
+            H5.Node recoveredAccount = new H5.Node(leakedKey, honestChain);
+            recoveredAddress = PublicTree5.privateAddress(recoveredAccount);
+            cardAddress = card.publicKey(0, PublicTree5.ADDRESS);
+            addressMatches =
+                    cardAddress.data() != null
+                            && Arrays.equals(
+                                    PublicTree5.pubOfPrivate(recoveredAddress),
+                                    Arrays.copyOfRange(cardAddress.data(), 0, 33));
+        }
+        System.out.println(
+                "ADDRESS_SW=" + PublicTree5.sw(cardAddress == null ? 0 : cardAddress.sw()));
         System.out.println("RECOVERED_ADDRESS_MATCHES=" + addressMatches);
+
+        int occurrences =
+                Poc5.invokeCount(
+                        "org.qntx.card.Derivation",
+                        "publicKey",
+                        "javacard/framework/Util",
+                        "arrayCopy");
+        System.out.println("OCCURRENCES=" + occurrences);
+        for (int which = 2; which <= occurrences; which++) {
+            Poc5.Site other =
+                    Poc5.argSite(
+                            "org.qntx.card.Derivation",
+                            "publicKey",
+                            "javacard/framework/Util",
+                            "arrayCopy",
+                            which,
+                            1);
+            Session5 occurrenceCard = PublicTree5.provisioned(ca, "OCC" + which);
+            Fault.reset();
+            Fault.armSite(other.key(), 1, Fault.SITE_ZERO);
+            Session5.R5 occurrence =
+                    which == 2
+                            ? occurrenceCard.publicKey(1, SecretLeak5.ED_ACCOUNT)
+                            : occurrenceCard.publicKey(0, PublicTree5.ACCOUNT);
+            Fault.reset();
+            System.out.println("OCC" + which + "_SW=" + PublicTree5.sw(occurrence.sw()));
+            boolean leak;
+            if (which == 2) {
+                H5.Node edLeaf = H5.slip10Derive(PublicTree5.SEED, SecretLeak5.ED_ACCOUNT);
+                leak =
+                        occurrence.data() != null
+                                && occurrence.data().length == 64
+                                && Arrays.equals(
+                                        Arrays.copyOfRange(occurrence.data(), 0, 31),
+                                        Arrays.copyOfRange(edLeaf.k(), 1, 32));
+            } else {
+                leak =
+                        SecretLeak5.eq(
+                                SecretLeak5.slice(occurrence.data(), 33, 32), hostAccount.k());
+            }
+            System.out.println("OCC" + which + "_CHAIN_EQ_LEAF_KEY=" + leak);
+        }
 
         long[] purpose = {PublicTree5.HARD + 84};
         Session5 card2 = PublicTree5.provisioned(ca, "DEPTH1");
