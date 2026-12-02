@@ -48,6 +48,10 @@ cd wallet-applet
 spec/vectors/gen/check.sh  # both vector generators agree
 ```
 
+The hand-written mutants in `tests/mutants/` are run one at a time in temporary repository
+copies by `tools/mutants/run.sh` (fast mode uses each row's killer classes; full mode runs the
+simulator, read-key and fault-gate suites). CI runs fast mode in eight `hand-mutants` shards.
+
 The CAP is `applet/build/cap/qntx-card.cap`; two builds of the same sources have the same SHA-256.
 Tests run the applet's JVM classes in the simulator with the `sim` agent (`-javaagent`), which
 journals persistent writes, injects power loss and accounts transient memory with sizes measured on
@@ -361,9 +365,10 @@ Measured on this tree (architecture §14.7 R6; the CI build job reports them aga
 
 Tag `v<version>` (the `version` in `gradle.properties`) runs `release.yml`. First the `gate`
 job calls `ci.yml` as a workflow — REUSE lint, Spotless, build + all tests, the noble
-differential, reproducible CAP and card-sim, PIT, the SBOM, `dist`, both vector generators
-and the single-fault gate sweep (its own job; `build` runs the woven fault tests and the
-sweep's release-predicate self-checks via `faultGates`) must pass on the tagged commit. Then
+differential, reproducible CAP and card-sim, PIT, the SBOM, `dist`, both vector generators,
+the hand-mutant shards, and the single-fault gate sweep (its own job; `build` runs the woven
+fault tests and the sweep's release-predicate self-checks via `faultGates`) must pass on the
+tagged commit. Then
 the `release` job checks the tag equals the version,
 refuses the tag unless a committed real-card record
 [`realcard/<cap-sha256>.txt`](realcard/) passes `./gradlew :tests:checkRealCardRecord`:
