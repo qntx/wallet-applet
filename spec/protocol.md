@@ -109,10 +109,10 @@ NXP JCOP 4 P71, J3R180 class):
 
 | API | Constants and methods | Use |
 | --- | --- | --- |
-| `javacard.framework` | `Applet`, `APDU`, `ISO7816`, `ISOException`, `Util`; `JCSystem.makeTransientByteArray(…, CLEAR_ON_DESELECT)`, `beginTransaction`, `commitTransaction`, `abortTransaction`, `getTransactionDepth` | Framework, transactions, transient memory |
+| `javacard.framework` | `Applet`, `APDU`, `ISO7816`, `ISOException`, `Util`; `JCSystem.makeTransientByteArray(…, CLEAR_ON_DESELECT)`, `JCSystem.makeTransientShortArray(…, CLEAR_ON_DESELECT)` (NDEF applet), `beginTransaction`, `commitTransaction`, `abortTransaction`, `getTransactionDepth` | Framework, transactions, transient memory |
 | `javacard.security.KeyBuilder` | `TYPE_EC_FP_PRIVATE`, `TYPE_EC_FP_PUBLIC`, `TYPE_EC_FP_PRIVATE_TRANSIENT_DESELECT` (all `LENGTH_EC_FP_256`); `TYPE_AES` and `TYPE_AES_TRANSIENT_DESELECT` (`LENGTH_AES_128`); `TYPE_RSA_PRIVATE` (`LENGTH_RSA_512`) | Key objects |
 | `javacard.security.KeyPair` | `ALG_EC_FP`, `genKeyPair` | Identity key, link key |
-| `javacard.security` key interfaces | `AESKey.setKey`, `AESKey.getKey`; `ECPrivateKey.setS`; `ECPublicKey.setW`, `ECPublicKey.getW`; the `ECKey` domain setters `setFieldFP`, `setA`, `setB`, `setG`, `setR`, `setK`; `Key.clearKey` (transient AES keys only) | Key material and domains |
+| `javacard.security` key interfaces | `AESKey.setKey`, `AESKey.getKey`; `ECPrivateKey.setS`; `ECPublicKey.setW`, `ECPublicKey.getW`; the `ECKey` domain setters `setFieldFP`, `setA`, `setB`, `setG`, `setR`, `setK`; `RSAPrivateKey.setModulus`, `RSAPrivateKey.setExponent`; `Key.clearKey` (transient AES keys only) | Key material and domains |
 | `javacard.security.Signature` | `ALG_ECDSA_SHA_256`: `sign`, `verify`, `signPreComputedHash`, `verifyPreComputedHash`; `ALG_AES_CMAC_128`: `sign`, `verify` | Identity signatures, ECDSA, CMAC |
 | `javacard.security.KeyAgreement` | `ALG_EC_SVDP_DH_PLAIN_XY`, `ALG_EC_PACE_GM` | Scalar multiplication, point addition |
 | `javacard.security.MessageDigest` | `ALG_SHA_256`, `ALG_SHA_512` | Hashing, HMAC-SHA512 |
@@ -623,8 +623,10 @@ transaction (`beginTransaction` throws while one is open).
 Data: `newAccessHash(32)` (`Lc = 32`, else `6700`). Requires verified. Effect: new random `wrapKey`;
 `ct`, `tag` recomputed from the session seed and `newAccessHash` (§10.1); T-CHANGE. Before T-CHANGE
 the card checks that the fingerprint of the new seal equals the stored `fp` (else `6F00`): the
-session seed has not changed since `VERIFY` (§16.2 item 12). `fails` stays 0. The session stays
-verified. Response: empty. Other cards of the set are not affected.
+session seed has not changed since `VERIFY` (§16.2 item 12). After T-CHANGE the card re-opens the
+stored seal under `newAccessHash` and checks that the old seal is gone before it answers `9000`
+(else `6F00`, §16.2 item 15): a `9000` means the new code opens the wallet and the old one does
+not. `fails` stays 0. The session stays verified. Response: empty. Other cards of the set are not affected.
 
 ### 9.7 ERASE (`0x24`)
 
@@ -904,8 +906,9 @@ the same export as long as `offer = VALID`.
 
 ## 12. Signing
 
-Every signature is verified on the card, against a public key computed independently of the
-signing computation, before it is output (§16.2). A failed self-verification returns `6F00` and
+Every signature is verified on the card, from the bytes of the response, against a public key
+computed by the second derivation independently of the signing computation, before it is output
+(§16.2 items 6, 13). A failed self-verification returns `6F00` and
 tears the session down.
 
 ### 12.1 ECDSA
@@ -1122,6 +1125,19 @@ random values followed by `clearKey`; the transient EC scalar slots by a fresh r
 
 ### 16.2 Fault resistance
 
+The protected property is the output, not only the seed: every response with status `9000`
+carries exactly the bytes this document specifies for the **stored** seed (the seed whose
+fingerprint is the stored `fp`), the stored state and the command's data, and every `9000` on a
+state-changing command means that the change took effect as specified. Anything else is a
+refusal: a non-`9000` status with no response data. A secret byte in a response, a valid-looking
+public key of another seed, node, path or curve, a signature that verifies only under a key other
+than the one the command specifies, a WalletInfo of another seed, a wrong `STATUS`, a `9000`
+`CHANGE` after which the old code still opens the wallet, or a response assembled from the wrong
+buffer or with the wrong length are releases. The items below hold against a single fault
+(a skipped instruction or call, a forced branch or return value, a data, argument or reference
+fault, a skipped store); two coordinated faults and faults inside platform primitives are outside
+this section (`docs/threat-model.md` §7).
+
 1. `life`, `origin`, `offer`, `init`, the session flags `verified` and session-open, the
    pending-state
    flags, the shadow copies of `verified` and of the pending-export state, and the result of
@@ -1192,15 +1208,18 @@ random values followed by `clearKey`; the transient EC scalar slots by a fresh r
    compared in constant time with its source before the effect. The member block staged for
    T-INSTALL is compared the same way: count and IDs with the decrypted payload, padding with
    zero.
-6. Every signature is self-verified before output (§12): ECDSA with `verifyPreComputedHash` under
-   the leaf public key computed by public derivation (`K_par + IL·G`) for a non-hardened leaf, or
-   `k_leaf·G` for a hardened leaf; BIP-340 per BIP-340 `Verify` with `Q = P_even + t·G`; Ed25519 by
-   `S·G_W = R + k·A`. Self-verification detects faults in the computation of the signature from its
-   nonce and key — a wrong scalar, point, challenge or recombination. It does not detect a fault in
-   the nonce derivation: a signature over a public or repeated nonce verifies. Item 11 covers
-   nonces. For a hardened ECDSA leaf and for Ed25519 the verification key derives from the same
-   private value, so a fault that rewrote that value before signing is not detected by the card; the
-   host's verification against the public key it cached for that path rejects such a signature.
+6. Every signature is self-verified before output (§12), and the verification reads the
+   signature from the response buffer that leaves the card, under a public key computed from the
+   second derivation of item 13 — never from the scalar that signed: ECDSA with
+   `verifyPreComputedHash` under `k′·G` over a second copy of the digest loaded from the command
+   data; BIP-340 per BIP-340 `Verify` of `R_x ‖ s` from the response under `Q = P_even + t·G`
+   with `P = d₀′·G`, the challenge `e′` recomputed from the response's `R_x`, `x(Q)` and a second
+   load of the message; Ed25519 by `S′·G_W + c·A = R` with `S′` read back from the response and
+   `A` checked against `A′ = a′·G_W` at `begin`. Each final comparison is evaluated twice. A
+   fault that rewrote the signing scalar after derivation therefore yields a signature that does
+   not verify under the second key and is refused, for hardened and non-hardened leaves alike.
+   Self-verification does not detect a fault in the nonce derivation (a signature over a public
+   or repeated nonce verifies); item 11 covers nonces.
 7. Secret products are computed on two additive shares re-drawn uniformly for every signature
    (`d = d₁ + d₂ mod n`, `a = a₁ + a₂ mod ℓ`) and recombined in this order:
    `s = ((k + e·d₁) mod n + e·d₂) mod n` and `S = ((r + k·a₁) mod ℓ + k·a₂) mod ℓ`. No intermediate
@@ -1246,16 +1265,62 @@ random values followed by `clearKey`; the transient EC scalar slots by a fresh r
     computed by two increments of two independent reads of `edCounter`, compared, committed by
     T-EDCTR and read back twice into separate buffers, each compared; the two derivations use the
     two read-backs. ECDSA nonces are generated inside the platform's `signPreComputedHash`; no
-    applet code computes them and this item does not cover them (`docs/threat-model.md` §7).
+    applet code computes them and this item does not cover them. Their fault resistance is a
+    reliance on the platform that the chip's public certification does not cover for the
+    secp256k1 domain the applet supplies (`docs/threat-model.md` S1, T-F2).
 12. Session seed. The decrypted seed is an input to the outputs of the whole session, not only of
     `VERIFY`; a single fault later in the session (a substituted buffer reference in a wipe or
-    random fill) can alter it in place. Every path that persists or transfers it compares it with
-    the stored `fp`, its reference outside transient memory, immediately before the effect: `CHANGE`
-    compares the new seal's fingerprint before T-CHANGE, `EXPORT` `P1 = 0x01` recomputes the
-    fingerprint of the staged payload seed before encrypting it; a mismatch returns `6F00`. Public
-    keys and signatures derived from an altered seed in the same session are not covered: they are
-    public values of a key no command persists, and every signature is still self-verified under the
-    public key it is output with (item 6).
+    random fill) can alter it in place. Every path that persists, transfers or outputs anything
+    derived from it compares it with the stored `fp`, its reference outside transient memory,
+    before the effect or output: `CHANGE` compares the new seal's fingerprint before T-CHANGE,
+    `EXPORT` `P1 = 0x01` recomputes the fingerprint of the staged payload seed before encrypting
+    it, and the second derivation of item 13 and the second WalletInfo master key of item 14 start
+    by recomputing the fingerprint of the session seed into a pre-filled buffer and comparing it
+    with the stored `fp`. A mismatch returns `6F00`.
+13. Derivation. Every command that derives a key from the seed (`PUBLIC_KEY`, `SIGN_ECDSA`,
+    `SIGN_BIP340`, `SIGN_ED25519` `begin`, and the WalletInfo `masterPublicKey`) derives it a
+    second time, after the first derivation, into separate buffers: its own load of the seed, its
+    own master HMAC and child steps, its own parent-point multiplications, the path re-read at its
+    constant offset in the command data and the curve re-read from the data. The second
+    derivation never reads the node caches of `docs/architecture.md` §5.3; the first may. The two
+    leaf nodes (`key ‖ chain`) are compared in constant time, twice, before any output depends on
+    them, and a mismatch returns `6F00`. A derivation that does not depend on the stored seed —
+    the zero node, the master of an empty seed, a forced cache hit on an empty or stale cache, a
+    skipped cache write that would poison a later sibling, another array substituted for the node
+    or the seed — therefore differs from the second derivation and is refused; the caches can
+    change the time of a command but never its output. The depth bound and the path-shape rule of
+    §9.2 are not security checks for this property: a skipped shape check derives the correct key
+    for the path that was sent, only more slowly.
+14. Output assembly. At every copy into the APDU buffer the source array holds no secret of the
+    command (seed, private node keys, chain codes of other nodes, `IL`, scalars, nonces, `prefix`,
+    shares, ECDH products, KDF outputs, session or transfer keys, access hashes): they are wiped
+    before the copy or live in another array, so a single offset, length or reference fault on a
+    copy cannot select secret bytes. After a response is assembled, a second instance is produced
+    from independently loaded operands into other buffers — no shared local variable for an array,
+    offset or length; command data at constant offsets; `INS` and `P1` from a transient record
+    written at dispatch; state re-read from the persistent array — and compared with the response,
+    and the response length is recomputed independently, before the record layer sees it. The
+    second instances are: `PUBLIC_KEY` — `k′·G` and the chain code of the second derivation, and
+    the chain field differs from the node key; ed25519 `PUBLIC_KEY` — `W(a′·G_W)`; WalletInfo —
+    the master key of the second derivation, `origin` and `members` re-read; `STATUS` — `life` and
+    `fails` re-read; `OPEN` — `cardEph` recomputed, `TH` recomputed and the response signature
+    verified under the identity key twice, `cert` re-read; `OFFER` — `LK` re-read and the
+    signature verified twice; `EXPORT` `P1 = 0x00` — `E` recomputed from `e`, `TH` recomputed and
+    the signature verified twice; `EXPORT` `P1 = 0x01` — the ciphertext length recomputed from
+    the member count re-read (item 10 covers the bytes); `SIGN_ED25519` `begin` — `W(R)` copied
+    from a second instance `R′ = r₂·G_W` and compared with the stream's `R`, and the response
+    differs from the stream's `a ‖ r`; signatures — item 6; `GET_IDENTITY` — `A` re-read.
+15. Effects. Every `9000` on a state-changing command is preceded by a read-back of the committed
+    state: after T-CHANGE the card re-opens the stored seal with the `VERIFY` engines under the
+    new access hash re-read from the command data — `KDF108` under the stored `wrapKey`, CMAC over
+    the stored `ct` against the stored `tag`, decryption, fingerprint against the stored `fp`,
+    seed against the session seed — and checks that the stored `ct ‖ tag` differ from their value
+    before the transaction, so the old code no longer opens it (it could only if the two codes
+    were equal, or by a 2⁻¹²⁸ tag collision); `CREATE` and `IMPORT` `P1 = 0x01` re-open the stored
+    seal the same way under the hash they staged and read back `life`, `origin`, `members`,
+    `fails` and `offer`; `VERIFY` reads back `fails = 0` twice and both `verified` words; `ERASE`
+    reads back `life = BLANK` twice and the cleared fields; `WAIT` reads back `waited`;
+    `PERSONALIZE` reads back `life`, `cert` and `caKey`. A failed read-back returns `6F00`.
 
 ### 16.3 Secrets and wiping
 
