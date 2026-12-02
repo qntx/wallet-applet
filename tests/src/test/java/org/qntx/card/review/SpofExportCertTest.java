@@ -104,7 +104,7 @@ final class SpofExportCertTest {
             Inner ok = r.s.cmd((byte) 0x41, (byte) 0x00, (byte) 0, genuineCommand(r));
             assertEquals(0x9000, ok.sw, "dry-run batch-CA cert");
             int calls = Fault.calls("Secp256k1.verifyHash");
-            assertEquals(5, calls, "cert, sig_T, both recomputations, sig_S self-verify");
+            assertEquals(7, calls, "cert, sig_T, both recomputations, sig_S self-verify");
             Fault.reset();
 
             Inner done = r.s.cmd((byte) 0x41, (byte) 0x01, (byte) 0, HT);

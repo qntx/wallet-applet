@@ -19,6 +19,7 @@ import org.qntx.card.host.Ids;
 import org.qntx.card.host.Response;
 import org.qntx.card.host.Session;
 import org.qntx.card.host.Transfer;
+import org.qntx.card.review4.Poc4;
 import org.qntx.card.sim.Agent;
 import org.qntx.card.sim.Card;
 import org.qntx.card.sim.Fault;
@@ -475,7 +476,16 @@ final class DerivationFaultTest {
     @Test
     void createSeedCopySkipIsCaught() throws Exception {
         Side card = new Side();
-        Fault.armSite("Wallet.create#i17", 1, Fault.SITE_SKIP);
+        Fault.armSite(
+                Poc4.site(
+                                "org.qntx.card.Wallet",
+                                "create",
+                                "javacard/framework/Util",
+                                "arrayCopy",
+                                1)
+                        .key(),
+                1,
+                Fault.SITE_SKIP);
         assertEquals(
                 0x6F00,
                 card.inner(
@@ -499,7 +509,16 @@ final class DerivationFaultTest {
                     p1 == 0
                             ? cat(Vecs.accessHash(), Vecs.entropy(), new EmuMember().cardId)
                             : cat(Vecs.accessHash(), Vecs.seed(), new EmuMember().cardId);
-            Fault.armSite("Wallet.create#i29", 1, Fault.SITE_SKIP);
+            Fault.armSite(
+                    Poc4.site(
+                                    "org.qntx.card.Wallet",
+                                    "create",
+                                    "javacard/framework/Util",
+                                    "arrayCopy",
+                                    4)
+                            .key(),
+                    1,
+                    Fault.SITE_SKIP);
             assertEquals(0x6F00, card.inner(INS_CREATE, p1, data).sw(), "P1=" + p1);
             assertTrue(card.blank(), "state changed at P1=" + p1);
         }
@@ -561,7 +580,7 @@ final class DerivationFaultTest {
      */
     @Test
     void openSetKeySkipsAreCaught() throws Exception {
-        for (int i = 28; i <= 31; i++) {
+        for (int i = 29; i <= 32; i++) {
             Card card = Vecs.factory();
             byte[] a = Vecs.cardA(card);
             Vecs.blankFor(card, a);

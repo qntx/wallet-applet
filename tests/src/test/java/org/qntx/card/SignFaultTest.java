@@ -141,6 +141,114 @@ final class SignFaultTest {
     }
 
     @Test
+    void ed25519DuplicatedComparisonsStandAlone() throws Exception {
+        // The last eight Bytes.equal calls of begin are, in order: second A, counter increment,
+        // committed read-back 1/2, nonce duplication, nonce-input negative, output positive and
+        // output negative. Fault each result in the direction that satisfies no guard.
+        verified();
+        byte[] data = Vecs.pathEdSolana();
+        Fault.countCalls();
+        assertEquals(0x9000, inner(0x33, 0, data).sw(), "BEGIN count run");
+        int equals = Fault.calls("Bytes.equal");
+        int muls = Fault.calls("Wei25519.mulBase");
+        int reverses = Fault.calls("Bytes.reverse");
+        Fault.reset();
+        assertTrue(equals >= 8, "unexpected equality-call count " + equals);
+        assertTrue(muls >= 2, "unexpected point-multiplication count " + muls);
+        assertEquals(4, reverses, "two leaf key reversals plus the two begin nonce reversals");
+        int[][] cases = {
+            {equals - 7, Const.CHECK_FAIL},
+            {equals - 6, Const.CHECK_FAIL},
+            {equals - 5, Const.CHECK_FAIL},
+            {equals - 4, Const.CHECK_FAIL},
+            {equals - 3, Const.CHECK_FAIL},
+            {equals - 2, Const.CHECK_OK},
+            {equals - 1, Const.CHECK_FAIL},
+            {equals, Const.CHECK_OK}
+        };
+        for (int[] c : cases) {
+            verified();
+            Fault.arm("Bytes.equal", c[0], (short) c[1]);
+            assertNoOutput(inner(0x33, 0, data));
+            Fault.reset();
+        }
+
+        // Dropping the first reverse leaves the first reduced scalar in a different shape; the
+        // second reverse/reduction is the independent instance that must refuse it.
+        verified();
+        Fault.armSkip("Bytes.reverse", reverses - 1);
+        assertNoOutput(inner(0x33, 0, data));
+    }
+
+    @Test
+    void bip340IndependentChallengeReductionFailureIsCaught() throws Exception {
+        verified();
+        byte[] data = bip340Data(Vecs.digest(), new byte[32], Vecs.pathSecpEvm());
+        Fault.countCalls();
+        assertEquals(0x9000, inner(0x32, 0, data).sw(), "SIGN_BIP340 count run");
+        int reduces = Fault.calls("ModArith.reduce");
+        Fault.reset();
+        verified();
+        Fault.arm("ModArith.reduce", reduces, Const.CHECK_FAIL);
+        assertNoOutput(inner(0x32, 0, data));
+    }
+
+    @Test
+    void bip340OutputVerificationEvaluationsAndPointGateStandAlone() throws Exception {
+        verified();
+        byte[] data = bip340Data(Vecs.digest(), new byte[32], Vecs.pathSecpEvm());
+        for (int nth : new int[] {1, 2}) {
+            verified();
+            Fault.arm("Bip340.verifyPoint", nth, Const.CHECK_FAIL);
+            assertNoOutput(inner(0x32, 0, data));
+            Fault.reset();
+        }
+
+        Object bip = Internals.objectField(applet(), "bip340");
+        byte[] point = new byte[65];
+        byte[] out = new byte[64];
+        point[0] = 4;
+        for (int i = 0; i < 32; i++) {
+            point[1 + i] = (byte) (i + 1);
+            out[i] = (byte) (i + 1);
+        }
+        point[64] = 0;
+        assertEquals(
+                Const.CHECK_OK,
+                (Short)
+                        Internals.invoke(
+                                bip,
+                                "verifyPoint",
+                                new Class<?>[] {byte[].class, byte[].class},
+                                point,
+                                out),
+                "even x-matching point");
+        point[64] = 1;
+        assertEquals(
+                Const.CHECK_FAIL,
+                (Short)
+                        Internals.invoke(
+                                bip,
+                                "verifyPoint",
+                                new Class<?>[] {byte[].class, byte[].class},
+                                point,
+                                out),
+                "odd point rejected");
+        point[64] = 0;
+        point[20] ^= 1;
+        assertEquals(
+                Const.CHECK_FAIL,
+                (Short)
+                        Internals.invoke(
+                                bip,
+                                "verifyPoint",
+                                new Class<?>[] {byte[].class, byte[].class},
+                                point,
+                                out),
+                "x mismatch rejected");
+    }
+
+    @Test
     void bip340NegationsSharesAndMaskedAdds() throws Exception {
         Map<String, Object> doc = Vecs.load("bip340.json");
         for (int ci = 0; ci < 4; ci++) {

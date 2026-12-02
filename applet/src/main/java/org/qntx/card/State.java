@@ -77,17 +77,23 @@ final class State {
      * (§16.1 item 5). Only inside the transaction that owns the field.
      */
     void clear(short off, short len) {
-        short at = off;
         short left = len;
-        while (left != 0) {
-            short n = left;
-            if ((short) (n - 33) >= 0) {
-                n = Const.HASH_LEN;
-            }
-            Util.arrayCopy(Const.ZEROS, (short) 0, state, at, n);
-            at += n;
-            left -= n;
+        left = clearChunk(off, left);
+        left = clearChunk((short) (off + 32), left);
+        left = clearChunk((short) (off + 64), left);
+        left = clearChunk((short) (off + 96), left);
+        left = clearChunk((short) (off + 128), left);
+        Util.arrayCopy(Const.ZEROS, (short) 0, state, (short) (off + 160), left);
+    }
+
+    /** Clears one chunk of at most 32 bytes and returns the number of bytes still to clear. */
+    private short clearChunk(short off, short left) {
+        short n = left;
+        if ((short) (n - 33) >= 0) {
+            n = Const.HASH_LEN;
         }
+        Util.arrayCopy(Const.ZEROS, (short) 0, state, off, n);
+        return (short) (left - n);
     }
 
     /** A plain read out of the array; no coded interpretation. */

@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import java.util.Arrays;
 import java.util.Map;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.qntx.card.sim.Agent;
 import org.qntx.card.sim.Fault;
@@ -19,7 +18,6 @@ import org.qntx.card.sim.Fault;
  */
 final class ChangeAttackerKnownSealTest {
 
-    @Disabled("R5-03: design K.1, next stage")
     @Test
     void zeroDataOffsetResealsUnderKnownBytes() throws Exception {
         for (String semantics : new String[] {"copy", "read"}) {

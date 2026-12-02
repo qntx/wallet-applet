@@ -27,7 +27,7 @@ final class TeardownTest {
 
     private static void assertDead(Card card) {
         Applet applet = card.applet(Spec.WALLET_AID);
-        assertArrayEquals(new byte[18], Internals.words(applet), "session words not cleared");
+        assertArrayEquals(new byte[20], Internals.words(applet), "session words not cleared");
         for (String name : KEYS) {
             AESKey k = Internals.sessionKey(applet, name);
             assertFalse(k.isInitialized(), name + " not clearKey()ed");
@@ -302,17 +302,25 @@ final class TeardownTest {
         assertNotZero(s);
         // and the shared scratch that held x, Z and the KDF output must be zero
         byte[] w = Internals.wBytes(applet);
+        byte[] h = Internals.hBytes(applet);
+        byte[] n = Internals.nBytes(applet);
         int zpt = Internals.sessionOffset("W_ZPT");
-        int keys = Internals.sessionOffset("W_KEYS");
-        int x = Internals.sessionOffset("W_X");
+        int k1 = Internals.sessionOffset("H_K1");
+        int k2 = Internals.sessionOffset("H_K2");
+        int x = Internals.sessionOffset("N_X");
+        int eph2 = Internals.sessionOffset("N_EPH2");
         for (int i = 0; i < 65; i++) {
             assertEquals(0, w[zpt + i], "W_ZPT not wiped");
         }
         for (int i = 0; i < 64; i++) {
-            assertEquals(0, w[keys + i], "W_KEYS not wiped");
+            assertEquals(0, h[k1 + i], "H_K1 not wiped");
+            assertEquals(0, h[k2 + i], "H_K2 not wiped");
         }
         for (int i = 0; i < 32; i++) {
-            assertEquals(0, w[x + i], "W_X not wiped");
+            assertEquals(0, n[x + i], "N_X not wiped");
+        }
+        for (int i = 0; i < 65; i++) {
+            assertEquals(0, n[eph2 + i], "N_EPH2 not wiped");
         }
     }
 

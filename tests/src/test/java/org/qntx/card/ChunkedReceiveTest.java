@@ -39,6 +39,10 @@ final class ChunkedReceiveTest {
             byte[] rapdu = card.transmit(org.qntx.card.host.Open.request(Vecs.RND).apdu());
             int sw = ((rapdu[rapdu.length - 2] & 0xFF) << 8) | (rapdu[rapdu.length - 1] & 0xFF);
             assertEquals(0x6F00, sw, "a stalled receive must fault, not spin");
+            assertEquals(
+                    2,
+                    card.receiveCalls(),
+                    "setIncomingAndReceive plus one zero-byte receiveBytes, not a bounded spin");
         } finally {
             card.receiveStall(false);
         }

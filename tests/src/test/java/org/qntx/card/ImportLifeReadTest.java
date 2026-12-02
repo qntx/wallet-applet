@@ -162,7 +162,7 @@ final class ImportLifeReadTest {
                                 source.cardId));
         int lives = lifeCalls(m0, s0, 1, Transfer.import1(rec0));
         // dispatch(1) + import1 local + T-INSTALL guard + Wallet.install's own double read
-        assertEquals(5, lives, "State.life calls per IMPORT P1=01");
+        assertEquals(7, lives, "State.life calls per IMPORT P1=01");
 
         Object[] f = loaded(source);
         Card card = (Card) f[0];

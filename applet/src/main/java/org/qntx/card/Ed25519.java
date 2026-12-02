@@ -244,15 +244,14 @@ final class Ed25519 {
         if (session.verifiedShadow() != Const.VERIFIED_YES) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        // I.1: only S survives in H while the output bytes are assembled
+        // I.1: only the public reduced challenge k and S survive in H while the output bytes
+        // are assembled; the shares, r and the masked temporary are secret (§12.3)
         Bytes.wipe(h, (short) 0, F_S);
-        Bytes.wipe(h, F_TMP, (short) 64);
+        Bytes.wipe(h, F_TMP, (short) 32);
         Bytes.reverse(h, F_S, buf, (short) 0, (short) 32); // le32(S)
         // I.3: re-read the bytes that leave, reverse them into their own slot and repeat the
-        // stream verification. The raw challenge digest is still in N, so c = ℓ − k is rebuilt
-        // after the wipe rather than trusted from H.
-        Bytes.reverse(n, (short) 0, h, (short) 0, (short) 64);
-        modArith.reduce512(h, (short) 0, h, F_K);
+        // stream verification. k is public (the message transcript is not secret), so the
+        // verification negates the retained reduction instead of reducing the raw digest again.
         modArith.negate(ModArith.MOD_L, h, F_K);
         Bytes.reverse(buf, (short) 0, h, F_R, (short) 32);
         wei.mul(h, F_K, ed, ED_PT_A, p, (short) 0);

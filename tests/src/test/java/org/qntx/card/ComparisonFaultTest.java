@@ -161,7 +161,10 @@ final class ComparisonFaultTest {
         int n = calls(INRANGE, () -> assertEquals(0x9000, open(card).sw()));
         java.util.Map<Integer, Integer> map =
                 sws(INRANGE, n, Const.CHECK_FAIL, () -> open(card).sw());
-        assertEquals("{1=28416, 2=28416, 3=28416}", map.toString(), "open inRange");
+        assertEquals(
+                "{1=28416, 2=28416, 3=28416, 4=28416, 5=28416, 6=28416, 7=28416}",
+                map.toString(),
+                "open inRange");
     }
 
     @Test
@@ -172,7 +175,7 @@ final class ComparisonFaultTest {
         int t = calls(EQUAL, () -> assertEquals(0x9000, open(card).sw()));
         java.util.Map<Integer, Integer> map =
                 sws(EQUAL, t, Const.CHECK_FAIL, () -> open(card).sw());
-        assertEquals("{1=28416, 2=28416}", map.toString(), "open equal");
+        assertEquals("{1=28416, 2=28416, 3=28416, 4=28416}", map.toString(), "open equal");
     }
 
     // ── Session.wrap/export1: the duplicated output comparisons ────────────
@@ -341,7 +344,8 @@ final class ComparisonFaultTest {
             Fault.reset();
         }
         // the drawn T's zero check in the draw loop and the seed's after it (§9.4, §16.2 item 4)
-        assertEquals("{1=28416, 2=36864, 3=28416, 4=28416}", map.toString(), "create0 isZero");
+        assertEquals(
+                "{1=28416, 2=36864, 3=28416, 4=28416, 5=28416}", map.toString(), "create0 isZero");
     }
 
     @Test
@@ -372,7 +376,7 @@ final class ComparisonFaultTest {
             Fault.reset();
         }
         assertEquals(
-                "{1=28416, 2=28416, 3=28416, 4=28416, 5=28416, 6=28416, 7=28416, 8=28416}",
+                "{1=28416, 2=28416, 3=28416, 4=28416, 5=28416, 6=28416, 7=28416, 8=28416, 9=28416, 10=28416, 11=28416, 12=28416, 13=28416, 14=28416, 15=28416}",
                 map.toString(),
                 "create0 equal");
     }
@@ -398,7 +402,7 @@ final class ComparisonFaultTest {
                                         0x9000,
                                         Vecs.roundtrip(card, session, INS_CREATE, 0, 0, data)
                                                 .sw()));
-        assertEquals(14, w, "create0 Bytes.wipe calls, including wrapCheck and burn wipes");
+        assertEquals(19, w, "create0 Bytes.wipe calls, including wrapCheck and burn wipes");
     }
 
     /**
@@ -472,7 +476,7 @@ final class ComparisonFaultTest {
         }
         // the staged seed and access-hash copies are compared before install (§16.2 item 4)
         assertEquals(
-                "{1=28416, 2=28416, 3=36864, 4=28416, 5=28416, 6=28416, 7=28416, 8=28416, 9=28416}",
+                "{1=28416, 2=28416, 3=36864, 4=28416, 5=28416, 6=28416, 7=28416, 8=28416, 9=28416, 10=28416, 11=28416, 12=28416, 13=28416, 14=28416, 15=28416, 16=28416}",
                 map.toString(),
                 "create1 equal");
     }
@@ -499,7 +503,7 @@ final class ComparisonFaultTest {
             Fault.reset();
         }
         assertEquals(
-                "{1=28416, 2=28416, 3=28416, 4=28416, 5=28416, 6=28416, 7=28416, 8=28416}",
+                "{1=28416, 2=28416, 3=28416, 4=28416, 5=28416, 6=28416, 7=28416, 8=28416, 9=28416, 10=28416, 11=28416, 12=36864}",
                 map.toString(),
                 "change equal");
     }
@@ -525,7 +529,7 @@ final class ComparisonFaultTest {
             source.reopen(true);
         }
         assertEquals(
-                "{1=27264, 2=27264, 3=27264, 4=27264, 5=28416, 6=28416, 7=28416, 8=28416, 9=28416, 10=28416, 11=28416}",
+                "{1=27264, 2=27264, 3=27264, 4=27264, 5=28416, 6=28416, 7=28416, 8=28416, 9=28416, 10=28416, 11=28416, 12=28416, 13=28416, 14=28416, 15=28416}",
                 map.toString(),
                 "export0 inRange");
     }
@@ -549,7 +553,7 @@ final class ComparisonFaultTest {
             source.reopen(true);
         }
         assertEquals(
-                "{1=28416, 2=28416, 3=36864, 4=28416, 5=36864, 6=36864, 7=27264, 8=27264, 9=36864, 10=28416, 11=36864, 12=36864, 13=27264, 14=28416, 15=28416, 16=28416, 17=28416}",
+                "{1=28416, 2=28416, 3=36864, 4=28416, 5=36864, 6=36864, 7=27264, 8=27264, 9=36864, 10=28416, 11=36864, 12=36864, 13=27264, 14=28416, 15=28416, 16=28416, 17=28416, 18=28416, 19=28416, 20=28416}",
                 map.toString(),
                 "export0 equal");
     }
@@ -630,7 +634,7 @@ final class ComparisonFaultTest {
 
         // CHECK_OK at self's P_CAND call yields self == found → 6F00; memberSlot runs twice
         assertEquals(
-                "{1=36864, 2=36864, 3=27264, 4=36864, 5=36864, 6=28416, 7=36864, 8=36864, 9=36864, 10=36864, 11=36864, 12=28416, 13=36864, 14=36864, 15=36864, 16=36864, 17=36864}",
+                "{1=36864, 2=36864, 3=27264, 4=36864, 5=36864, 6=28416, 7=36864, 8=36864, 9=36864, 10=36864, 11=36864, 12=28416, 13=36864, 14=36864, 15=36864, 16=36864, 17=36864, 18=36864, 19=36864, 20=36864}",
                 map.toString(),
                 "export0 memberSlot");
     }
@@ -766,7 +770,7 @@ final class ComparisonFaultTest {
         }
         // the staged seed, access-hash and member copies are compared before install (§16.2 item 4)
         assertEquals(
-                "{1=28416, 2=28416, 3=27264, 4=28416, 5=36864, 6=27264, 7=36864, 8=36864, 9=27264, 10=27264, 11=27264, 12=28416, 13=28416, 14=28416, 15=28416, 16=28416, 17=28416, 18=28416, 19=28416, 20=28416, 21=28416, 22=28416}",
+                "{1=28416, 2=28416, 3=27264, 4=28416, 5=36864, 6=27264, 7=36864, 8=36864, 9=27264, 10=27264, 11=27264, 12=28416, 13=28416, 14=28416, 15=28416, 16=28416, 17=28416, 18=28416, 19=28416, 20=28416, 21=28416, 22=28416, 23=28416, 24=28416, 25=28416, 26=28416, 27=28416, 28=28416, 29=28416}",
                 map.toString(),
                 "import1 equal");
     }

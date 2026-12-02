@@ -547,7 +547,7 @@ final class FaultMutantTest {
         byte[] s = new byte[32];
         Internals.ephKey(applet()).getS(s, (short) 0);
         assertFalse(Arrays.equals(new byte[32], s), "rule-B scalar wipe must be random, not zero");
-        assertEquals(12, Fault.calls("Bytes.wipe"), "every success-path and rule-B burn wipe ran");
+        assertEquals(15, Fault.calls("Bytes.wipe"), "every success-path and rule-B burn wipe ran");
     }
 
     @Test
@@ -822,10 +822,17 @@ final class FaultMutantTest {
         // the cache store copies exactly (depth−1)·4 path bytes — never the leaf index
         verified();
         byte[] cache = Internals.secpCacheBytes(applet());
-        assertEquals(0x9000, inner(0x30, 0, Vecs.pathSecpEvm()).sw());
-        // pathSecpEvm = 05 ‖ 44' ‖ 60' ‖ 0' ‖ 0 ‖ 0: the parent is its first 16 bytes
+        java.util.Arrays.fill(cache, 13, 17, (byte) 0x77);
+        byte[] path4 = Arrays.copyOf(Vecs.pathSecpEvm(), 17);
+        path4[0] = 4;
+        assertEquals(0x9000, inner(0x30, 0, path4).sw());
+        // depth 4 caches exactly the three parent indices in C_PATH[0..12); the leaf index must
+        // not overwrite the unused path padding before C_KEY
+        assertArrayEquals(Vecs.unhex("8000002c8000003c80000000"), Arrays.copyOfRange(cache, 1, 13));
         assertArrayEquals(
-                Vecs.unhex("8000002c8000003c8000000000000000"), Arrays.copyOfRange(cache, 1, 17));
+                new byte[] {0x77, 0x77, 0x77, 0x77},
+                Arrays.copyOfRange(cache, 13, 17),
+                "leaf index bytes cached");
     }
 
     @Test
@@ -887,7 +894,24 @@ final class FaultMutantTest {
         Fault.arm("Derivation.master", 1, Const.CHECK_FAIL);
         assertEquals(0x9000, inner(0x21, 0, data).sw());
         // call 1 faulted, call 2 is the retry, call 3 derives the response's master public key
-        assertEquals(3, Fault.calls("Derivation.master"), "the failed draw was retried");
+        assertEquals(4, Fault.calls("Derivation.master"), "the failed draw was retried");
+    }
+
+    @Test
+    void twoMasterFailuresRedrawOnce() throws Exception {
+        // the retry decision is evaluated again after a failed master: when that second
+        // evaluation fails too, the draw is retried rather than accepted or spun
+        card = Vecs.blankSelf();
+        session = Vecs.open(card);
+        byte[] data = new byte[64];
+        System.arraycopy(Vecs.accessHash(), 0, data, 0, 32);
+        System.arraycopy(Vecs.entropy(), 0, data, 32, 32);
+        Fault.countCalls();
+        Fault.arm("Derivation.master", 1, Const.CHECK_FAIL);
+        Fault.arm("Derivation.master", 2, Const.CHECK_FAIL);
+        assertEquals(0x9000, inner(0x21, 0, data).sw());
+        // two faulted evaluations of the first draw, the valid retry, then WalletInfo twice
+        assertEquals(5, Fault.calls("Derivation.master"), "both retry evaluations");
     }
 
     @Test
@@ -899,8 +923,8 @@ final class FaultMutantTest {
         System.arraycopy(Vecs.accessHash(), 0, data, 0, 32);
         System.arraycopy(Vecs.entropy(), 0, data, 32, 32);
         assertEquals(0x9000, inner(0x21, 0, data).sw());
-        assertEquals(6, card.digests(javacard.security.MessageDigest.ALG_SHA_512));
-        assertEquals(930, card.digestBytes(javacard.security.MessageDigest.ALG_SHA_512));
+        assertEquals(8, card.digests(javacard.security.MessageDigest.ALG_SHA_512));
+        assertEquals(1314, card.digestBytes(javacard.security.MessageDigest.ALG_SHA_512));
     }
 
     @Test
@@ -974,13 +998,13 @@ final class FaultMutantTest {
         // walletInfo = pubkey(33) ‖ origin(1) ‖ c(1) ‖ ID(A)
         assertArrayEquals(Vecs.symbol("id.self", c, a), Arrays.copyOfRange(r.data(), 35, 51));
         assertEquals(
-                3,
+                5,
                 card.resets(javacard.security.MessageDigest.ALG_SHA_256),
                 "identity id + wrap fingerprints");
         assertEquals(
-                2,
+                3,
                 card.resets(javacard.security.MessageDigest.ALG_SHA_512),
-                "master check + response key HMACs");
+                "master validation + response key HMACs");
     }
 
     @Test
@@ -993,7 +1017,7 @@ final class FaultMutantTest {
         Response r = verify(Vecs.accessHash());
         assertEquals(0x9000, r.sw());
         assertEquals(
-                2,
+                3,
                 card.resets(javacard.security.MessageDigest.ALG_SHA_256),
                 "unwrap + fingerprint");
     }
@@ -1013,13 +1037,13 @@ final class FaultMutantTest {
         Response r = inner(0x21, 0, data);
         assertEquals(0x9000, r.sw());
         assertEquals(
-                6,
+                8,
                 card.digests(javacard.security.MessageDigest.ALG_SHA_512),
                 "two seed doFinals + two master HMACs");
         assertEquals(
-                4,
+                5,
                 card.resets(javacard.security.MessageDigest.ALG_SHA_512),
-                "two seed hashes + two HMACs");
+                "two seed hashes + the independent master HMACs");
     }
 
     @Test

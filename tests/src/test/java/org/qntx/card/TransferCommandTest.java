@@ -322,7 +322,7 @@ final class TransferCommandTest {
         // the §9.14 payload wipe must run before the response lands — a dropped call
         // shows up as one wipe fewer (the session's own tail wipe hides the effect)
         assertEquals(
-                19,
+                24,
                 org.qntx.card.sim.Fault.calls("Bytes.wipe"),
                 "payload, seed, sender, wrapCheck, burn and scratch wipes of IMPORT P1=1");
         assertArrayEquals(new byte[64], Internals.seedBytes(applet), "staged seed not wiped");
@@ -420,7 +420,9 @@ final class TransferCommandTest {
         byte[] sbuf = new byte[32];
         assertEquals(32, Internals.ephKey(s.card.applet(Spec.WALLET_AID)).getS(sbuf, (short) 0));
         byte[] wipe = new byte[32];
-        Arrays.fill(wipe, (byte) 0x77);
+        // export0's independent E′ load is overwritten by a second rule-B wipe, so the
+        // final scalar slot holds the third rolling block (§16.2 item 10)
+        Arrays.fill(wipe, (byte) 0x33);
         assertArrayEquals(wipe, sbuf, "ephemeral scalar not random-overwritten");
     }
 

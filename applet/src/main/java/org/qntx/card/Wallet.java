@@ -143,6 +143,29 @@ final class Wallet {
     }
 
     /**
+     * S1 second instance: re-read {@code life} and {@code fails}, rebuild the two STATUS bytes in
+     * scratch and compare the exact response (§9.3).
+     */
+    void checkStatus(byte[] buf) {
+        byte[] w = mem.W;
+        short life = state.life();
+        short f = state.fails();
+        if (life == Const.LIFE_BLANK) {
+            w[0] = 0x01;
+            w[1] = 0;
+        } else if (life == Const.LIFE_LOADED) {
+            w[0] = 0x02;
+            short t = (short) (Const.FAIL_LIMIT - f);
+            w[1] = (byte) (t < 1 || t > Const.FAIL_LIMIT ? 0 : t);
+        } else {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        if (Bytes.equal(buf, (short) 0, w, (short) 0, (short) 2) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+    }
+
+    /**
      * CREATE (§9.4). Data checks: {@code others} pairwise distinct and none {@code == ID(A)}, then
      * the seed/master validity (each {@code 6A80}). {@code P1 = 0} draws {@code t} into a cleared
      * slot, checks it non-zero and hashes {@code seed = SHA-512(label ‖ t ‖ hostEntropy)} twice
@@ -191,6 +214,13 @@ final class Wallet {
                 if (Bytes.equal(mem.seed, (short) 0, h, H_SEED, (short) 64) != Const.CHECK_OK) {
                     ISOException.throwIt(Const.SW_FAULT);
                 }
+                if (derivation.master(
+                                mem.seed, (short) 0, (short) mem.seed.length, mem.N, (short) 0)
+                        == Const.CHECK_OK) {
+                    break;
+                }
+                // the retry decision is recomputed independently: a faulted success comparison
+                // must cost one extra derivation, never spin forever (§16.2 item 4, §16.3)
                 if (derivation.master(
                                 mem.seed, (short) 0, (short) mem.seed.length, mem.N, (short) 0)
                         == Const.CHECK_OK) {
@@ -256,6 +286,10 @@ final class Wallet {
             ISOException.throwIt(Const.SW_FAULT);
         }
         tInstall(h, origin);
+        if (reopenStored(buf, (short) (ISO7816.OFFSET_CDATA + 3)) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        checkInstalledState(origin, h);
         session.setVerified();
         return walletInfo(buf);
     }
@@ -333,7 +367,16 @@ final class Wallet {
             ISOException.throwIt(Const.SW_FAULT);
         }
         tOk();
+        short rf1 = state.readFails();
+        short rf2 = state.readFails();
+        if (rf1 != 0 || rf2 != 0) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         session.setVerified();
+        if (session.verified() != Const.VERIFIED_YES
+                || session.verifiedShadow() != Const.VERIFIED_YES) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         return walletInfo(buf);
     }
 
@@ -343,14 +386,20 @@ final class Wallet {
      * session stays verified. Empty response.
      */
     void change(byte[] buf, short dataOff) {
+        // the inner data offset is fixed by §9.2; a faulted handler argument is detected
+        // before any seal computation or commit (§16.2 item 4)
+        if (dataOff != (short) (ISO7816.OFFSET_CDATA + 3)) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         byte[] w = mem.W;
-        Util.arrayCopy(buf, dataOff, w, W_H, Const.HASH_LEN);
+        Util.arrayCopy(buf, (short) (ISO7816.OFFSET_CDATA + 3), w, W_H, Const.HASH_LEN);
         mem.random.nextBytes(w, W_NEWKEY, Const.AES_KEY_LEN);
         wrap(w);
         // the staged access hash is compared with its source, immediately before the
         // guarded checks (§16.2 item 4): a skipped copy leaves whatever unwrap's
         // scratch held, which the host never sent
-        if (Bytes.equal(w, W_H, buf, dataOff, Const.HASH_LEN) != Const.CHECK_OK) {
+        if (Bytes.equal(w, W_H, buf, (short) (ISO7816.OFFSET_CDATA + 3), Const.HASH_LEN)
+                != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         // the new seal's fingerprint — computed by wrap() from mem.seed — must equal the
@@ -368,7 +417,17 @@ final class Wallet {
         if (session.verifiedShadow() != Const.VERIFIED_YES) {
             ISOException.throwIt(Const.SW_FAULT);
         }
+        // K.1: keep the pre-commit seal outside the transaction scratch, then open the
+        // committed seal again with the VERIFY engines before the empty response leaves
+        state.read(State.OFF_CT, mem.N, (short) 0, (short) 80);
         tChange();
+        if (reopenStored(buf, (short) (ISO7816.OFFSET_CDATA + 3)) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        state.read(State.OFF_CT, mem.W, W_CT, (short) 80);
+        if (Bytes.equal(mem.W, W_CT, mem.N, (short) 0, (short) 80) != Const.CHECK_FAIL) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
     }
 
     /**
@@ -391,6 +450,40 @@ final class Wallet {
             ISOException.throwIt(Const.SW_FAULT);
         }
         tErase();
+        short el1 = state.life();
+        short el2 = state.life();
+        if (el1 != Const.LIFE_BLANK || el2 != Const.LIFE_BLANK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        if (state.equal(State.OFF_MEMBERS, Const.ZEROS, (short) 0, Const.HASH_LEN) != Const.CHECK_OK
+                || state.equal(
+                                (short) (State.OFF_MEMBERS + 32),
+                                Const.ZEROS,
+                                (short) 0,
+                                Const.HASH_LEN)
+                        != Const.CHECK_OK
+                || state.equal(
+                                (short) (State.OFF_MEMBERS + 64),
+                                Const.ZEROS,
+                                (short) 0,
+                                Const.HASH_LEN)
+                        != Const.CHECK_OK
+                || state.equal(
+                                (short) (State.OFF_MEMBERS + 96),
+                                Const.ZEROS,
+                                (short) 0,
+                                Const.HASH_LEN)
+                        != Const.CHECK_OK
+                || state.equal(
+                                (short) (State.OFF_MEMBERS + 128),
+                                Const.ZEROS,
+                                (short) 0,
+                                Const.HASH_LEN)
+                        != Const.CHECK_OK
+                || state.equal((short) (State.OFF_MEMBERS + 160), Const.ZEROS, (short) 0, (short) 1)
+                        != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         session.clearVerified();
         Bytes.wipe(mem.seed, (short) 0, (short) mem.seed.length);
         derivation.wipeCaches();
@@ -400,11 +493,100 @@ final class Wallet {
     void waitUnit() {
         byte[] w = mem.W;
         Bytes.wipe(w, (short) 0, Const.HASH_LEN);
-        for (short i = 0; i < Const.WAIT_ITERATIONS; i++) {
+        // 224 + 176 = 400 iterations. Each index writes dead scratch inside the array it
+        // indexes: a faulted loop condition reaches the array bound and stops as a fault instead
+        // of spinning (§16.3), while the exact digest count remains the semantic oracle (§9.15).
+        for (short i = 0; i < 224; i++) {
+            w[(short) (Const.HASH_LEN + i)] = 0;
+            mem.sha256.doFinal(w, (short) 0, Const.HASH_LEN, w, (short) 0);
+        }
+        byte[] h = mem.H;
+        for (short i = 0; i < 176; i++) {
+            h[i] = 0;
             mem.sha256.doFinal(w, (short) 0, Const.HASH_LEN, w, (short) 0);
         }
         Bytes.wipe(w, (short) 0, Const.HASH_LEN);
+        short before = session.waited();
         session.addWait();
+        short expected = before == Const.WAIT_UNITS ? before : (short) (before + 1);
+        if (session.waited() != expected) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+    }
+
+    /**
+     * K.1/K.2 post-commit re-open: independently reload the access hash from its source, derive the
+     * wrap keys with the VERIFY engines and the stored {@code wrapKey}, read the committed {@code
+     * ct ‖ tag} from {@link State}, verify the CMAC into a pre-filled buffer, decrypt into another
+     * pre-filled buffer and compare the fingerprint and seed. Coded result; no branch of the
+     * caller's transaction scratch is trusted as the state of record (§10.1, §16.2 item 10).
+     */
+    short reopenStored(byte[] hashSrc, short hOff) {
+        byte[] w = mem.W;
+        byte[] h = mem.H;
+        Util.arrayFillNonAtomic(h, H_CHK_SEED, (short) 112, (byte) 0xA5);
+        Util.arrayFillNonAtomic(mem.P, P_FP2, Const.HASH_LEN, (byte) 0x5A);
+        Kdf.kdf108(
+                mem,
+                mem.verifyMac,
+                wrapKey,
+                Const.LABEL_WRAP,
+                hashSrc,
+                hOff,
+                Const.HASH_LEN,
+                w,
+                W_KEYS);
+        mem.kEnc.setKey(w, W_KEYS);
+        mem.kMac.setKey(w, (short) (W_KEYS + 16));
+        state.read(State.OFF_CT, w, W_CT, (short) 64);
+        state.read(State.OFF_TAG, mem.P, P_STAG, (short) 16);
+        mem.verifyMac.init(mem.kMac, Signature.MODE_SIGN);
+        mem.verifyMac.sign(w, W_CT, (short) 64, h, H_CHK_TAG);
+        short ok = Bytes.equal(h, H_CHK_TAG, mem.P, P_STAG, (short) 16);
+        mem.verifyCbc.init(mem.kEnc, Cipher.MODE_DECRYPT, Const.ZEROS, (short) 0, (short) 16);
+        mem.verifyCbc.doFinal(w, W_CT, (short) 64, h, H_CHK_SEED);
+        fpHash(h, H_CHK_SEED, mem.P, P_FP2);
+        state.read(State.OFF_FP, mem.P, P_SFP, Const.HASH_LEN);
+        if (Bytes.equal(mem.P, P_FP2, mem.P, P_SFP, Const.HASH_LEN) != Const.CHECK_OK) {
+            ok = Const.CHECK_FAIL;
+        }
+        if (Bytes.equal(h, H_CHK_SEED, mem.seed, (short) 0, (short) 64) != Const.CHECK_OK) {
+            ok = Const.CHECK_FAIL;
+        }
+        Bytes.wipe(h, H_CHK_SEED, (short) 112);
+        Bytes.wipe(mem.P, P_FP2, Const.HASH_LEN);
+        return ok;
+    }
+
+    /**
+     * K.2 read-back of a freshly committed install/create state: life twice, {@code fails = 0}
+     * twice, {@code offer = NONE} twice, and the stored coded origin/members against their staged
+     * values. {@code members} is the 49-byte staged block in {@link Mem#H}.
+     */
+    void checkInstalledState(short origin, byte[] members) {
+        short l1 = state.life();
+        short l2 = state.life();
+        if (l1 != Const.LIFE_LOADED || l2 != Const.LIFE_LOADED) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        short f1 = state.readFails();
+        short f2 = state.readFails();
+        if (f1 != 0 || f2 != 0) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        short o1 = state.offer();
+        short o2 = state.offer();
+        if (o1 != Const.OFFER_NONE || o2 != Const.OFFER_NONE) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        short or1 = state.origin();
+        short or2 = state.origin();
+        if (or1 != origin || or2 != origin) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        if (state.equal(State.OFF_MEMBERS, members, (short) 0, (short) 49) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
     }
 
     /**
@@ -708,12 +890,45 @@ final class Wallet {
             ISOException.throwIt(Const.SW_FAULT);
         }
         tInstall(h, origin);
+        // K.2 reopens under the access hash reloaded from the payload at its literal offset;
+        // this must complete before the payload wipe below erases that source (§9.14)
+        if (reopenStored(buf, (short) (ISO7816.OFFSET_CDATA + 3 + 65)) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        checkInstalledState(origin, h);
         // every needed byte is out of buf now: the payload goes before the response lands (§9.14)
         Bytes.wipe(buf, dataOff, dataLen);
         session.clearVerified();
         short len = walletInfo(buf);
         Bytes.wipe(mem.seed, (short) 0, (short) mem.seed.length);
         derivation.wipeCaches();
+        return len;
+    }
+
+    /** The committed member count, range-checked before either length or copy uses it (§9.2). */
+    private short memberCount(byte[] a, short off) {
+        short c = (short) (a[off] & 0xFF);
+        if (c < 1 || c > 3) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        return c;
+    }
+
+    /** The WalletInfo length of §9.2 for a range-checked member count. */
+    private short walletInfoLen(short c) {
+        return (short) (Const.COMPRESSED_LEN + 2 + (short) (c * 16));
+    }
+
+    /** The count+members read-back length for a range-checked member count. */
+    private short memberReadbackLen(short c) {
+        return (short) (1 + c * 16);
+    }
+
+    /** The second count's independent WalletInfo length, compared with the assembled length. */
+    private short checkWalletInfoLen(short c, short len) {
+        if (walletInfoLen(c) != len) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         return len;
     }
 
@@ -724,16 +939,41 @@ final class Wallet {
      */
     private short walletInfo(byte[] buf) {
         byte[] p = mem.P;
+        byte[] w = mem.W;
         derivation.masterPublicKey(buf, (short) 0);
+        // I.1: the master node in N is dead before state bytes are assembled beside its output
+        Bytes.wipe(mem.N, (short) 0, (short) mem.N.length);
         short o = state.origin();
         buf[Const.COMPRESSED_LEN] = o == Const.ORIGIN_GENERATED ? (byte) 0x01 : (byte) 0x02;
         state.read(State.OFF_MEMBERS, p, (short) 0, (short) 49);
-        short c = (short) (p[0] & 0xFF);
-        if (c < 1 || c > 3) {
-            ISOException.throwIt(Const.SW_FAULT);
-        }
+        short c = memberCount(p, (short) 0);
         buf[(short) (Const.COMPRESSED_LEN + 1)] = (byte) c;
         Util.arrayCopy(p, (short) 1, buf, (short) (Const.COMPRESSED_LEN + 2), (short) (c * 16));
-        return (short) (Const.COMPRESSED_LEN + 2 + c * 16);
+        short len = walletInfoLen(c);
+        // I.2: derive the master again into N2, re-read origin and members, and compare the
+        // exact bytes that leave; the second count also fixes the response length (§9.2)
+        derivation.masterCheck(w, (short) 0);
+        if (Bytes.equal(buf, (short) 0, w, (short) 0, Const.COMPRESSED_LEN) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        short o2 = state.origin();
+        byte ob = o2 == Const.ORIGIN_GENERATED ? (byte) 0x01 : (byte) 0x02;
+        if (buf[Const.COMPRESSED_LEN] != ob) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        state.read(State.OFF_MEMBERS, w, Const.COMPRESSED_LEN, (short) 49);
+        short c2 = memberCount(w, Const.COMPRESSED_LEN);
+        len = checkWalletInfoLen(c2, len);
+        if (Bytes.equal(
+                        buf,
+                        (short) (Const.COMPRESSED_LEN + 1),
+                        w,
+                        Const.COMPRESSED_LEN,
+                        memberReadbackLen(c2))
+                != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        Bytes.wipe(mem.N2, (short) 0, (short) mem.N2.length);
+        return len;
     }
 }

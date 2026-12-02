@@ -106,16 +106,17 @@ final class InstallCheckMutationTest {
     void blankImportForcedComparesAreCaught() throws Exception {
         int equals = calls("Bytes.equal");
         int zeros = calls("Bytes.isZero");
-        assertEquals(16, equals, "Bytes.equal calls per blank IMPORT P1=1");
-        assertEquals(3, zeros, "Bytes.isZero calls per blank IMPORT P1=1");
+        assertEquals(23, equals, "Bytes.equal calls per blank IMPORT P1=1");
+        assertEquals(4, zeros, "Bytes.isZero calls per blank IMPORT P1=1");
         // the literal SW per armed occurrence: a removed or short-circuited guard shifts its
         // index's status, and every faulting refusal leaves the target BLANK while every
         // passing one installs — the compare the guard belongs to decides which (§16.2 item 4)
         int[] equalSw = {
             0, 0x6F00, 0x6F00, 0x6A80, 0x6F00, 0x6A80, 0x9000, 0x6A80, 0x6A80, 0x9000, 0x6F00,
-            0x6F00, 0x6F00, 0x6F00, 0x6F00, 0x6F00, 0x6F00
+            0x6F00, 0x6F00, 0x6F00, 0x6F00, 0x6F00, 0x6F00, 0x6F00, 0x6F00, 0x6F00, 0x6F00, 0x6F00,
+            0x6F00, 0x6F00
         };
-        int[] zeroSw = {0, 0x9000, 0x6F00, 0x9000};
+        int[] zeroSw = {0, 0x9000, 0x6F00, 0x9000, 0x9000};
         for (int i = 1; i <= equals; i++) {
             Object[] f = pendingImport();
             int status;
@@ -127,10 +128,18 @@ final class InstallCheckMutationTest {
             }
             assertEquals(
                     equalSw[i], status, "Bytes.equal " + i + ": " + Integer.toHexString(status));
-            assertEquals(
-                    status == 0x9000,
-                    lifeOf((Card) f[0]) != Const.LIFE_BLANK,
-                    "Bytes.equal " + i + ": BLANK exactly when refused");
+            boolean installed = lifeOf((Card) f[0]) != Const.LIFE_BLANK;
+            if (i <= 16) {
+                assertEquals(
+                        status == 0x9000,
+                        installed,
+                        "Bytes.equal " + i + ": BLANK exactly when refused");
+            } else {
+                // occurrences 17–23 are the K.2/WalletInfo instances after T-INSTALL commit:
+                // they still refuse the response, but cannot undo the committed install
+                org.junit.jupiter.api.Assertions.assertTrue(
+                        installed, "Bytes.equal " + i + ": post-commit install remains LOADED");
+            }
         }
         for (int i = 1; i <= zeros; i++) {
             Object[] f = pendingImport();
@@ -188,35 +197,31 @@ final class InstallCheckMutationTest {
         Card card = Vecs.blankSelf();
         Wallet wallet = Internals.wallet(card.applet(Spec.WALLET_AID));
         byte[] buf = new byte[256];
-        buf[0] = 0x02;
-        System.arraycopy(Vecs.seed(), 0, buf, 1, 64);
-        System.arraycopy(Vecs.accessHashNew(), 0, buf, 65, 32);
-        buf[97] = 2;
+        short off = (short) (javacard.framework.ISO7816.OFFSET_CDATA + 3);
+        buf[off] = 0x02;
+        System.arraycopy(Vecs.seed(), 0, buf, off + 1, 64);
+        System.arraycopy(Vecs.accessHashNew(), 0, buf, off + 65, 32);
+        buf[off + 97] = 2;
         for (int i = 0; i < 32; i++) {
-            buf[98 + i] = (byte) (0x30 + i);
+            buf[off + 98 + i] = (byte) (0x30 + i);
         }
         // the honest, consistent invocation installs and answers the WalletInfo length
         short len =
                 wallet.install(
-                        buf,
-                        (short) 0,
-                        (short) 130,
-                        Const.ORIGIN_IMPORTED,
-                        (short) 2,
-                        Const.LIFE_BLANK);
+                        buf, off, (short) 130, Const.ORIGIN_IMPORTED, (short) 2, Const.LIFE_BLANK);
         assertEquals(Const.COMPRESSED_LEN + 2 + 2 * 16, len, "consistent install: " + len);
 
         // a fresh card: c says 2 but the payload byte says 3 — the count comparison must fire
         Card mismatched = Vecs.blankSelf();
         Wallet w2 = Internals.wallet(mismatched.applet(Spec.WALLET_AID));
-        buf[97] = 3;
+        buf[off + 97] = 3;
         javacard.framework.ISOException e =
                 org.junit.jupiter.api.Assertions.assertThrows(
                         javacard.framework.ISOException.class,
                         () ->
                                 w2.install(
                                         buf,
-                                        (short) 0,
+                                        off,
                                         (short) 130,
                                         Const.ORIGIN_IMPORTED,
                                         (short) 2,
@@ -269,7 +274,7 @@ final class InstallCheckMutationTest {
     void wrapCheckReSetEncCatchesStaleProductionKeys() throws Exception {
         byte[] create = createData();
         int kdfs = kdfCalls(create);
-        assertEquals(2, kdfs, "kdf108 calls per CREATE");
+        assertEquals(3, kdfs, "kdf108 calls per CREATE");
         Card card = Vecs.blankSelf();
         org.qntx.card.host.Session session = Vecs.open(card);
         byte[] before = Internals.stateArray(card.applet(Spec.WALLET_AID)).clone();

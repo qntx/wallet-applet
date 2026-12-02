@@ -4,8 +4,10 @@ package org.qntx.card;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import javacard.framework.ISOException;
 import org.junit.jupiter.api.Test;
 import org.qntx.card.host.Ids;
 import org.qntx.card.host.Response;
@@ -180,6 +182,226 @@ final class TransferFaultTest {
         }
     }
 
+    @Test
+    void export0IndependentPointOutputAndSignatureEvaluationsStandAlone() throws Exception {
+        Side target = new Side();
+        Side source = loaded(target);
+        byte[] data = concat(target.cert, target.offer());
+        Fault.countCalls();
+        assertEquals(0x9000, source.inner(INS_EXPORT, 0, data).sw(), "EXPORT0 count run");
+        int muls = Fault.calls("Secp256k1.mul");
+        int equals = Fault.calls("Bytes.equal");
+        int verifies = Fault.calls("Identity.verifyOwnHash");
+        Fault.reset();
+        assertTrue(muls >= 3, "unexpected multiplication count " + muls);
+        assertTrue(equals >= 2, "unexpected equality count " + equals);
+        assertTrue(verifies >= 2, "unexpected signature-verify count " + verifies);
+
+        for (int nth : new int[] {equals - 2, equals - 1, equals}) {
+            target = new Side();
+            source = loaded(target);
+            data = concat(target.cert, target.offer());
+            Fault.arm("Bytes.equal", nth, Const.CHECK_FAIL);
+            assertKilled(source.inner(INS_EXPORT, 0, data).sw(), "output copy compare " + nth);
+            Fault.reset();
+        }
+        for (int nth : new int[] {verifies - 1, verifies}) {
+            target = new Side();
+            source = loaded(target);
+            data = concat(target.cert, target.offer());
+            Fault.arm("Identity.verifyOwnHash", nth, Const.CHECK_FAIL);
+            assertKilled(source.inner(INS_EXPORT, 0, data).sw(), "output signature eval " + nth);
+            Fault.reset();
+        }
+    }
+
+    @Test
+    void exportCountAndCipherLengthHelpersRejectDirectly() throws Exception {
+        Side target = new Side();
+        Side source = loaded(target);
+        Object transfer = Internals.transfer(source.card.applet(Spec.WALLET_AID));
+        byte[] one = new byte[1];
+        for (int bad : new int[] {0, 1, 4}) {
+            one[0] = (byte) bad;
+            ISOException e =
+                    assertThrows(
+                            ISOException.class,
+                            () ->
+                                    Internals.invoke(
+                                            transfer,
+                                            "exportCount",
+                                            new Class<?>[] {byte[].class, short.class},
+                                            one,
+                                            (short) 0));
+            assertEquals(Const.SW_FAULT, e.getReason(), "export count " + bad);
+        }
+        for (int c = 2; c <= 3; c++) {
+            one[0] = (byte) c;
+            Object count =
+                    Internals.invoke(
+                            transfer,
+                            "exportCount",
+                            new Class<?>[] {byte[].class, short.class},
+                            one,
+                            (short) 0);
+            assertEquals(c, ((Number) count).intValue());
+            Object cipherLen =
+                    Internals.invoke(
+                            transfer, "exportCipherLen", new Class<?>[] {short.class}, (short) c);
+            int expected = c == 2 ? 144 : 160;
+            assertEquals(expected, ((Number) cipherLen).intValue());
+            Internals.invoke(
+                    transfer,
+                    "checkExportCipherLen",
+                    new Class<?>[] {short.class, short.class},
+                    (short) c,
+                    (short) expected);
+            final short cc = (short) c;
+            ISOException e =
+                    assertThrows(
+                            ISOException.class,
+                            () ->
+                                    Internals.invoke(
+                                            transfer,
+                                            "checkExportCipherLen",
+                                            new Class<?>[] {short.class, short.class},
+                                            cc,
+                                            (short) (expected + 16)));
+            assertEquals(Const.SW_FAULT, e.getReason(), "cipher length " + c);
+        }
+    }
+
+    @Test
+    void export1MemberCountReadbacksStandAlone() throws Exception {
+        for (byte bad : new byte[] {1, 4}) {
+            Side target = new Side();
+            Side source = loaded(target);
+            byte[] data = concat(target.cert, target.offer());
+            assertEquals(0x9000, source.inner(INS_EXPORT, 0, data).sw(), "EXPORT0");
+            Internals.stateArray(source.card.applet(Spec.WALLET_AID))[State.OFF_MEMBERS] = bad;
+            assertKilled(
+                    source.inner(INS_EXPORT, 1, Vecs.accessHashNew()).sw(),
+                    "corrupted first member count");
+        }
+    }
+
+    @Test
+    void export1SecondMemberCountRangeStandsAlone() throws Exception {
+        Side target = new Side();
+        Side source = loaded(target);
+        byte[] data = concat(target.cert, target.offer());
+        assertEquals(0x9000, source.inner(INS_EXPORT, 0, data).sw(), "EXPORT0");
+        // Skip only the independent second State.read: P is zero after the previous command's
+        // burn, so c2 = 0. Force the first padding length to the length c2 would derive, isolating
+        // the range gate from the otherwise redundant length comparison behind it.
+        Fault.armSkip("State.read", 3);
+        Fault.arm("Bytes.pad", 1, (short) 112);
+        assertKilled(
+                source.inner(INS_EXPORT, 1, Vecs.accessHashNew()).sw(),
+                "second member-count range gate");
+    }
+
+    @Test
+    void offerOutputSecondInstanceIsCalledAndStandsAlone() throws Exception {
+        Side side = new Side();
+        int verifies = measure(side, INS_OFFER, 0, new byte[0], "Identity.verifyOwnHash");
+        assertTrue(verifies >= 2, "offer transcript verifications " + verifies);
+        int checks = measure(side, INS_OFFER, 0, new byte[0], "Transfer.checkOffer");
+        assertEquals(1, checks, "central OFFER second instance");
+        side.reopen();
+        for (int nth : new int[] {verifies - 1, verifies}) {
+            try {
+                Fault.arm("Identity.verifyOwnHash", nth, Const.CHECK_FAIL);
+                assertKilled(side.inner(INS_OFFER, 0, new byte[0]).sw(), "checkOffer eval " + nth);
+            } finally {
+                Fault.reset();
+            }
+            side.reopen();
+        }
+    }
+
+    @Test
+    void export0IdentityRecomputationAndWipeAreCounted() throws Exception {
+        Side target = new Side();
+        Side source = loaded(target);
+        byte[] data = concat(target.cert, target.offer());
+        int identities = measure(source, INS_EXPORT, 0, data, "Identity.identity");
+        assertEquals(4, identities, "session transcript reads plus both export evaluations");
+        assertEquals(
+                15,
+                measure(source, INS_EXPORT, 0, data, "Bytes.wipe"),
+                "every export scratch wipe, including the ECDH product before output");
+    }
+
+    @Test
+    void export1FirstMemberCountRangeStandsAloneDirectly() throws Exception {
+        for (byte bad : new byte[] {0, 1, 4}) {
+            Side target = new Side();
+            Side source = loaded(target);
+            byte[] data = concat(target.cert, target.offer());
+            assertEquals(0x9000, source.inner(INS_EXPORT, 0, data).sw(), "EXPORT0");
+            Internals.stateArray(source.card.applet(Spec.WALLET_AID))[State.OFF_MEMBERS] = bad;
+            byte[] p = Internals.mem(source.card.applet(Spec.WALLET_AID)).P;
+            p[0] = 2;
+            Fault.armSkip("State.read", 3);
+            Fault.arm("Bytes.pad", 1, (short) 144);
+            Transfer transfer = (Transfer) Internals.transfer(source.card.applet(Spec.WALLET_AID));
+            byte[] input = new byte[256];
+            System.arraycopy(Vecs.accessHashNew(), 0, input, 0, Const.HASH_LEN);
+            try {
+                ISOException e =
+                        assertThrows(ISOException.class, () -> transfer.export1(input, (short) 0));
+                assertEquals(Const.SW_FAULT, e.getReason(), "first count " + bad);
+            } finally {
+                Fault.reset();
+            }
+        }
+    }
+
+    @Test
+    void export1SecondMemberCountRangeStandsAloneDirectly() throws Exception {
+        Side target = new Side();
+        Side source = loaded(target);
+        byte[] data = concat(target.cert, target.offer());
+        assertEquals(0x9000, source.inner(INS_EXPORT, 0, data).sw(), "EXPORT0");
+        byte[] p = Internals.mem(source.card.applet(Spec.WALLET_AID)).P;
+        java.util.Arrays.fill(p, (byte) 0);
+        Fault.armSkip("State.read", 3);
+        Fault.arm("Bytes.pad", 1, (short) 112);
+        Transfer transfer = (Transfer) Internals.transfer(source.card.applet(Spec.WALLET_AID));
+        byte[] input = new byte[256];
+        System.arraycopy(Vecs.accessHashNew(), 0, input, 0, Const.HASH_LEN);
+        try {
+            ISOException e =
+                    assertThrows(ISOException.class, () -> transfer.export1(input, (short) 0));
+            assertEquals(Const.SW_FAULT, e.getReason(), "second count range");
+        } finally {
+            Fault.reset();
+        }
+    }
+
+    @Test
+    void export1CiphertextLengthComparisonStandsAloneDirectly() throws Exception {
+        Side target = new Side();
+        Side source = loaded(target);
+        byte[] data = concat(target.cert, target.offer());
+        assertEquals(0x9000, source.inner(INS_EXPORT, 0, data).sw(), "EXPORT0");
+        byte[] p = Internals.mem(source.card.applet(Spec.WALLET_AID)).P;
+        java.util.Arrays.fill(p, (byte) 0);
+        p[0] = 3;
+        Fault.armSkip("State.read", 3);
+        Transfer transfer = (Transfer) Internals.transfer(source.card.applet(Spec.WALLET_AID));
+        byte[] input = new byte[256];
+        System.arraycopy(Vecs.accessHashNew(), 0, input, 0, Const.HASH_LEN);
+        try {
+            ISOException e =
+                    assertThrows(ISOException.class, () -> transfer.export1(input, (short) 0));
+            assertEquals(Const.SW_FAULT, e.getReason(), "independent ciphertext length");
+        } finally {
+            Fault.reset();
+        }
+    }
+
     // ── IMPORT0 ─────────────────────────────────────────────────────────────
 
     /** A LOADED target that holds the shared wallet, with a live offer. */
@@ -293,10 +515,10 @@ final class TransferFaultTest {
         Side target = loadedTarget(source);
         byte[][] e = armImport(target, source);
         int calls = measure(target, INS_IMPORT, 1, e[1], "State.life");
-        // dispatch(1), import1's local(2), the T-INSTALL guard's fresh read(3) and
-        // install's double read-back(4, 5); eval 1 is the gate's (BLANK is an allowed
-        // life for IMPORT — arming it is benign)
-        assertEquals(5, calls, "life evaluations " + calls);
+        // dispatch(1), import1's local(2), the T-INSTALL guard's fresh read(3), K.2's
+        // installed-life read-back(4, 5) and WalletInfo's two output reads(6, 7); eval 1
+        // is the gate's (BLANK is an allowed life for IMPORT — arming it is benign)
+        assertEquals(7, calls, "life evaluations " + calls);
         for (int i = 2; i <= calls; i++) {
             target.reopen();
             e = armImport(target, source);
@@ -331,10 +553,10 @@ final class TransferFaultTest {
         e = armImport(target, source);
         int originCalls = measure(target, INS_IMPORT, 1, e[1], "State.origin");
         // reseal's single evals (members, fp) + the guard block's doubles (members, fp)
-        assertEquals(6, equalCalls, "State.equal evaluations");
-        // reseal's origin + the guard block's double + the post-install WalletInfo
-        // read-back (Wallet.install), which legitimately returns 9000 — not a check
-        assertEquals(4, originCalls, "State.origin evaluations");
+        assertEquals(7, equalCalls, "State.equal evaluations");
+        // reseal's origin, the guard block's double, K.2's installed-state double and
+        // WalletInfo's two output reads; the post-install successes are not checks
+        assertEquals(7, originCalls, "State.origin evaluations");
         for (int i = 1; i <= equalCalls; i++) {
             target.reopen();
             e = armImport(target, source);
@@ -924,7 +1146,7 @@ final class TransferFaultTest {
         Side source = loaded(target);
         byte[] data = concat(target.cert, target.offer());
         assertEquals(
-                17,
+                20,
                 measure(source, INS_EXPORT, 0, data, "Bytes.equal"),
                 "Bytes.equal evaluations of EXPORT P1=00");
         int c = memberCount(source);

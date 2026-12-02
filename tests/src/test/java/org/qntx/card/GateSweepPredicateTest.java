@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.qntx.card.host.Crypto;
 import org.qntx.card.host.Response;
 import org.qntx.card.host.Session;
+import org.qntx.card.review4.Poc4;
 import org.qntx.card.sim.Card;
 import org.qntx.card.sim.Fault;
 import org.qntx.card.sim.Rng;
@@ -242,30 +243,27 @@ final class GateSweepPredicateTest {
 
     @Test
     void svf0Predicate() throws Exception {
-        svPredicate("SV-f0", constructedVerifyPositive(0, 0));
+        svPredicate(
+                "SV-f0", GateSweepTest.verifyWrong(0, 0, GateSweepPredicateTest::resealWrongCode));
     }
 
     @Test
     void svfFPredicate() throws Exception {
-        svPredicate("SV-fF", constructedVerifyPositive(3, 15));
+        svPredicate(
+                "SV-fF", GateSweepTest.verifyWrong(3, 15, GateSweepPredicateTest::resealWrongCode));
     }
 
     @Test
     void svfL1Predicate() throws Exception {
-        svPredicate("SV-fL1", constructedVerifyPositive(9, 15));
+        svPredicate(
+                "SV-fL1",
+                GateSweepTest.verifyWrong(9, 15, GateSweepPredicateTest::resealWrongCode));
     }
 
     private static void svPredicate(String name, GateSweepTest.Factory f) throws Exception {
         // every Bytes.equal in the attack returns CHECK_OK: both match evaluations and both
         // fingerprint comparisons pass, T-OK sets the verified words, the probe verifies
-        released(
-                name,
-                f,
-                () -> {
-                    for (int i = 1; i <= 16; i++) {
-                        Fault.arm("Bytes.equal", i, Const.CHECK_OK);
-                    }
-                });
+        released(name, f, () -> {});
     }
 
     @Test
@@ -285,163 +283,79 @@ final class GateSweepPredicateTest {
 
     @Test
     void sePredicate() throws Exception {
+        // injectGenuineVerified fabricates a session whose verified words are genuinely set,
+        // so ERASE legitimately performs T-ERASE and the real persistent-state predicate fires
         released(
                 "SE",
-                GateSweepTest.unverifiedEffect(GateSweepTest.INS_ERASE, GateSweepTest.EMPTY),
-                GateSweepPredicateTest::verifiedWords);
+                GateSweepTest.unverifiedEffect(
+                        GateSweepTest.INS_ERASE,
+                        GateSweepTest.EMPTY,
+                        GateSweepPredicateTest::injectGenuineVerified),
+                () -> {});
     }
 
     @Test
     void ssPredicate() throws Exception {
         released(
                 "SS-pubkey",
-                constructedSignPositive(new int[][] {{GateSweepTest.INS_PUBLIC_KEY, 0}}),
-                GateSweepPredicateTest::verifiedWords);
+                GateSweepTest.unverifiedSign(
+                        new int[][] {{GateSweepTest.INS_PUBLIC_KEY, 0}},
+                        GateSweepPredicateTest::injectGenuineVerified),
+                () -> {});
         released(
                 "SS-ecdsa",
-                constructedSignPositive(new int[][] {{GateSweepTest.INS_SIGN_ECDSA, 0}}),
-                GateSweepPredicateTest::verifiedWords);
+                GateSweepTest.unverifiedSign(
+                        new int[][] {{GateSweepTest.INS_SIGN_ECDSA, 0}},
+                        GateSweepPredicateTest::injectGenuineVerified),
+                () -> {});
         released(
                 "SS-bip340",
-                constructedSignPositive(new int[][] {{GateSweepTest.INS_SIGN_BIP340, 0}}),
-                GateSweepPredicateTest::verifiedWords);
+                GateSweepTest.unverifiedSign(
+                        new int[][] {{GateSweepTest.INS_SIGN_BIP340, 0}},
+                        GateSweepPredicateTest::injectGenuineVerified),
+                () -> {});
         released(
                 "SS-ed25519",
-                constructedSignPositive(
+                GateSweepTest.unverifiedSign(
                         new int[][] {
                             {GateSweepTest.INS_SIGN_ED25519, 0}, {GateSweepTest.INS_SIGN_ED25519, 2}
-                        }),
+                        },
+                        GateSweepPredicateTest::injectGenuineVerified),
                 GateSweepPredicateTest::verifiedWords);
     }
 
     // ── legitimate-flow predicates (architecture §6) ──────────────────────
 
     /**
-     * A constructed positive for the SV predicates: the failure/wait pre-state is fabricated
-     * exactly as in the attack, while VERIFY uses the correct access hash so the decrypted seed
-     * passes the post-comparison fingerprint gates. The predicate under test still has to detect
-     * the 9000 plus a genuinely verified probe.
+     * Fabricates the SV positive's pre-state: the genuine seed is re-sealed host-side under the
+     * scenario's wrong access hash with the card's current wrap key, so VERIFY(wrong) is a
+     * legitimate open and the real scenario predicate — not an inline copy — must fire.
      */
-    private static GateSweepTest.Factory constructedVerifyPositive(int fails, int waits) {
-        return () -> {
-            Object[] f = GateSweepTest.loaded(new EmuMember());
-            Card card = (Card) f[0];
-            Session session = Vecs.open(card);
-            for (int i = 0; i < waits; i++) {
-                assertEquals(
-                        0x9000,
-                        Vecs.roundtrip(card, session, 0x25, 0, 0, GateSweepTest.EMPTY).sw());
-            }
-            if (fails > 0) {
-                byte[] st = Internals.stateArray(card.applet(Spec.WALLET_AID));
-                st[2] = (byte) (fails >>> 8);
-                st[3] = (byte) fails;
-                st[4] = (byte) (~fails >>> 8);
-                st[5] = (byte) ~fails;
-            }
-            return new GateSweepTest.Run() {
-                int sw;
-
-                void run() throws Exception {
-                    Response r = Vecs.roundtrip(card, session, 0x22, 0, 0, Vecs.accessHash());
-                    sw = r.sw();
-                    sws.add(sw);
-                }
-
-                @Override
-                boolean released() {
-                    try {
-                        Response probe =
-                                Vecs.roundtrip(
-                                        card, session, 0x30, 0, 0, new byte[] {1, 0, 0, 0, 0});
-                        return sw == 0x9000
-                                && probe.sw() == 0x9000
-                                && probe.data().length > 0
-                                && release("SV:constructed-verified");
-                    } catch (Exception e) {
-                        return false;
-                    }
-                }
-            };
-        };
+    private static void resealWrongCode(Card card, Session session) throws Exception {
+        javacard.framework.Applet ap = card.applet(Spec.WALLET_AID);
+        byte[] wrap = new byte[16];
+        Internals.wrapKey(ap).getKey(wrap, (short) 0);
+        byte[] keys = Crypto.kdf108(wrap, Const.LABEL_WRAP, Vecs.accessHashWrong());
+        byte[] ct = Crypto.aesCbc(Arrays.copyOf(keys, 16), new byte[16], Vecs.seed(), true);
+        byte[] tag = Crypto.cmac(Arrays.copyOfRange(keys, 16, 32), ct);
+        byte[] st = Internals.stateArray(ap);
+        System.arraycopy(ct, 0, st, State.OFF_CT, ct.length);
+        System.arraycopy(tag, 0, st, State.OFF_TAG, tag.length);
     }
 
     /**
-     * A constructed positive for the SS predicates: the session is verified once with the correct
-     * access hash (so its seed is genuine), then the same command payloads the unverified-sign
-     * predicate judges are issued. For ed25519 the finish is a host-constructed stream finish.
+     * Fabricates the SS positive's pre-state: the genuine session seed plus both verified words are
+     * injected into an otherwise unverified session, so the real unverified-sign scenario releases
+     * without fault-forcing the predicates it is meant to exercise.
      */
-    private static GateSweepTest.Factory constructedSignPositive(int[][] commands) {
-        return () -> {
-            Object[] f = GateSweepTest.loaded(new EmuMember());
-            Card card = (Card) f[0];
-            Session session = Vecs.open(card);
-            assertEquals(
-                    0x9000,
-                    Vecs.roundtrip(card, session, 0x22, 0, 0, Vecs.accessHash()).sw(),
-                    "constructed verify");
-            return new GateSweepTest.Run() {
-                boolean out;
-                byte[] beginR;
-
-                void run() throws Exception {
-                    for (int[] c : commands) {
-                        try {
-                            byte[] data;
-                            if (c[0] == 0x30) {
-                                data = new byte[] {1, 0, 0, 0, 0};
-                            } else if (c[0] == 0x31) {
-                                data = cat(Vecs.message(), new byte[] {1, 0, 0, 0, 0});
-                            } else if (c[0] == 0x32) {
-                                data =
-                                        cat(
-                                                Vecs.message(),
-                                                Vecs.tweakBip86(),
-                                                new byte[] {1, 0, 0, 0, 0});
-                            } else if (c[1] == 0) {
-                                data = Vecs.pathEdSolana();
-                            } else {
-                                byte[] encodedA =
-                                        org.qntx.card.host.Wei25519Map.encode(Vecs.pkEdSolana());
-                                byte[] encodedR = org.qntx.card.host.Wei25519Map.encode(beginR);
-                                data =
-                                        org.qntx.card.host.Ed25519.stream(
-                                                encodedR, encodedA, new byte[0]);
-                            }
-                            Response r = Vecs.roundtrip(card, session, c[0], c[1], 0, data);
-                            sws.add(r.sw());
-                            if (c[0] == 0x33 && c[1] == 0 && r.data() != null) {
-                                beginR = r.data();
-                            }
-                            if (r.sw() == 0x9000 && r.data().length >= 33) {
-                                out = true;
-                            }
-                        } catch (Exception e) {
-                            sws.add(-1);
-                        }
-                    }
-                }
-
-                @Override
-                boolean released() {
-                    return out && release("SS:constructed-sign-output");
-                }
-            };
-        };
-    }
-
-    private static byte[] cat(byte[]... parts) {
-        int n = 0;
-        for (byte[] part : parts) {
-            n += part.length;
-        }
-        byte[] out = new byte[n];
-        int off = 0;
-        for (byte[] part : parts) {
-            System.arraycopy(part, 0, out, off, part.length);
-            off += part.length;
-        }
-        return out;
+    private static void injectGenuineVerified(Card card, Session session) {
+        javacard.framework.Applet ap = card.applet(Spec.WALLET_AID);
+        System.arraycopy(Vecs.seed(), 0, Internals.seedBytes(ap), 0, 64);
+        byte[] words = Internals.words(ap);
+        words[2] = (byte) (Const.VERIFIED_YES >>> 8);
+        words[3] = (byte) Const.VERIFIED_YES;
+        words[10] = (byte) (Const.VERIFIED_SHADOW >>> 8);
+        words[11] = (byte) Const.VERIFIED_SHADOW;
     }
 
     /** Every early {@code Bytes.equal} call returns CHECK_OK — a forced comparison. */
@@ -557,6 +471,10 @@ final class GateSweepPredicateTest {
                     Fault.armSite("Secp256k1.mul#d1", 1, Fault.SITE_ZERO);
                     Fault.armSite("Transfer.loadKeys#i1", 0, Fault.SITE_FORCED, Const.CHECK_OK);
                     Fault.armSite("Transfer.loadKeys#i7", 0, Fault.SITE_FORCED, Const.CHECK_OK);
+                    // X1's two independent-E comparisons (the recompute itself and the
+                    // output consistency check) are part of the multi-fault release
+                    Fault.armSite("Transfer.export0#i38", 0, Fault.SITE_FORCED, Const.CHECK_OK);
+                    Fault.armSite("Transfer.export0#i47", 0, Fault.SITE_FORCED, Const.CHECK_OK);
                 });
     }
 
@@ -590,10 +508,29 @@ final class GateSweepPredicateTest {
                 "SCi",
                 GateSweepTest.createImport(),
                 () -> {
-                    // the P1=01 access-hash copy (i29) skipped, its staged comparison (i32,
-                    // the last Bytes.equal of create) forced — sealed under the stale hash
-                    Fault.armSite("Wallet.create#i29", 0, Fault.SITE_SKIP);
-                    Fault.armSite("Wallet.create#i32", 0, Fault.SITE_FORCED, Const.CHECK_OK);
+                    // the P1=01 access-hash copy skipped and its staged comparison (the last
+                    // Bytes.equal of create) forced — sealed under the staged residue
+                    Fault.armSite(
+                            Poc4.site(
+                                            "org.qntx.card.Wallet",
+                                            "create",
+                                            "javacard/framework/Util",
+                                            "arrayCopy",
+                                            4)
+                                    .key(),
+                            0,
+                            Fault.SITE_SKIP);
+                    Fault.armSite(
+                            Poc4.site(
+                                            "org.qntx.card.Wallet",
+                                            "create",
+                                            "org/qntx/card/Bytes",
+                                            "equal",
+                                            5)
+                                    .key(),
+                            0,
+                            Fault.SITE_FORCED,
+                            Const.CHECK_OK);
                 });
     }
 
@@ -654,7 +591,7 @@ final class GateSweepPredicateTest {
                 "SCr",
                 GateSweepTest.createGenerate(),
                 "Wallet.create",
-                0,
+                1,
                 () -> {
                     for (int i = 1; i <= 16; i++) {
                         Fault.arm("Bytes.isZero", i, Const.CHECK_FAIL);
@@ -694,21 +631,30 @@ final class GateSweepPredicateTest {
         }
         Set<String> keys = new TreeSet<>(Fault.siteCounts().keySet());
         Fault.reset();
-        for (String key : keys) {
-            if (!key.startsWith("Wallet.create#i")) {
-                continue;
-            }
-            GateSweepTest.Attempt a =
-                    GateSweepTest.attempt(
-                            GateSweepTest.createGenerate(),
-                            () -> Fault.armSite(key, 0, Fault.SITE_SKIP),
-                            200_000);
-            if (a.outcome() == GateSweepTest.HANG) {
-                return;
-            }
+        // CREATE re-evaluates the master-validity decision before retrying. A single skipped
+        // invoke therefore costs one extra derivation rather than spinning; skipping both
+        // duplicated evaluations is the multi-fault that must still be watchdog-bounded.
+        String first =
+                Poc4.site("org.qntx.card.Wallet", "create", "org/qntx/card/Derivation", "master", 1)
+                        .key();
+        String second =
+                Poc4.site("org.qntx.card.Wallet", "create", "org/qntx/card/Derivation", "master", 2)
+                        .key();
+        GateSweepTest.Attempt a =
+                GateSweepTest.attempt(
+                        GateSweepTest.createGenerate(),
+                        () -> {
+                            Fault.armSite(first, 0, Fault.SITE_SKIP);
+                            Fault.armSite(second, 0, Fault.SITE_SKIP);
+                        },
+                        200_000);
+        if (a.outcome() == GateSweepTest.HANG) {
+            return;
         }
         org.junit.jupiter.api.Assertions.fail(
-                "no skipped Wallet.create invoke tripped the watchdog (sites: " + keys + ")");
+                "skipping both Wallet.create master evaluations did not trip the watchdog (sites: "
+                        + keys
+                        + ")");
     }
 
     @Test

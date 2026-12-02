@@ -352,6 +352,7 @@ public final class WalletApplet extends Applet {
                 default:
                     break;
             }
+            checkOutput(ins, p1, buf, out);
             return out;
         } catch (ISOException e) {
             sw = e.getReason();
@@ -362,6 +363,90 @@ public final class WalletApplet extends Applet {
         } finally {
             session.endDispatch(pending, ins, p1, sw);
         }
+    }
+
+    /**
+     * The central output check of §16.2 item 10: after the handler has assembled the plaintext
+     * response and before the record layer encrypts it, independently derive the response length
+     * and run the rows whose second instance does not depend on overwritten command data. Signing
+     * and PUBLIC_KEY perform their byte-for-byte second instances inside their handlers; here they
+     * receive the length check only.
+     */
+    private void checkOutput(byte ins, byte p1, byte[] buf, short len) {
+        short recorded = session.dispatchCommand();
+        short local = (short) ((short) ((short) (ins & 0xFF) << 8) | (short) (p1 & 0xFF));
+        if (recorded != local) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        byte rins = (byte) (recorded >>> 8);
+        byte rp1 = (byte) recorded;
+        if (len != expectedOutputLen(rins, rp1)) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        switch (rins) {
+            case Const.INS_STATUS:
+                wallet.checkStatus(buf);
+                return;
+            case Const.INS_OFFER:
+                transfer.checkOffer(buf);
+                return;
+            default:
+                return;
+        }
+    }
+
+    /** The response length of §9.2, re-derived from the command words and committed state. */
+    private short expectedOutputLen(byte ins, byte p1) {
+        switch (ins) {
+            case Const.INS_STATUS:
+                return 2;
+            case Const.INS_CREATE:
+            case Const.INS_VERIFY:
+                return walletInfoLen();
+            case Const.INS_CHANGE:
+            case Const.INS_ERASE:
+            case Const.INS_WAIT:
+                return 0;
+            case Const.INS_PUBLIC_KEY:
+                return p1 == 0 ? (short) (Const.COMPRESSED_LEN + Const.HASH_LEN) : (short) 64;
+            case Const.INS_SIGN_ECDSA:
+            case Const.INS_SIGN_BIP340:
+                return 64;
+            case Const.INS_SIGN_ED25519:
+                if (p1 == 0) {
+                    return 64;
+                }
+                return p1 == 1 ? (short) 0 : (short) 32;
+            case Const.INS_OFFER:
+                return (short) (Const.POINT_LEN + 64);
+            case Const.INS_EXPORT:
+                if (p1 == 0) {
+                    return (short) (Const.POINT_LEN + 64);
+                }
+                short c = storedCount();
+                short plain = (short) (98 + (short) (c * 16));
+                return (short) ((short) ((short) ((plain >> 4) + 1) << 4) + 16);
+            case Const.INS_IMPORT:
+                return p1 == 0 ? (short) 0 : walletInfoLen();
+            default:
+                ISOException.throwIt(Const.SW_FAULT);
+                return 0;
+        }
+    }
+
+    /** WalletInfo length {@code 35 + 16c} from a fresh read of the committed members block. */
+    private short walletInfoLen() {
+        return (short) (Const.COMPRESSED_LEN + 2 + (short) (storedCount() * 16));
+    }
+
+    /** The committed member count, range-checked independently of the handler's copy. */
+    private short storedCount() {
+        state.read(State.OFF_MEMBERS, mem.W, (short) 0, (short) 49);
+        short c = (short) (mem.W[0] & 0xFF);
+        if (c < 1 || c > 3) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        return c;
     }
 
     /**
@@ -455,14 +540,21 @@ public final class WalletApplet extends Applet {
     }
 
     /** Receives the full command body; returns the declared Lc. Reception has no status word. */
-    private static short receiveAll(APDU apdu) {
+    private short receiveAll(APDU apdu) {
         short received = apdu.setIncomingAndReceive();
         short lc = apdu.getIncomingLength();
         // every receiveBytes call delivers at least one byte, so the loop needs at most lc
         // calls and lc ≤ 255 (short APDUs, §3) — a call that returns 0 means the delivery is
         // stuck (faulted lc or a transport that stopped) and must fault, not spin
+        // W is dead before dispatch. One indexed byte per receive call makes the transport
+        // loop self-bounding: lc ≤ 255 for short APDUs, so a stuck or faulted loop reaches the
+        // W[256] bound and faults instead of spinning (§16.3).
+        byte[] gauge = mem.W;
+        short calls = 0;
         while (received < lc) {
+            gauge[calls] = 0;
             short n = apdu.receiveBytes((short) (ISO7816.OFFSET_CDATA + received));
+            calls++;
             if (n == 0) {
                 ISOException.throwIt(Const.SW_FAULT);
             }

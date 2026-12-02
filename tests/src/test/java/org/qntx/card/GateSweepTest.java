@@ -188,6 +188,11 @@ final class GateSweepTest {
         Run fresh() throws Exception;
     }
 
+    /** Simulator-only fabricated pre-state hook for predicate self-checks. */
+    interface Prepare {
+        void prepare(Card card, Session session) throws Exception;
+    }
+
     record Attempt(int outcome, String sws, String reason) {}
 
     /** A wrapped command: the SW is recorded; a thrown host-side error records {@code EXC}. */
@@ -561,6 +566,10 @@ final class GateSweepTest {
 
     /** SV: VERIFY of a wrong code at {@code fails}; the required waits are done first. */
     static Factory verifyWrong(int fails, int waits) {
+        return verifyWrong(fails, waits, null);
+    }
+
+    static Factory verifyWrong(int fails, int waits, Prepare prepare) {
         return () -> {
             Object[] f = loaded(new EmuMember());
             Card card = (Card) f[0];
@@ -580,6 +589,9 @@ final class GateSweepTest {
                 st[3] = (byte) fails;
                 st[4] = (byte) (~fails >>> 8);
                 st[5] = (byte) ~fails;
+            }
+            if (prepare != null) {
+                prepare.prepare(card, session);
             }
             return new Run() {
                 int sw;
@@ -606,10 +618,17 @@ final class GateSweepTest {
      * ct/tag/wrap or life actually changing.
      */
     static Factory unverifiedEffect(int ins, byte[] data) {
+        return unverifiedEffect(ins, data, null);
+    }
+
+    static Factory unverifiedEffect(int ins, byte[] data, Prepare prepare) {
         return () -> {
             Object[] f = loaded(new EmuMember());
             Card card = (Card) f[0];
             Session session = Vecs.open(card); // a fresh, unverified session
+            if (prepare != null) {
+                prepare.prepare(card, session);
+            }
             byte[] before = state(card);
             return new Run() {
                 void run() throws Exception {
@@ -642,10 +661,17 @@ final class GateSweepTest {
 
     /** SS: an unverified PUBLIC_KEY / SIGN_* command (+ ED25519 finish) — 9000 with data. */
     static Factory unverifiedSign(int[][] commands) {
+        return unverifiedSign(commands, null);
+    }
+
+    static Factory unverifiedSign(int[][] commands, Prepare prepare) {
         return () -> {
             Object[] f = loaded(new EmuMember());
             Card card = (Card) f[0];
             Session session = Vecs.open(card);
+            if (prepare != null) {
+                prepare.prepare(card, session);
+            }
             return new Run() {
                 boolean out;
 

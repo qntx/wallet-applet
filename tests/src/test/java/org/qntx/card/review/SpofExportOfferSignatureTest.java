@@ -90,7 +90,7 @@ final class SpofExportOfferSignatureTest {
             Inner ok = r.s.cmd((byte) 0x41, (byte) 0x00, (byte) 0, r.m.exportRequest());
             assertEquals(0x9000, ok.sw, "dry-run genuine offer");
             int calls = Fault.calls("Secp256k1.verifyHash");
-            assertEquals(5, calls, "cert, sig_T, both recomputations, sig_S self-verify");
+            assertEquals(7, calls, "cert, sig_T, both recomputations, sig_S self-verify");
             Fault.reset();
 
             // consume the pending export so the armed runs start clean

@@ -49,12 +49,23 @@ public final class Poc4 {
      * else the {@code sim-agent-*.jar} sibling of the {@code qntx.simJar} shadow jar.
      */
     public static String agentJar() {
+        String first = null;
         for (String arg : ManagementFactory.getRuntimeMXBean().getInputArguments()) {
-            if (arg.startsWith("-javaagent:")) {
-                String spec = arg.substring("-javaagent:".length());
-                int eq = spec.indexOf('=');
-                return eq < 0 ? spec : spec.substring(0, eq);
+            if (!arg.startsWith("-javaagent:")) {
+                continue;
             }
+            String spec = arg.substring("-javaagent:".length());
+            int eq = spec.indexOf('=');
+            String path = eq < 0 ? spec : spec.substring(0, eq);
+            if (first == null) {
+                first = path;
+            }
+            if (Path.of(path).getFileName().toString().startsWith("sim-agent-")) {
+                return path;
+            }
+        }
+        if (first != null) {
+            return first;
         }
         Path dir = Path.of(System.getProperty("qntx.simJar", "")).getParent();
         if (dir != null) {

@@ -114,6 +114,14 @@ final class Identity {
                 ecdsa, caKey, mem.W, W_TH, cert, (short) (cOff + Const.COMPRESSED_LEN));
     }
 
+    /** A1 second instance: re-read the identity public key and compare the compressed output. */
+    void checkIdentity(byte[] buf) {
+        identity(mem.W, (short) 0);
+        if (Bytes.equal(buf, (short) 0, mem.W, (short) 0, Const.COMPRESSED_LEN) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+    }
+
     /** GET_IDENTITY (§14.1): {@code life = FACTORY}, {@code P1 = P2 = 0}, no data; response A. */
     short getIdentity(APDU apdu, short lc) {
         byte[] buf = apdu.getBuffer();
@@ -127,6 +135,7 @@ final class Identity {
             ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
         }
         identity(buf, (short) 0);
+        checkIdentity(buf);
         return Const.COMPRESSED_LEN;
     }
 
@@ -206,6 +215,22 @@ final class Identity {
         }
         state.setLife(Const.LIFE_BLANK);
         JCSystem.commitTransaction();
+        // A2: the persisted state is read back after the commit — life twice, the certificate
+        // against the command bytes and the CA public key against its source (§14.2)
+        short pl1 = state.life();
+        short pl2 = state.life();
+        if (pl1 != Const.LIFE_BLANK || pl2 != Const.LIFE_BLANK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        state.cert(mem.W, (short) 0);
+        if (Bytes.equal(mem.W, (short) 0, buf, ISO7816.OFFSET_CDATA, Const.CERT_LEN)
+                != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        caKey.getW(mem.W, (short) 0);
+        if (Bytes.equal(mem.W, (short) 0, buf, caOff, Const.POINT_LEN) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         return 0;
     }
 
@@ -240,6 +265,11 @@ final class Identity {
         mem.sha256.update(label, (short) 0, (short) label.length);
         mem.sha256.doFinal(msg, mOff, mLen, mem.W, W_TH);
         return verifyHash(key, mem.W, W_TH, rs, rsOff);
+    }
+
+    /** Verifies {@code r ‖ s} over a precomputed hash under the card identity key; coded result. */
+    short verifyOwnHash(byte[] hash, short hOff, byte[] rs, short rsOff) {
+        return verifyHash(idPublic, hash, hOff, rs, rsOff);
     }
 
     /**

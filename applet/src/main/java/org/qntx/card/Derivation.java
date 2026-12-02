@@ -213,6 +213,23 @@ final class Derivation {
         secp.compress(mem.P, P_TMP, out, oOff);
     }
 
+    /**
+     * Second WalletInfo master instance (§9.2): the J.2 fingerprint gate, an independent master
+     * derivation of {@code mem.seed} into {@link Mem#N2}, and {@code k′·G} compressed into {@code
+     * out[oOff..oOff+33)}. Uses {@code P[65..130)} so it never shares the first instance's point
+     * slot; callers compare the bytes and wipe scratch.
+     */
+    void masterCheck(byte[] out, short oOff) {
+        checkFingerprint();
+        if (master(mem.seed, (short) 0, (short) mem.seed.length, mem.N2, (short) 0)
+                != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        secp.mul(mem.N2, (short) 0, Secp256k1.G, (short) 0, mem.P, P_PAR);
+        secp.wipeScalar();
+        secp.compress(mem.P, P_PAR, out, oOff);
+    }
+
     /** §8.5 / §9.5 step 1: wipes both node caches (session state, not scratch). */
     void wipeCaches() {
         Bytes.wipe(mem.secpCache, (short) 0, (short) mem.secpCache.length);
@@ -241,7 +258,7 @@ final class Derivation {
         if (session.verifiedShadow() != Const.VERIFIED_YES) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        if (curve != p1) {
+        if (curve != (byte) session.dispatchCommand()) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         if (p1 == CURVE_SECP) {

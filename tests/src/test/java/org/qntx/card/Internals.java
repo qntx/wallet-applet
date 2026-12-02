@@ -85,7 +85,7 @@ public final class Internals {
     }
 
     /**
-     * The transient {@code words[18]} of {@link Session} (coded flags, ctr, shadows, record gate).
+     * The transient {@code words[20]} of {@link Session} (coded flags, ctr, shadows, record gate).
      */
     public static byte[] words(Applet applet) {
         return (byte[]) get(session(applet), "words");

@@ -94,6 +94,19 @@ final class WalletCommandTest {
     }
 
     @Test
+    void createGenerateValidMasterDoesNotReevaluate() throws Exception {
+        blank();
+        Fault.countCalls();
+        byte[] data = concat(Vecs.accessHash(), Vecs.entropy());
+        Response r = Vecs.roundtrip(card, session, 0x21, 0, 0, data);
+        assertEquals(0x9000, r.sw());
+        assertEquals(
+                3,
+                Fault.calls("Derivation.master"),
+                "one valid draw plus the two WalletInfo master instances");
+    }
+
+    @Test
     void createGenerateRedrawsAfterOneInvalidMaster() throws Exception {
         blank();
         Fault.arm("Derivation.master", 1, Const.CHECK_FAIL);

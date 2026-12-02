@@ -77,8 +77,17 @@ final class Transfer {
      */
     private static final short H_FP = 129;
 
+    /** {@link Mem#H} slot of EXPORT {@code P1 = 0x00}'s independently recomputed transcript. */
+    private static final short H_TH2 = 160;
+
     /** {@link Mem#N} layout: the generated {@code E} or recomputed {@code LK}. */
     private static final short N_POINT = 0;
+
+    /** EXPORT {@code P1 = 0x00}'s preserved compressed peer certificate key. */
+    private static final short N_AT = 0;
+
+    /** EXPORT {@code P1 = 0x00}'s preserved offer point, behind {@link #N_AT}. */
+    private static final short N_LK = 33;
 
     /** {@link Mem#W} offset of the second ECDH product ({@link #hashM} staging is dead then). */
     private static final short W_PROD = 0;
@@ -194,6 +203,24 @@ final class Transfer {
     }
 
     /**
+     * L1 second instance: read {@code LK} back from the key object, recompute the offer transcript
+     * from the exact point bytes in the response, and verify the response signature under the card
+     * identity twice (§9.12).
+     */
+    void checkOffer(byte[] buf) {
+        linkPublic.getW(mem.W, (short) 0);
+        if (Bytes.equal(buf, (short) 0, mem.W, (short) 0, Const.POINT_LEN) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        hash(Const.LABEL_OFFER, mem.W, (short) 0, Const.POINT_LEN, mem.H, H_TH);
+        short v1 = identity.verifyOwnHash(mem.H, H_TH, buf, Const.POINT_LEN);
+        short v2 = identity.verifyOwnHash(mem.H, H_TH, buf, Const.POINT_LEN);
+        if (v1 != Const.CHECK_OK || v2 != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+    }
+
+    /**
      * EXPORT {@code P1 = 0x00} (§9.13): authenticates the target's offer — the §9.13 data checks in
      * order, each {@code 6A80} — derives {@code E}, {@code Z}, the pending export keys and answers
      * {@code E ‖ sig_S}. The certificate, membership and {@code sig_T} checks are recomputed after
@@ -229,6 +256,9 @@ final class Transfer {
         if (Secp256k1.inRange(h, H_SCALAR) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
+        // X1's independent E′ needs the single-use scalar after the ECDH slot is wiped;
+        // N2 is otherwise unused by the transfer handlers (§9.13)
+        Util.arrayCopy(h, H_SCALAR, mem.N2, (short) 0, Const.HASH_LEN);
         try {
             // the single-use e stays in the transient ephKey slot: PLAIN_XY rejects an
             // invalid LK_T itself (§16.5), mapped to the last data check's 6A80
@@ -260,11 +290,65 @@ final class Transfer {
         if (offerSignature(buf, lkOff, slot, H_SCALAR) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        identity.signHash(h, H_TH, buf, Const.POINT_LEN);
         loadKeys();
-        Util.arrayCopy(n, N_POINT, buf, (short) 0, Const.POINT_LEN);
+        // I.1: the second ECDH product is dead once K1/K2 are loaded; it must not be in W
+        // while signHash copies r ‖ s out of W_DER (§9.13)
+        Bytes.wipe(mem.W, W_PROD, Const.POINT_LEN);
+        // X1: compute the independent E′ only after the membership/peer rechecks have
+        // finished with P; loading it again requires one final random overwrite of the
+        // scalar slot (§9.13, §16.2 item 10)
+        secp.mul(mem.N2, (short) 0, Secp256k1.G, (short) 0, mem.P, (short) 65);
+        secp.wipeScalar();
+        if (Bytes.equal(mem.P, (short) 65, n, N_POINT, Const.POINT_LEN) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        // preserve the certificate key and offer point before the signature and E overwrite
+        // the command data; E itself moves to P[0..65), whose ECDH product is dead
+        Util.arrayCopy(n, N_POINT, mem.P, (short) 0, Const.POINT_LEN);
+        Util.arrayCopy(buf, dataOff, n, N_AT, Const.COMPRESSED_LEN);
+        Util.arrayCopy(buf, lkOff, n, N_LK, Const.POINT_LEN);
+        identity.signHash(h, H_TH, buf, Const.POINT_LEN);
+        Util.arrayCopy(mem.P, (short) 0, buf, (short) 0, Const.POINT_LEN);
+        if (Bytes.equal(buf, (short) 0, mem.P, (short) 0, Const.POINT_LEN) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        if (Bytes.equal(buf, (short) 0, mem.P, (short) 65, Const.POINT_LEN) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        // recompute the transcript from the preserved inputs and the exact E bytes in the
+        // response, into its own slot, then verify the signature that leaves twice (§9.13)
+        identity.identity(h, H_A);
+        hashM(h, H_A, n, N_AT, n, N_LK, buf, (short) 0, H_TH2);
+        short v1 = identity.verifyOwnHash(h, H_TH2, buf, Const.POINT_LEN);
+        short v2 = identity.verifyOwnHash(h, H_TH2, buf, Const.POINT_LEN);
+        if (v1 != Const.CHECK_OK || v2 != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         session.setPendingExport();
         return (short) (Const.POINT_LEN + 64);
+    }
+
+    /** The stored member count of an export payload, range-checked before any length use. */
+    private short exportCount(byte[] a, short off) {
+        short c = (short) (a[off] & 0xFF);
+        if (c < 2 || c > 3) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        return c;
+    }
+
+    /** The CBC payload length for a range-checked export member count (§9.13). */
+    private short exportCipherLen(short c) {
+        short plain = (short) (98 + (short) (c * 16));
+        return (short) ((short) ((plain >> 4) + 1) << 4);
+    }
+
+    /** The independent second count's ciphertext length, compared with the first length. */
+    private short checkExportCipherLen(short c, short ctLen) {
+        if (exportCipherLen(c) != ctLen) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        return ctLen;
     }
 
     /**
@@ -281,11 +365,8 @@ final class Transfer {
         Util.arrayCopy(mem.seed, (short) 0, h, (short) 1, (short) 64);
         Util.arrayCopy(buf, dataOff, h, (short) 65, Const.HASH_LEN);
         state.read(State.OFF_MEMBERS, h, (short) 97, (short) 49);
-        short c = (short) (h[97] & 0xFF);
         // a pending export implies a member target was found — c ≥ 2 (§9.13 check 3)
-        if (c < 2 || c > 3) {
-            ISOException.throwIt(Const.SW_FAULT);
-        }
+        short c = exportCount(h, (short) 97);
         short ctLen = Bytes.pad(h, (short) 0, (short) (98 + c * 16));
         // the staged seed and access hash are compared with their sources (§16.2 item 4):
         // a skipped copy leaves zeros, not the value the output claims to carry
@@ -317,10 +398,16 @@ final class Transfer {
         }
         mem.xferCbc.init(mem.kTe, Cipher.MODE_ENCRYPT, Const.ZEROS, (short) 0, (short) 16);
         mem.xferCbc.doFinal(h, (short) 0, ctLen, buf, (short) 0);
-        Util.arrayFillNonAtomic(mem.W, (short) 0, ctLen, (byte) 0xA5);
+        // X2: re-read the stored member count and derive the ciphertext length independently;
+        // the payload staging in H is not evidence for the length of what leaves (§9.13)
+        state.read(State.OFF_MEMBERS, mem.P, (short) 0, (short) 49);
+        short c2 = exportCount(mem.P, (short) 0);
+        ctLen = checkExportCipherLen(c2, ctLen);
+        short ctLen2 = exportCipherLen(c2);
+        Util.arrayFillNonAtomic(mem.W, (short) 0, ctLen2, (byte) 0xA5);
         mem.xferCbc2.init(mem.kTe, Cipher.MODE_ENCRYPT, Const.ZEROS, (short) 0, (short) 16);
-        mem.xferCbc2.doFinal(h, (short) 0, ctLen, mem.W, (short) 0);
-        if (Bytes.equalCopy(mem.W, (short) 0, buf, (short) 0, ctLen) != Const.CHECK_OK) {
+        mem.xferCbc2.doFinal(h, (short) 0, ctLen2, mem.W, (short) 0);
+        if (Bytes.equalCopy(mem.W, (short) 0, buf, (short) 0, ctLen2) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         mem.xferMac.init(mem.kTm, Signature.MODE_SIGN);

@@ -257,16 +257,19 @@ final class RecordTest {
 
     @Test
     void fuzzRandomRecordsFailClosed() throws Exception {
+        Vecs.RND.setSeed(20260317L);
         Session[] s = new Session[1];
         Card card = blankWith(s);
-        Vecs.RND.setSeed(20260317L);
+        Vecs.RND.setSeed(20260318L);
         int torn = 0;
         for (int i = 0; i < 100; i++) {
             byte[] apdu = new byte[5 + Vecs.RND.nextInt(80) + 1];
             apdu[0] = (byte) 0x80;
             apdu[1] = 0x12;
             apdu[4] = (byte) (apdu.length - 6);
-            Vecs.RND.nextBytes(Arrays.copyOfRange(apdu, 5, apdu.length - 1));
+            byte[] garbage = new byte[apdu.length - 6];
+            Vecs.RND.nextBytes(garbage);
+            System.arraycopy(garbage, 0, apdu, 5, garbage.length);
             int sw = Vecs.sw(card.transmit(apdu));
             assertTrue(sw == 0x6982 || sw == 0x6985, "unexpected SW " + Integer.toHexString(sw));
             if (sw == 0x6982) {

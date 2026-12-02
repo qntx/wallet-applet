@@ -16,12 +16,12 @@ import javacardx.crypto.Cipher;
 /**
  * The §8 secure session: OPEN (§8.1), the command/response records (§8.3–8.4), teardown (§8.5) and
  * the coded session flags (§16.2 item 1). All state is transient: four AES keys in {@code
- * CLEAR_ON_DESELECT} objects, the five record engines re-armed per session and one {@code byte[18]}
- * holding the nine 16-bit words {@code open}, {@code verified}, {@code ctr}, {@code pending},
- * {@code waited} (the plain WAIT counter of §9.15, the only uncoded word), {@code verifiedShadow},
- * {@code pendingExportShadow}, {@code rxAuth} and {@code rxLen} — the second words {@code
- * setVerified} and {@code setPendingExport} write alongside theirs so a guarded check's two
- * evaluations never read the same flag (§16.2 item 1).
+ * CLEAR_ON_DESELECT} objects, the five record engines re-armed per session and one {@code byte[20]}
+ * holding the ten 16-bit words {@code open}, {@code verified}, {@code ctr}, {@code pending}, {@code
+ * waited} (the plain WAIT counter of §9.15, the only uncoded word), {@code verifiedShadow}, {@code
+ * pendingExportShadow}, {@code rxAuth}, {@code rxLen} and the dispatch {@code INS ‖ P1} record —
+ * the second words {@code setVerified} and {@code setPendingExport} write alongside theirs so a
+ * guarded check's two evaluations never read the same flag (§16.2 item 1).
  */
 final class Session {
     /** Offsets of the 16-bit words inside {@link #words}. */
@@ -35,6 +35,7 @@ final class Session {
     private static final short O_PENDING_SHADOW = 12;
     private static final short O_RX_AUTH = 14;
     private static final short O_RX_LEN = 16;
+    private static final short O_CMD = 18;
 
     /**
      * {@link Mem#W} record layout (below {@link Mem#W_DER}): independent counter loads, IV seed/IV,
@@ -50,27 +51,33 @@ final class Session {
     private static final short W_TAG2 = 56;
     private static final short W_CT = 64;
 
-    /** {@link Mem#W} layout of {@link #open} (all below {@link Mem#W_DER} = 184). */
-    private static final short W_X = 0;
+    /**
+     * {@link Mem#W} layout of {@link #open}: transcript hash, compressed identity, then the Z point
+     * only after the signature copy has completed; the certificate read-back reuses the dead Z
+     * slot. Session keys are KDFed in {@link Mem#H}, never in W (§8.1, §16.3 item 3).
+     */
+    private static final short W_TH = 32;
 
-    private static final short W_ZPT = 32;
-    private static final short W_Z = 33;
+    /** A4's independent transcript slot, disjoint from the first transcript hash. */
+    private static final short W_TH2 = 0;
 
-    /** {@link #open} reuses the wiped scalar slot for the transcript hash. */
-    private static final short W_TH = 0;
+    private static final short W_A = 64;
+    private static final short W_ZPT = 64;
+    private static final short W_Z = 65;
+    private static final short W_CERT = 64;
 
-    private static final short W_A = 162;
-    private static final short W_KEYS = 97;
+    /** {@link Mem#H} slots of {@link #open}'s two independent session-key derivations. */
+    private static final short H_K1 = 0;
+
+    private static final short H_K2 = 64;
 
     /** {@link Mem#P} slot of {@link #open}: the host ephemeral. */
     private static final short P_HOST = 0;
 
-    /**
-     * {@link Mem#P} slot of {@link #open}'s second KDF output — {@code hostEph} at {@link #P_HOST}
-     * is dead after the second {@code mul}; the {@code getKey} read-back lands at {@code P_K2 +
-     * 64}, right behind it.
-     */
-    private static final short P_K2 = 0;
+    /** {@link Mem#N} slots of {@link #open}: scalar x and the independent cardEph point. */
+    private static final short N_X = 0;
+
+    private static final short N_EPH2 = 32;
 
     private final Mem mem;
     private final State state;
@@ -116,7 +123,7 @@ final class Session {
         cm2 = Signature.getInstance(Signature.ALG_AES_CMAC_128, false);
         rm = Signature.getInstance(Signature.ALG_AES_CMAC_128, false);
         rm2 = Signature.getInstance(Signature.ALG_AES_CMAC_128, false);
-        words = JCSystem.makeTransientByteArray((short) 18, JCSystem.CLEAR_ON_DESELECT);
+        words = JCSystem.makeTransientByteArray((short) 20, JCSystem.CLEAR_ON_DESELECT);
     }
 
     private static AESKey aesKey() {
@@ -160,23 +167,17 @@ final class Session {
         teardown();
         byte[] p = mem.P;
         byte[] w = mem.W;
+        byte[] h = mem.H;
         Util.arrayCopy(buf, ISO7816.OFFSET_CDATA, p, P_HOST, Const.POINT_LEN);
-        secp.randomScalar(w, W_X);
+        secp.randomScalar(mem.N, N_X);
         // the drawn scalar is checked in range a second time, independently of the
         // draw loop's own check, immediately before it is used (§16.2 item 4)
-        if (Secp256k1.inRange(w, W_X) != Const.CHECK_OK) {
+        if (Secp256k1.inRange(mem.N, N_X) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        // cardEph = x·G straight into the response area; Z point into scratch
-        secp.mul(w, W_X, Secp256k1.G, (short) 0, buf, (short) 0);
-        try {
-            secp.mul(w, W_X, p, P_HOST, w, W_ZPT);
-        } catch (CryptoException e) {
-            // §8.1: a multiplication failure on hostEph means an invalid point
-            secp.wipeScalar();
-            ISOException.throwIt(ISO7816.SW_WRONG_DATA);
-        }
-        secp.wipeScalar();
+        // cardEph = x·G straight into the response area. x stays in N, so no secret of
+        // the key agreement is in W while signHash copies r ‖ s out of W_DER (§16.3 item 3)
+        secp.mul(mem.N, N_X, Secp256k1.G, (short) 0, buf, (short) 0);
         identity.identity(w, W_A);
         mem.sha256.reset();
         mem.sha256.update(Const.LABEL_SESSION, (short) 0, (short) Const.LABEL_SESSION.length);
@@ -184,6 +185,20 @@ final class Session {
         mem.sha256.update(buf, (short) 0, Const.POINT_LEN);
         mem.sha256.doFinal(w, W_A, Const.COMPRESSED_LEN, w, W_TH);
         identity.signHash(w, W_TH, buf, Const.POINT_LEN);
+        try {
+            secp.mul(mem.N, N_X, p, P_HOST, w, W_ZPT);
+            // A4's independent cardEph′ is computed while x is still loaded, into the
+            // disjoint N slot the post-output check compares (§8.1)
+            secp.mul(mem.N, N_X, Secp256k1.G, (short) 0, mem.N, N_EPH2);
+        } catch (CryptoException e) {
+            // §8.1: a multiplication failure on hostEph means an invalid point
+            secp.wipeScalar();
+            ISOException.throwIt(ISO7816.SW_WRONG_DATA);
+        }
+        secp.wipeScalar();
+        // the session keys are derived twice into separate H slots and compared in constant
+        // time: a single fault inside one KDF leaves a mismatch (§16.2 item 4); Z is shared —
+        // a fault on it desynchronises the card from the host, which refuses the first record
         Kdf.kdf(
                 mem,
                 w,
@@ -193,13 +208,9 @@ final class Session {
                 w,
                 W_TH,
                 Const.HASH_LEN,
-                w,
-                W_KEYS,
+                h,
+                H_K1,
                 (short) 64);
-        // the session keys are derived twice into separate buffers and compared in
-        // constant time: a single fault inside one KDF leaves a mismatch (§16.2
-        // item 4); Z is shared — a fault on it desynchronises the card from the
-        // host's independent derivation, which refuses the first record
         Kdf.kdf(
                 mem,
                 w,
@@ -209,30 +220,62 @@ final class Session {
                 w,
                 W_TH,
                 Const.HASH_LEN,
-                p,
-                P_K2,
+                h,
+                H_K2,
                 (short) 64);
-        if (Bytes.equal(w, W_KEYS, p, P_K2, (short) 64) != Const.CHECK_OK) {
+        if (Bytes.equal(h, H_K1, h, H_K2, (short) 64) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        kce.setKey(w, (short) (W_KEYS + 0));
-        kcm.setKey(w, (short) (W_KEYS + 16));
-        kre.setKey(w, (short) (W_KEYS + 32));
-        krm.setKey(w, (short) (W_KEYS + 48));
-        // each key object is read back and compared with the second derivation:
-        // a skipped or faulted setKey leaves no session keys at all (§16.2 item 4)
-        kce.getKey(p, (short) (P_K2 + 64));
-        kcm.getKey(p, (short) (P_K2 + 80));
-        kre.getKey(p, (short) (P_K2 + 96));
-        krm.getKey(p, (short) (P_K2 + 112));
-        if (Bytes.equal(p, (short) (P_K2 + 64), p, P_K2, (short) 64) != Const.CHECK_OK) {
+        kce.setKey(h, (short) (H_K1 + 0));
+        kcm.setKey(h, (short) (H_K1 + 16));
+        kre.setKey(h, (short) (H_K1 + 32));
+        krm.setKey(h, (short) (H_K1 + 48));
+        // each key object is read back and compared with the derivation: a skipped or
+        // faulted setKey leaves no session keys at all (§16.2 item 4)
+        kce.getKey(h, (short) (H_K2 + 0));
+        kcm.getKey(h, (short) (H_K2 + 16));
+        kre.getKey(h, (short) (H_K2 + 32));
+        krm.getKey(h, (short) (H_K2 + 48));
+        if (Bytes.equal(h, H_K2, h, H_K1, (short) 64) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         initEngines();
         setWord(O_OPEN, Const.SESSION_OPEN);
         state.cert(buf, (short) (Const.POINT_LEN + 64));
-        // §8.1: x, Z and the KDF output in Mem.W are wiped by process() before the response
+        checkOpen(buf, (short) 226);
         return 226;
+    }
+
+    /**
+     * A4 second instance: reload x for an independent {@code x·G}, recompute the transcript hash,
+     * verify the signature in the response twice under the identity key, re-read the certificate
+     * and compare every response byte class plus the length (§8.1).
+     */
+    void checkOpen(byte[] buf, short len) {
+        if (len != (short) 226) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        byte[] p = mem.P;
+        byte[] w = mem.W;
+        if (Bytes.equal(buf, (short) 0, mem.N, N_EPH2, Const.POINT_LEN) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        identity.identity(w, W_A);
+        mem.sha256.reset();
+        mem.sha256.update(Const.LABEL_SESSION, (short) 0, (short) Const.LABEL_SESSION.length);
+        mem.sha256.update(p, P_HOST, Const.POINT_LEN);
+        mem.sha256.update(buf, (short) 0, Const.POINT_LEN);
+        mem.sha256.doFinal(w, W_A, Const.COMPRESSED_LEN, w, W_TH2);
+        short v1 = identity.verifyOwnHash(w, W_TH2, buf, Const.POINT_LEN);
+        short v2 = identity.verifyOwnHash(w, W_TH2, buf, Const.POINT_LEN);
+        if (v1 != Const.CHECK_OK || v2 != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        state.cert(w, W_CERT);
+        if (Bytes.equal(buf, (short) (Const.POINT_LEN + 64), w, W_CERT, Const.CERT_LEN)
+                != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
     }
 
     /**
@@ -422,6 +465,7 @@ final class Session {
         // a torn-down session reads back fully cleared; -1 is only the between-records disarmed
         // length that clearRx leaves while the session stays open
         setWord(O_RX_LEN, (short) 0);
+        setWord(O_CMD, (short) 0);
     }
 
     /** Coded read of {@code verified}: {@code 0x0000} is the safe cleared state (§16.2 item 1). */
@@ -484,6 +528,9 @@ final class Session {
      * detected fault.
      */
     short beginDispatch(byte ins, byte p1) {
+        // I.2: record the command words before the handler response overwrites the
+        // plaintext in the APDU buffer; checkOutput reads this independent copy (§16.2 item 10)
+        setWord(O_CMD, (short) ((short) ((short) (ins & 0xFF) << 8) | (short) (p1 & 0xFF)));
         short p = getWord(O_PENDING);
         if (p == 0) {
             return 0;
@@ -519,6 +566,11 @@ final class Session {
         if (ins != Const.INS_SIGN_ED25519 || p1 != 1 || sw != ISO7816.SW_NO_ERROR) {
             endPending();
         }
+    }
+
+    /** The dispatch-time {@code INS ‖ P1} record written before any response assembly. */
+    short dispatchCommand() {
+        return getWord(O_CMD);
     }
 
     /**

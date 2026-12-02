@@ -808,6 +808,7 @@ pitest {
     jvmArgs =
         provider {
             listOf(
+                "-Xmx768m",
                 "-javaagent:${agent.singleFile.absolutePath}=org/qntx/card;sites",
                 "-Dqntx.cap=${cap.get().asFile.absolutePath}",
                 "-Dqntx.vectors=${rootProject.file("spec/vectors").absolutePath}",
@@ -846,9 +847,14 @@ pitest {
             "org.qntx.card.RuleDFaultRegressionTest",
             "org.qntx.card.HandleFaultRegressionTest",
             "org.qntx.card.SeedFingerprintFaultRegressionTest",
-            // all review4 proofs arm numbered fault sites and several drive unmutated child
-            // JVMs; the nonce proofs stay valid exploit tests until rule C lands
+            // all review4/review5 proofs arm numbered fault sites and drive unmutated child
+            // JVMs; they cannot kill mutants in the PIT parent and their child class paths
+            // are outside PIT's coverage model
             "org.qntx.card.review4.*",
+            "org.qntx.card.review5.*",
+            // most proofs in this class spawn unmutated child JVMs; they cannot kill mutants
+            // in the PIT parent and their child class paths are outside PIT's coverage model
+            "org.qntx.card.Review5SurvivorRegressionTest",
         )
     mutators = listOf("STRONGER")
     avoidCallsTo =
@@ -857,6 +863,8 @@ pitest {
             // per JVM and is unobservable to mutation tests since PIT reuses JVMs
             "org.qntx.card.Const",
         )
+    // the minions are separate JVMs; four shards keep the mutation gate inside the CI budget
+    threads = 4
     mutationThreshold = 100
     timestampedReports = false
     outputFormats = listOf("HTML", "XML")

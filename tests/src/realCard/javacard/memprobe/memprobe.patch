@@ -16,15 +16,16 @@ diff --git a/org/qntx/card/Identity.java b/org/qntx/card/Identity.java
 index bbbfbe2..ac48eae 100644
 --- a/org/qntx/card/Identity.java
 +++ b/org/qntx/card/Identity.java
-@@ -200,7 +200,7 @@ final class Identity {
+@@ -212,7 +212,7 @@ final class Identity {
+         if (l2 != Const.LIFE_FACTORY) {
              ISOException.throwIt(Const.SW_FAULT);
          }
          state.setLife(Const.LIFE_BLANK);
 -        JCSystem.commitTransaction();
 +        MemProbe.commit();
-         return 0;
-     }
- 
+         // A2: the persisted state is read back after the commit — life twice, the certificate
+         // against the command bytes and the CA public key against its source (§14.2)
+         short pl1 = state.life();
 diff --git a/org/qntx/card/Transfer.java b/org/qntx/card/Transfer.java
 index 66fe760..8aace32 100644
 --- a/org/qntx/card/Transfer.java

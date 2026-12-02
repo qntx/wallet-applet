@@ -6,6 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.TypeKind;
+import java.lang.classfile.instruction.InvokeInstruction;
+import java.lang.classfile.instruction.LoadInstruction;
 import java.util.Map;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -70,7 +76,74 @@ final class RuleAFaultRegressionTest {
         assertEquals("true", v.get("COMPLETE"), r.out());
     }
 
+    /**
+     * The two response tags do not merely repeat one another: the first MACs the ciphertext in the
+     * output buffer and the second MACs the independent ciphertext copy in {@code W}. This
+     * structural oracle is what rule L can pin here — the equality check between the ciphertexts
+     * precedes both MACs, so a purely behavioural corruption of either copy is already caught
+     * before the MACs run.
+     */
+    @org.junit.jupiter.api.Test
+    void responseTagsReadIndependentCiphertextCopies() throws Exception {
+        String resource = "org/qntx/card/Session.class";
+        byte[] bytes;
+        try (var in =
+                RuleAFaultRegressionTest.class.getClassLoader().getResourceAsStream(resource)) {
+            bytes = in.readAllBytes();
+        }
+        ClassModel model = ClassFile.of().parse(bytes);
+        for (MethodModel m : model.methods()) {
+            if (!m.methodName().stringValue().equals("wrapBuffer")) {
+                continue;
+            }
+            int updates = 0;
+            int firstCipherInput = -1;
+            int secondCipherInput = -1;
+            int lastReferenceLoad = -1;
+            for (var el : m.code().orElseThrow().elementList()) {
+                if (el instanceof LoadInstruction load
+                        && load.typeKind().asLoadable() == TypeKind.REFERENCE) {
+                    lastReferenceLoad = load.slot();
+                }
+                if (el instanceof InvokeInstruction inv
+                        && inv.method()
+                                .owner()
+                                .name()
+                                .stringValue()
+                                .equals("javacard/security/Signature")
+                        && inv.method().name().equalsString("update")) {
+                    updates++;
+                    if (updates == 2) {
+                        firstCipherInput = lastReferenceLoad;
+                    } else if (updates == 4) {
+                        secondCipherInput = lastReferenceLoad;
+                    }
+                }
+            }
+            assertEquals(4, updates, "counter and ciphertext input of both response MACs");
+            assertTrue(
+                    firstCipherInput >= 0
+                            && secondCipherInput >= 0
+                            && firstCipherInput != secondCipherInput,
+                    "response MAC ciphertext inputs occupy independent buffers: slots "
+                            + firstCipherInput
+                            + " and "
+                            + secondCipherInput);
+            return;
+        }
+        throw new AssertionError("Session.wrapBuffer not found");
+    }
+
     public static void main(String[] args) throws Exception {
+        // resolving the second prefill is itself the prefill-independence check: the export
+        // ciphertext and tag each have one; removing the ciphertext prefill leaves only the
+        // tag's, so no second matching instruction exists and the child fails here
+        Poc4.site(
+                "org.qntx.card.Transfer",
+                "export1",
+                "javacard/framework/Util",
+                "arrayFillNonAtomic",
+                2);
         sessionCase(
                 "SESSION_CT1",
                 Poc4.site(
