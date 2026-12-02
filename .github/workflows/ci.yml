@@ -34,6 +34,10 @@ jobs:
         with:
           validate-wrappers: true
           cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - name: Resolve build logic
+        # R5-07: a transient plugin-repository error must not fail a required check; the
+        # configuration phase (buildSrc, plugins) is retried before the real step runs
+        run: for i in 1 2 3; do ./gradlew help -q && exit 0; sleep 30; done; exit 1
       - name: Spotless
         run: ./gradlew spotlessCheck
 
@@ -56,6 +60,10 @@ jobs:
         with:
           validate-wrappers: true
           cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - name: Resolve build logic
+        # R5-07: a transient plugin-repository error must not fail a required check; the
+        # configuration phase (buildSrc, plugins) is retried before the real step runs
+        run: for i in 1 2 3; do ./gradlew help -q && exit 0; sleep 30; done; exit 1
       - name: Build and test
         run: ./gradlew build --no-build-cache
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -127,6 +135,10 @@ jobs:
         with:
           validate-wrappers: true
           cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - name: Resolve build logic
+        # R5-07: a transient plugin-repository error must not fail a required check; the
+        # configuration phase (buildSrc, plugins) is retried before the real step runs
+        run: for i in 1 2 3; do ./gradlew help -q && exit 0; sleep 30; done; exit 1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.4.5"
@@ -162,6 +174,10 @@ jobs:
         with:
           validate-wrappers: true
           cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - name: Resolve build logic
+        # R5-07: a transient plugin-repository error must not fail a required check; the
+        # configuration phase (buildSrc, plugins) is retried before the real step runs
+        run: for i in 1 2 3; do ./gradlew help -q && exit 0; sleep 30; done; exit 1
       - name: Gate sweep ${{ matrix.semantics }} shard ${{ matrix.shard }}/8
         run: >-
           ./gradlew :tests:gateSweep --no-build-cache
