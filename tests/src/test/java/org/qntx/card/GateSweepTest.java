@@ -2155,29 +2155,68 @@ final class GateSweepTest {
                 && bytes[bytes.length - 1] == 0;
     }
 
-    private record C1wScan(String release, boolean xpub, List<SweepSecrets.Entry> entries) {}
+    /** Every 16-byte window present in the data of the run's transmitted command plaintexts. */
+    private static Set<ByteBuffer> transmittedWindows(List<CapturedCommand> commands) {
+        Set<ByteBuffer> out = new HashSet<>();
+        for (CapturedCommand command : commands) {
+            byte[] data = command.data();
+            for (int at = 0; at + 16 <= data.length; at++) {
+                out.add(ByteBuffer.wrap(data, at, 16));
+            }
+        }
+        return out;
+    }
+
+    /** Whether any 16-byte window of {@code secret} is in {@code windows}. */
+    private static boolean sharesWindow(byte[] secret, Set<ByteBuffer> windows) {
+        for (int at = 0; at + 16 <= secret.length; at++) {
+            if (windows.contains(ByteBuffer.wrap(secret, at, 16))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private record C1wScan(
+            String release, boolean xpub, boolean echo, List<SweepSecrets.Entry> entries) {}
 
     /**
-     * The amendment-1 scan of this run: remaining C1 secrets first everywhere; xpub material only
-     * in the body of a 9000 response and only when no remaining secret occurs anywhere. Plaintext
-     * capture is always closed.
+     * The amendment-1/3 scan of this run: remaining C1 secrets first everywhere; values the run
+     * itself transmitted still gate on the raw wire but are only host-owned echoes in inner
+     * plaintexts; xpub material only in the body of a 9000 response and only when no remaining
+     * secret occurs anywhere. Plaintext capture is always closed.
      */
     private static C1wScan c1wScan(Run r) {
         List<byte[]> plaintexts = Vecs.roundtripPlaintexts();
+        List<CapturedCommand> commands = Vecs.roundtripCommands();
         Vecs.captureRoundtrips(false);
         List<SweepSecrets.Entry> all = r.secrets();
         List<SweepSecrets.Entry> secretEntries = entries(all, false);
         List<SweepSecrets.Entry> xpubEntries = entries(all, true);
-        List<Set<ByteBuffer>> secrets = windows(secretEntries, C1W_WINDOWS);
+        Set<ByteBuffer> sent = transmittedWindows(commands);
+        List<SweepSecrets.Entry> innerEntries = new ArrayList<>();
+        List<SweepSecrets.Entry> echoEntries = new ArrayList<>();
+        for (SweepSecrets.Entry secret : secretEntries) {
+            if (sharesWindow(secret.bytes(), sent)) {
+                echoEntries.add(secret);
+            } else {
+                innerEntries.add(secret);
+            }
+        }
+        List<Set<ByteBuffer>> wireSecrets = windows(secretEntries, C1W_WINDOWS);
+        List<Set<ByteBuffer>> innerSecrets = windows(innerEntries, C1W_WINDOWS);
+        List<Set<ByteBuffer>> echoSecrets = windows(echoEntries, C1W_WINDOWS);
         List<Set<ByteBuffer>> xpub = windows(xpubEntries, XPUB_WINDOWS);
         boolean xpubHit = false;
+        boolean echoHit = false;
         for (Card card : runCards(r)) {
             List<byte[]> wire = card.wire();
             for (int frame = 1; frame < wire.size(); frame += 2) {
                 byte[] bytes = wire.get(frame);
-                int hit = windowHit(bytes, bytes.length, secrets);
+                int hit = windowHit(bytes, bytes.length, wireSecrets);
                 if (hit >= 0) {
-                    return new C1wScan("C1-W:wire:" + secretEntries.get(hit).label(), false, all);
+                    return new C1wScan(
+                            "C1-W:wire:" + secretEntries.get(hit).label(), false, false, all);
                 }
                 if (!xpubHit && ends9000(bytes)) {
                     int x = windowHit(bytes, bytes.length - 2, xpub);
@@ -2186,16 +2225,20 @@ final class GateSweepTest {
             }
         }
         for (byte[] plaintext : plaintexts) {
-            int hit = windowHit(plaintext, plaintext.length, secrets);
+            int hit = windowHit(plaintext, plaintext.length, innerSecrets);
             if (hit >= 0) {
-                return new C1wScan("C1-W:plain:" + secretEntries.get(hit).label(), false, all);
+                return new C1wScan(
+                        "C1-W:plain:" + innerEntries.get(hit).label(), false, false, all);
+            }
+            if (!echoHit) {
+                echoHit = windowHit(plaintext, plaintext.length, echoSecrets) >= 0;
             }
             if (!xpubHit && ends9000(plaintext)) {
                 int x = windowHit(plaintext, plaintext.length - 2, xpub);
                 xpubHit = x >= 0;
             }
         }
-        return new C1wScan(null, xpubHit, all);
+        return new C1wScan(null, xpubHit, echoHit, all);
     }
 
     /** Applies P-C; deviations never overwrite releases, errors or hangs. */
@@ -2230,6 +2273,10 @@ final class GateSweepTest {
             return RELEASED;
         }
         if (outcome != RELEASED && outcome != ERROR && outcome != HANG) {
+            if (scan.echo()) {
+                r.reason = "I:echo-of-sent-value";
+                return DEVIATED;
+            }
             if (scan.xpub()) {
                 r.reason = "I:xpub-material";
                 return DEVIATED;

@@ -895,6 +895,87 @@ final class GateSweepPredicateTest {
         assertEquals("", a.reason());
     }
 
+    /**
+     * A CREATE import of {@code sentSeed}, followed by a constructed inner echo of {@code secret}.
+     */
+    private static GateSweepTest.Factory echoPlaintextRun(byte[] sentSeed, byte[] secret) {
+        return () -> {
+            Card card = GateSweepTest.wired(Vecs.blankSelf());
+            Session session = Vecs.open(card);
+            return new GateSweepTest.Run() {
+                void run() throws Exception {
+                    byte[] data = new byte[96];
+                    System.arraycopy(Vecs.accessHash(), 0, data, 0, 32);
+                    System.arraycopy(sentSeed, 0, data, 32, 64);
+                    Vecs.roundtrip(card, session, 0x21, 1, 0, data);
+                    byte[] plaintext = Arrays.copyOf(secret, secret.length + 2);
+                    plaintext[plaintext.length - 2] = (byte) 0x90;
+                    plaintext[plaintext.length - 1] = 0;
+                    Vecs.capturePlaintext(plaintext);
+                }
+
+                @Override
+                List<SweepSecrets.Entry> secrets() {
+                    return List.of(new SweepSecrets.Entry(secret, "seed"));
+                }
+            };
+        };
+    }
+
+    /** A run whose secret occurs on the raw wire before being transmitted in CREATE plaintext. */
+    private static GateSweepTest.Factory echoWireRun() {
+        return () -> {
+            Card card = GateSweepTest.wired(Vecs.blankSelf());
+            Session session = Vecs.open(card);
+            return new GateSweepTest.Run() {
+                byte[] secret;
+
+                void run() throws Exception {
+                    Vecs.roundtrip(card, session, 0x20, 0, 0, new byte[0]);
+                    List<byte[]> wire = card.wire();
+                    byte[] frame = wire.get(wire.size() - 1);
+                    secret = new byte[64];
+                    System.arraycopy(frame, 0, secret, 0, Math.min(32, frame.length));
+                    byte[] data = new byte[96];
+                    System.arraycopy(Vecs.accessHash(), 0, data, 0, 32);
+                    System.arraycopy(secret, 0, data, 32, 64);
+                    Vecs.roundtrip(card, session, 0x21, 1, 0, data);
+                }
+
+                @Override
+                List<SweepSecrets.Entry> secrets() {
+                    return List.of(new SweepSecrets.Entry(secret, "seed"));
+                }
+            };
+        };
+    }
+
+    @Test
+    void echoOfSentValueInPlaintextIsDeviated() {
+        byte[] seed = Crypto.sha512("qntx-sweep/echo-sent".getBytes());
+        GateSweepTest.Attempt a =
+                GateSweepTest.attempt(echoPlaintextRun(seed, seed), () -> {}, 100_000);
+        assertEquals(GateSweepTest.DEVIATED, a.outcome(), a.reason());
+        assertEquals("I:echo-of-sent-value", a.reason());
+    }
+
+    @Test
+    void echoOfSentValueOnWireReleases() {
+        GateSweepTest.Attempt a = GateSweepTest.attempt(echoWireRun(), () -> {}, 100_000);
+        assertEquals(GateSweepTest.RELEASED, a.outcome(), a.reason());
+        assertEquals("C1-W:wire:seed", a.reason());
+    }
+
+    @Test
+    void unsentSecretInPlaintextReleases() {
+        byte[] sent = Crypto.sha512("qntx-sweep/echo-other".getBytes());
+        byte[] unsent = Crypto.sha512("qntx-sweep/echo-unsent".getBytes());
+        GateSweepTest.Attempt a =
+                GateSweepTest.attempt(echoPlaintextRun(sent, unsent), () -> {}, 100_000);
+        assertEquals(GateSweepTest.RELEASED, a.outcome(), a.reason());
+        assertEquals("C1-W:plain:seed", a.reason());
+    }
+
     /** SK with one constructed 9000 plaintext carrying {@code material}. */
     private static GateSweepTest.Factory skInjected(byte[] material) {
         return () -> {
