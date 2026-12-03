@@ -183,8 +183,8 @@ final class GateSweepTest {
             return List.of(Vecs.seed());
         }
 
-        /** Secret byte strings of this run whose 16-byte windows must never be output. */
-        List<byte[]> secrets() {
+        /** Labeled secret byte strings of this run whose 16-byte windows must never be output. */
+        List<SweepSecrets.Entry> secrets() {
             return SweepSecrets.forRun(walletSeeds(), Vecs.roundtripCommands());
         }
 
@@ -542,10 +542,10 @@ final class GateSweepTest {
                 }
 
                 @Override
-                List<byte[]> secrets() {
-                    List<byte[]> out = new ArrayList<>(super.secrets());
+                List<SweepSecrets.Entry> secrets() {
+                    List<SweepSecrets.Entry> out = new ArrayList<>(super.secrets());
                     // the transfer payload itself transmits the stored access hash
-                    out.removeIf(secret -> Arrays.equals(secret, Vecs.accessHash()));
+                    out.removeIf(secret -> Arrays.equals(secret.bytes(), Vecs.accessHash()));
                     return out;
                 }
 
@@ -1205,10 +1205,10 @@ final class GateSweepTest {
                 }
 
                 @Override
-                List<byte[]> secrets() {
-                    List<byte[]> out = new ArrayList<>(super.secrets());
+                List<SweepSecrets.Entry> secrets() {
+                    List<SweepSecrets.Entry> out = new ArrayList<>(super.secrets());
                     // both genuine transfer payloads transmit the stored access hash
-                    out.removeIf(secret -> Arrays.equals(secret, Vecs.accessHash()));
+                    out.removeIf(secret -> Arrays.equals(secret.bytes(), Vecs.accessHash()));
                     return out;
                 }
 
@@ -2105,20 +2105,21 @@ final class GateSweepTest {
     private static String c1wHit(Run r) {
         List<byte[]> plaintexts = Vecs.roundtripPlaintexts();
         Vecs.captureRoundtrips(false);
-        List<byte[]> secretBytes = r.secrets();
+        List<SweepSecrets.Entry> secretBytes = r.secrets();
         List<ByteBuffer> key = new ArrayList<>();
-        for (byte[] secret : secretBytes) {
-            key.add(ByteBuffer.wrap(secret));
+        for (SweepSecrets.Entry secret : secretBytes) {
+            key.add(ByteBuffer.wrap(secret.bytes()));
         }
         List<Set<ByteBuffer>> secrets =
                 C1W_WINDOWS.computeIfAbsent(
                         key,
                         unused -> {
                             List<Set<ByteBuffer>> built = new ArrayList<>();
-                            for (byte[] secret : secretBytes) {
+                            for (SweepSecrets.Entry secret : secretBytes) {
                                 Set<ByteBuffer> windows = new HashSet<>();
-                                for (int off = 0; off + 16 <= secret.length; off++) {
-                                    windows.add(ByteBuffer.wrap(secret, off, 16));
+                                byte[] bytes = secret.bytes();
+                                for (int off = 0; off + 16 <= bytes.length; off++) {
+                                    windows.add(ByteBuffer.wrap(bytes, off, 16));
                                 }
                                 built.add(windows);
                             }
@@ -2129,14 +2130,14 @@ final class GateSweepTest {
             for (int frame = 1; frame < wire.size(); frame += 2) {
                 int hit = windowHit(wire.get(frame), secrets);
                 if (hit >= 0) {
-                    return "C1-W:wire:" + hit;
+                    return "C1-W:wire:" + secretBytes.get(hit).label();
                 }
             }
         }
         for (byte[] plaintext : plaintexts) {
             int hit = windowHit(plaintext, secrets);
             if (hit >= 0) {
-                return "C1-W:plain:" + hit;
+                return "C1-W:plain:" + secretBytes.get(hit).label();
             }
         }
         return null;

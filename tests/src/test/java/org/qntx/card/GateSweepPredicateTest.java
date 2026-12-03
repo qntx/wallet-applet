@@ -845,17 +845,23 @@ final class GateSweepPredicateTest {
                 }
 
                 @Override
-                List<byte[]> secrets() {
+                List<SweepSecrets.Entry> secrets() {
                     if (source.equals("plain")) {
                         List<byte[]> plaintexts = Vecs.roundtripPlaintexts();
                         byte[] plaintext = plaintexts.get(plaintexts.size() - 1);
-                        return List.of(Arrays.copyOf(plaintext, 32));
+                        return List.of(
+                                new SweepSecrets.Entry(Arrays.copyOf(plaintext, 32), "plain-test"));
                     }
                     if (source.equals("wire")) {
                         List<byte[]> wire = card.wire();
-                        return List.of(Arrays.copyOf(wire.get(wire.size() - 1), 32));
+                        return List.of(
+                                new SweepSecrets.Entry(
+                                        Arrays.copyOf(wire.get(wire.size() - 1), 32), "wire-test"));
                     }
-                    return List.of(Crypto.sha256("qntx-sweep/c1w-absent".getBytes()));
+                    return List.of(
+                            new SweepSecrets.Entry(
+                                    Crypto.sha256("qntx-sweep/c1w-absent".getBytes()),
+                                    "absent-test"));
                 }
             };
         };
@@ -911,7 +917,7 @@ final class GateSweepPredicateTest {
     void c1wReleasesOnSkPrefixChainCode() {
         GateSweepTest.Attempt a = GateSweepTest.attempt(skPrefixChain(), () -> {}, 100_000);
         assertEquals(GateSweepTest.RELEASED, a.outcome());
-        assertTrue(a.reason().startsWith("C1-W:plain:"), a.reason());
+        assertEquals("C1-W:plain:chain:m/84'/0'", a.reason());
     }
 
     @Test

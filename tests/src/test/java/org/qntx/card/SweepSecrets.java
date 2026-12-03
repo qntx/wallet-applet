@@ -22,6 +22,9 @@ import org.qntx.card.tests.Vecs;
  * the run sent. Nothing here reads card output or card memory.
  */
 final class SweepSecrets {
+    /** One secret byte string and the node/derivation value it represents. */
+    record Entry(byte[] bytes, String label) {}
+
     private static final long HARDENED = 0x80000000L;
     private static final byte[] BIP32_KEY = "Bitcoin seed".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] SLIP10_KEY = "ed25519 seed".getBytes(StandardCharsets.US_ASCII);
@@ -29,17 +32,17 @@ final class SweepSecrets {
             BigInteger.ONE
                     .shiftLeft(252)
                     .add(new BigInteger("27742317777372353535851937790883648493"));
-    private static final Map<String, List<byte[]>> PATH_CACHE = new ConcurrentHashMap<>();
+    private static final Map<String, List<Entry>> PATH_CACHE = new ConcurrentHashMap<>();
     private static final Map<String, byte[]> CHAIN_CACHE = new ConcurrentHashMap<>();
 
     private SweepSecrets() {}
 
     /** The C1-W secret set of one run, deduplicated in first-use order. */
-    static List<byte[]> forRun(List<byte[]> seeds, List<Vecs.CapturedCommand> commands) {
-        Map<ByteBuffer, byte[]> out = new LinkedHashMap<>();
+    static List<Entry> forRun(List<byte[]> seeds, List<Vecs.CapturedCommand> commands) {
+        Map<ByteBuffer, Entry> out = new LinkedHashMap<>();
         for (byte[] seed : seeds) {
             if (seed != null) {
-                add(out, seed);
+                add(out, seed, "seed");
             }
         }
         byte[] access = Vecs.accessHash();
@@ -71,8 +74,8 @@ final class SweepSecrets {
             }
             for (PathUse path : paths) {
                 try {
-                    for (byte[] secret : pathSecrets(seed, path)) {
-                        add(out, secret);
+                    for (Entry secret : pathSecrets(seed, path)) {
+                        add(out, secret.bytes(), secret.label());
                     }
                 } catch (IllegalArgumentException invalid) {
                     // a malformed or invalid path derives no node; the applet refuses it
@@ -83,7 +86,7 @@ final class SweepSecrets {
             }
         }
         if (!seeds.isEmpty() && !accessTransmitted) {
-            add(out, access);
+            add(out, access, "access");
         }
         return new ArrayList<>(out.values());
     }
@@ -135,7 +138,7 @@ final class SweepSecrets {
     }
 
     /** Host-oracle secrets of one ed25519 path in wire form, for paths sent during setup. */
-    static List<byte[]> ed25519Path(byte[] seed, byte[] wire) {
+    static List<Entry> ed25519Path(byte[] seed, byte[] wire) {
         if (wire.length < 1 || wire.length != 1 + 4 * (wire[0] & 0xff)) {
             throw new IllegalArgumentException("bad ed25519 path wire form");
         }
@@ -152,12 +155,12 @@ final class SweepSecrets {
     }
 
     /** Cached path secrets; derivations are pure host-oracle functions of seed and path. */
-    private static List<byte[]> pathSecrets(byte[] seed, PathUse path) {
+    private static List<Entry> pathSecrets(byte[] seed, PathUse path) {
         String key = cacheKey(seed, path.indices(), path.ed25519() ? "ed" : "secp");
         return PATH_CACHE.computeIfAbsent(
                 key,
                 unused -> {
-                    Map<ByteBuffer, byte[]> secrets = new LinkedHashMap<>();
+                    Map<ByteBuffer, Entry> secrets = new LinkedHashMap<>();
                     if (path.ed25519()) {
                         addEd25519(secrets, seed, path.indices());
                     } else {
@@ -189,15 +192,33 @@ final class SweepSecrets {
         return out.toString();
     }
 
+    /** {@code m}, then the path prefix ending at zero-based {@code depth}. */
+    private static String pathLabel(long[] indices, int depth) {
+        if (depth < 0) {
+            return "m";
+        }
+        StringBuilder out = new StringBuilder("m");
+        for (int i = 0; i <= depth; i++) {
+            out.append('/');
+            if (indices[i] >= HARDENED) {
+                out.append(indices[i] - HARDENED).append('\'');
+            } else {
+                out.append(indices[i]);
+            }
+        }
+        return out.toString();
+    }
+
     /** Master and path secrets of one secp256k1 derivation (BIP-32). */
-    private static void addSecp256k1(Map<ByteBuffer, byte[]> out, byte[] seed, long[] indices) {
+    private static void addSecp256k1(Map<ByteBuffer, Entry> out, byte[] seed, long[] indices) {
         byte[] i = Crypto.hmacSha512(BIP32_KEY, seed);
         byte[] key = Arrays.copyOf(i, 32);
         byte[] chain = Arrays.copyOfRange(i, 32, 64);
         requireSecpKey(key);
-        add(out, key);
-        add(out, chain);
+        add(out, key, "k:m");
+        add(out, chain, "chain:m");
         for (int depth = 0; depth < indices.length; depth++) {
+            String node = pathLabel(indices, depth);
             byte[] prefix;
             if (indices[depth] >= HARDENED) {
                 prefix = new byte[33];
@@ -208,8 +229,8 @@ final class SweepSecrets {
             i = Crypto.hmacSha512(chain, prefix, u32(indices[depth]));
             byte[] il = Arrays.copyOf(i, 32);
             byte[] childChain = Arrays.copyOfRange(i, 32, 64);
-            add(out, il);
-            add(out, childChain);
+            add(out, il, "IL:" + node);
+            add(out, childChain, "chain:" + node);
             BigInteger left = new BigInteger(1, il);
             if (left.compareTo(Crypto.N) >= 0) {
                 throw new IllegalArgumentException("invalid BIP-32 child");
@@ -220,36 +241,39 @@ final class SweepSecrets {
             }
             key = be32(child);
             chain = childChain;
-            add(out, key);
+            add(out, key, "k:" + node);
         }
     }
 
     /** Master and path secrets of one ed25519 derivation (SLIP-10, hardened-only). */
-    private static void addEd25519(Map<ByteBuffer, byte[]> out, byte[] seed, long[] indices) {
+    private static void addEd25519(Map<ByteBuffer, Entry> out, byte[] seed, long[] indices) {
         byte[] i = Crypto.hmacSha512(SLIP10_KEY, seed);
         byte[] key = Arrays.copyOf(i, 32);
         byte[] chain = Arrays.copyOfRange(i, 32, 64);
-        addEdNode(out, key, chain);
-        for (long index : indices) {
+        addEdNode(out, key, chain, "m");
+        for (int depth = 0; depth < indices.length; depth++) {
+            long index = indices[depth];
             if (index < HARDENED) {
                 throw new IllegalArgumentException("ed25519 paths are hardened");
             }
+            String node = pathLabel(indices, depth);
             byte[] data = new byte[37];
             System.arraycopy(key, 0, data, 1, 32);
             byte[] indexBytes = u32(index);
             System.arraycopy(indexBytes, 0, data, 33, 4);
             i = Crypto.hmacSha512(chain, data);
-            add(out, Arrays.copyOf(i, 32));
+            add(out, Arrays.copyOf(i, 32), "IL:" + node);
             chain = Arrays.copyOfRange(i, 32, 64);
             key = Arrays.copyOf(i, 32);
-            addEdNode(out, key, chain);
+            addEdNode(out, key, chain, node);
         }
     }
 
     /** The raw SLIP-10 key, chain, reduced clamped scalar (big-endian) and RFC 8032 prefix. */
-    private static void addEdNode(Map<ByteBuffer, byte[]> out, byte[] key, byte[] chain) {
-        add(out, key);
-        add(out, chain);
+    private static void addEdNode(
+            Map<ByteBuffer, Entry> out, byte[] key, byte[] chain, String node) {
+        add(out, key, "ed-sk:" + node);
+        add(out, chain, "ed-chain:" + node);
         byte[] hash = Crypto.sha512(key);
         byte[] little = Arrays.copyOf(hash, 32);
         little[0] &= 0xf8;
@@ -257,8 +281,8 @@ final class SweepSecrets {
         little[31] |= 0x40;
         byte[] big = little.clone();
         reverse(big);
-        add(out, be32(new BigInteger(1, big).mod(L)));
-        add(out, Arrays.copyOfRange(hash, 32, 64));
+        add(out, be32(new BigInteger(1, big).mod(L)), "ed-a:" + node);
+        add(out, Arrays.copyOfRange(hash, 32, 64), "ed-prefix:" + node);
     }
 
     private static void requireSecpKey(byte[] key) {
@@ -268,8 +292,8 @@ final class SweepSecrets {
         }
     }
 
-    private static void add(Map<ByteBuffer, byte[]> out, byte[] secret) {
-        out.putIfAbsent(ByteBuffer.wrap(secret), secret);
+    private static void add(Map<ByteBuffer, Entry> out, byte[] secret, String label) {
+        out.putIfAbsent(ByteBuffer.wrap(secret), new Entry(secret, label));
     }
 
     private static boolean contains(byte[] bytes, byte[] needle) {

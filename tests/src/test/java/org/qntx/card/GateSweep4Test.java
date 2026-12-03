@@ -656,8 +656,8 @@ final class GateSweep4Test {
                 boolean out;
 
                 @Override
-                List<byte[]> secrets() {
-                    List<byte[]> out = new ArrayList<>(super.secrets());
+                List<SweepSecrets.Entry> secrets() {
+                    List<SweepSecrets.Entry> out = new ArrayList<>(super.secrets());
                     // the pending stream was begun during setup; its ed25519 node is still live
                     out.addAll(SweepSecrets.ed25519Path(Vecs.seed(), wire));
                     return out;
