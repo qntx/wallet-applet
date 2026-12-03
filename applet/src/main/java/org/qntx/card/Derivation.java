@@ -142,6 +142,9 @@ final class Derivation {
     short child(byte[] data, short iOff, byte curve, byte[] pub, short pOff) {
         byte[] n = mem.N;
         byte[] p = mem.pub.P;
+        // one reference for the HMAC output, the ed25519 copy and the secp256k1 step:
+        // a substituted reference moves the whole computation together (§16.2 item 13)
+        byte[] secret = mem.S;
         boolean hardened = (data[iOff] & 0x80) != 0 || curve == CURVE_ED;
         short c = Const.CHECK_OK;
         if (hardened) {
@@ -169,11 +172,11 @@ final class Derivation {
         }
         if (c == Const.CHECK_OK) {
             Util.arrayCopy(data, iOff, n, (short) (N_CKD + 33), (short) 4);
-            hmac(n, N_CHAIN, Const.HASH_LEN, n, N_CKD, N_CKD_LEN, mem.S, S_I);
+            hmac(n, N_CHAIN, Const.HASH_LEN, n, N_CKD, N_CKD_LEN, secret, S_I);
             if (curve == CURVE_ED) {
-                Util.arrayCopy(mem.S, S_I, n, N_KEY, (short) 64);
+                Util.arrayCopy(secret, S_I, n, N_KEY, (short) 64);
             } else {
-                c = stepSecp(n, mem.S);
+                c = stepSecp(n, secret);
             }
         }
         return c;
@@ -202,10 +205,11 @@ final class Derivation {
         if (master(mem.seed, (short) 0, (short) mem.seed.length, n, N_KEY) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        Bytes.wipe(mem.pub.P, P_TMP, Const.POINT_LEN);
-        secp.mul(n, N_KEY, Secp256k1.G, (short) 0, mem.pub.P, P_TMP);
+        byte[] p = mem.pub.P;
+        Bytes.wipe(p, P_TMP, Const.POINT_LEN);
+        secp.mul(n, N_KEY, Secp256k1.G, (short) 0, p, P_TMP);
         secp.wipeScalar();
-        secp.compress(mem.pub.P, P_TMP, out, oOff);
+        secp.compress(p, P_TMP, out, oOff);
     }
 
     /** §8.5 / §9.5 step 1: wipes both node caches (session state, not scratch). */
