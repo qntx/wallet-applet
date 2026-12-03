@@ -101,6 +101,7 @@ def run_one(root: Path, row, mode: str, outdir: Path, keep: bool):
                         "tasks.withType<Test>().configureEach {\n"
                         "    if (name == \"faultGates\") { filter.setIncludePatterns() }\n"
                         "    filter {\n"
+                        "        isFailOnNoMatchingTests = false\n"
                         + includes
                         + "\n    }\n}\n"
                     )

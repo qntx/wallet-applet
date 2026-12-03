@@ -601,9 +601,9 @@ final class SignFaultTest {
         Response r = inner(0x33, 2, Vecs.ed25519Finish(new byte[0], new byte[] {9}));
         assertEquals(0x9000, r.sw());
         assertEquals(
-                18,
+                19,
                 Fault.calls("Bytes.wipe"),
-                "finish, endPending, N2/scratch and rule-B burn wipes");
+                "finish, endPending, N2/scratch and rule-B burn wipes (+1: the §17 G6 wipe in process)");
     }
 
     @Test

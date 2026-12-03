@@ -119,4 +119,19 @@ final class Bytes {
         }
         return marker;
     }
+
+    /**
+     * §17 G1: Fletcher-16 over {@code b[off..off+len)} — two 8-bit running sums mod 255, the second
+     * position-weighting the first, so a displaced padding write anywhere in the region changes the
+     * value; a constant-time loop with no early exit.
+     */
+    static short fletcher16(byte[] b, short off, short len) {
+        short s1 = 0;
+        short s2 = 0;
+        for (short i = 0; i < len; i++) {
+            s1 = (short) ((short) (s1 + (short) (b[(short) (off + i)] & 0xFF)) % 255);
+            s2 = (short) ((short) (s2 + s1) % 255);
+        }
+        return (short) ((short) (s2 << 8) | s1);
+    }
 }

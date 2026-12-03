@@ -331,7 +331,25 @@ final class DerivationFaultTest {
      */
     @Test
     void export1StagedCopySkipsAreCaught() throws Exception {
-        for (String site : new String[] {"Transfer.export1#i4", "Transfer.export1#i5"}) {
+        // the two staged-copy invokes resolved by role: §17 G5/G1 added invokes to export1,
+        // ordinal keys would drift — occurrence 1 is the seed copy, 2 the access-hash copy
+        for (String site :
+                new String[] {
+                    Poc4.site(
+                                    "org.qntx.card.Transfer",
+                                    "export1",
+                                    "javacard/framework/Util",
+                                    "arrayCopy",
+                                    1)
+                            .key(),
+                    Poc4.site(
+                                    "org.qntx.card.Transfer",
+                                    "export1",
+                                    "javacard/framework/Util",
+                                    "arrayCopy",
+                                    2)
+                            .key()
+                }) {
             EmuMember target = new EmuMember();
             Side source = loaded(target);
             export0(source, target);

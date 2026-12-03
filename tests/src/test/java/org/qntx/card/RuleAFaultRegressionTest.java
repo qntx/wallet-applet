@@ -182,11 +182,11 @@ final class RuleAFaultRegressionTest {
         counterReplayCase();
         sessionCase(
                 "SESSION_LEN1",
-                Poc4.dataSite("org.qntx.card.Session", "wrapBuffer", 6, 4),
+                Poc4.dataSite("org.qntx.card.Session", "wrapBuffer", 8, 4),
                 Fault.SITE_ZERO);
         sessionCase(
                 "SESSION_LEN2",
-                Poc4.dataSite("org.qntx.card.Session", "wrapBuffer", 6, 5),
+                Poc4.dataSite("org.qntx.card.Session", "wrapBuffer", 8, 5),
                 Fault.SITE_ZERO);
 
         exportCase("CONTROL", null);
@@ -232,19 +232,19 @@ final class RuleAFaultRegressionTest {
                         2));
         exportCase(
                 "EXPORT_LEN_CT1",
-                Poc4.dataSite("org.qntx.card.Transfer", "export1", 5, 1),
+                Poc4.dataSite("org.qntx.card.Transfer", "export1", 7, 1),
                 Fault.SITE_ZERO);
         exportCase(
                 "EXPORT_LEN_CT2",
-                Poc4.dataSite("org.qntx.card.Transfer", "export1", 5, 3),
+                Poc4.dataSite("org.qntx.card.Transfer", "export1", 7, 3),
                 Fault.SITE_ZERO);
         exportCase(
                 "EXPORT_LEN_TAG1",
-                Poc4.dataSite("org.qntx.card.Transfer", "export1", 5, 5),
+                Poc4.dataSite("org.qntx.card.Transfer", "export1", 7, 5),
                 Fault.SITE_ZERO);
         exportCase(
                 "EXPORT_LEN_TAG2",
-                Poc4.dataSite("org.qntx.card.Transfer", "export1", 5, 8),
+                Poc4.dataSite("org.qntx.card.Transfer", "export1", 7, 8),
                 Fault.SITE_ZERO);
         System.out.println("COMPLETE=true");
     }

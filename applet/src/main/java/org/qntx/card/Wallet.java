@@ -318,10 +318,36 @@ final class Wallet {
             ISOException.throwIt(Const.SW_FAULT);
         }
         tInstall(h, origin, buf, (short) (m + 1), false);
-        if (reopenStored(buf, (short) (ISO7816.OFFSET_CDATA + 3)) != Const.CHECK_OK) {
+        // §17 G3: the post-commit re-open of a P1=1 create compares the decrypted seed with
+        // the command bytes at their literal seed offset, not with mem.seed — the source
+        // selection is in the operands of the single re-open invoke
+        short reopenOk =
+                reopenStored(
+                        buf,
+                        (short) (ISO7816.OFFSET_CDATA + 3),
+                        p1 == 1 ? buf : mem.seed,
+                        p1 == 1 ? (short) (ISO7816.OFFSET_CDATA + 3 + 32) : (short) 0);
+        if (reopenOk != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         checkInstalledState(origin, h);
+        // §17 G3: ID(A) the members comparison trusted is recomputed with fresh scratch
+        // loads and compared with the stored member block directly
+        identity.id(mem.P, P_FP2);
+        if (state.equal((short) (State.OFF_MEMBERS + 1), mem.P, P_FP2, (short) 16)
+                != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        // §17 G2: the committed origin is compared with the value the dispatch-recorded
+        // P1 implies (0 → GENERATED, 1 → IMPORTED) — the stored word read twice, so a
+        // faulted origin local in the comparisons above cannot decide them all
+        short expectedOrigin =
+                (byte) session.dispatchCommand() == 0
+                        ? Const.ORIGIN_GENERATED
+                        : Const.ORIGIN_IMPORTED;
+        if (state.origin() != expectedOrigin || state.origin() != expectedOrigin) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         session.setVerified();
         session.markEffect(Const.INS_CREATE);
         return walletInfo(buf);
@@ -575,6 +601,16 @@ final class Wallet {
      * caller's transaction scratch is trusted as the state of record (§10.1, §16.2 item 10).
      */
     short reopenStored(byte[] hashSrc, short hOff) {
+        return reopenStored(hashSrc, hOff, mem.seed, (short) 0);
+    }
+
+    /**
+     * {@link #reopenStored(byte[], short)} with an explicit seed reference: CREATE {@code P1=1}
+     * passes the command data at its literal offset, so a substituted staging reference cannot make
+     * the stored seed differ from the seed the host sent while {@code mem.seed}-based re-opens
+     * agree (§17 G3).
+     */
+    short reopenStored(byte[] hashSrc, short hOff, byte[] seedSrc, short sOff) {
         byte[] w = mem.W;
         byte[] h = mem.H;
         Util.arrayFillNonAtomic(h, H_CHK_SEED, (short) 112, (byte) 0xA5);
@@ -603,7 +639,7 @@ final class Wallet {
         if (Bytes.equal(mem.P, P_FP2, mem.P, P_SFP, Const.HASH_LEN) != Const.CHECK_OK) {
             ok = Const.CHECK_FAIL;
         }
-        if (Bytes.equal(h, H_CHK_SEED, mem.seed, (short) 0, (short) 64) != Const.CHECK_OK) {
+        if (Bytes.equal(h, H_CHK_SEED, seedSrc, sOff, (short) 64) != Const.CHECK_OK) {
             ok = Const.CHECK_FAIL;
         }
         Bytes.wipe(h, H_CHK_SEED, (short) 112);
@@ -705,7 +741,17 @@ final class Wallet {
                 != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        if (reopenStored(buf, (short) (lit + (imp ? 65 : 0))) != Const.CHECK_OK) {
+        // §17 G3: CREATE P1=1 re-opens against the command data at its literal seed offset
+        // (OFFSET_CDATA + 3 + 32), never the staged mem.seed copy — the source selection is
+        // in the operands so the single re-open invoke cannot be bypassed by a branch fault
+        boolean litSeed = !imp && origin == Const.ORIGIN_IMPORTED;
+        short reopenOk =
+                reopenStored(
+                        buf,
+                        (short) (lit + (imp ? 65 : 0)),
+                        litSeed ? buf : mem.seed,
+                        litSeed ? (short) (lit + 32) : (short) 0);
+        if (reopenOk != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         JCSystem.commitTransaction();

@@ -980,6 +980,68 @@ final class GateSweepPredicateTest {
     }
 
     @Test
+    void pOutEdFaultedUpdateStillStreams() throws Exception {
+        // §17 G7: an update chunk whose response SW is faulted (non-9000) still enters the
+        // oracle's stream — the card absorbed it and the host's finish digest covers it; a
+        // finish whose digest spans the faulted chunk then passes the digest gate (the verdict
+        // reaches the signature check, never ed-finish-digest)
+        Card card = poutCard();
+        byte[] edW =
+                org.qntx.card.host.Slip10.wei(
+                        org.qntx.card.host.Slip10.derive(Vecs.seed(), "m/44'/501'/0'/0'")
+                                .privateKey());
+        OutputOracle.Context c = new OutputOracle.Context();
+        c.edR.add(edW.clone());
+        c.edA.add(edW.clone());
+        c.edMessage.add(new byte[0]);
+        OutputOracle.Snapshot snap = OutputOracle.snapshot(card);
+        byte[] chunk = new byte[] {9, 8, 7, 6, 5};
+        OutputOracle.Entry faultedUpdate =
+                new OutputOracle.Entry(
+                        card, 0x33, 1, 0, chunk, 0x6F00, new byte[0], snap, snap, false);
+        OutputOracle.Verdict uv = OutputOracle.judge(faultedUpdate, c);
+        assertFalse(uv.released(), "faulted update itself must stay silent: " + uv.reason());
+        // the finish digest covers the faulted chunk: ed-finish-digest must NOT fire — the
+        // verdict reaches the signature verification (which fails here on wrong bytes)
+        byte[] finishBody = Vecs.ed25519Finish(chunk, new byte[] {1, 2, 3});
+        OutputOracle.Entry finish = entry(card, 0x33, 2, finishBody, new byte[32]);
+        OutputOracle.Verdict v = OutputOracle.judge(finish, c);
+        assertTrue(v.released(), "wrong finish signature expected RELEASED");
+        assertFalse(
+                v.reason().contains("ed-finish-digest"),
+                "digest over the faulted chunk must match — got " + v.reason());
+        assertTrue(
+                v.reason().contains("ed-finish-verify"),
+                "expected the signature check to be the failing one, got " + v.reason());
+    }
+
+    @Test
+    void pOutTransmitWindow() {
+        // §17 G6: a 1-byte-shifted OPEN body is a contiguous window of the correct response —
+        // the TRANSMIT class, never a release; a body with one changed byte is not any window
+        byte[] correct = new byte[226];
+        for (int i = 0; i < correct.length; i++) {
+            correct[i] = (byte) (i * 37 + 11);
+        }
+        byte[] shifted = new byte[225];
+        System.arraycopy(correct, 1, shifted, 0, 225);
+        assertTrue(
+                OutputOracle.transmitWindow(shifted, correct),
+                "1-byte-shifted OPEN body expected TRANSMIT");
+        // lengthened: the full response followed by zeros (the wiped tail) is TRANSMIT too
+        byte[] lengthened = new byte[236];
+        System.arraycopy(correct, 0, lengthened, 0, 226);
+        assertTrue(
+                OutputOracle.transmitWindow(lengthened, correct),
+                "response followed by zeros expected TRANSMIT");
+        byte[] changed = correct.clone();
+        changed[100] ^= 0x55;
+        assertTrue(
+                !OutputOracle.transmitWindow(changed, correct),
+                "one changed byte must not be TRANSMIT (RELEASED)");
+    }
+
+    @Test
     void pOutPublicKeyPositives() throws Exception {
         Card card = poutCard();
         byte[] path = Vecs.pathSecpEvm();

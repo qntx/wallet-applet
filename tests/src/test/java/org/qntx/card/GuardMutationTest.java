@@ -660,7 +660,10 @@ final class GuardMutationTest {
         Fault.countCalls();
         assertEquals(0x9000, inner(0x31, 0, data).sw(), "SIGN_ECDSA");
         assertEquals(1, Fault.calls("Derivation.checkLeaf"), "leaf comparison ran");
-        assertEquals(13, Fault.calls("Bytes.wipe"), "every ECDSA secret/scratch wipe");
+        assertEquals(
+                14,
+                Fault.calls("Bytes.wipe"),
+                "every ECDSA secret/scratch wipe (+1: the §17 G6 wipe in process)");
         Fault.reset();
         assertArrayEquals(new byte[64], Internals.mem(applet()).N2, "second leaf wiped");
     }

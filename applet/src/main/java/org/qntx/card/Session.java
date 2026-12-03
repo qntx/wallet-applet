@@ -414,10 +414,19 @@ final class Session {
             ISOException.throwIt(Const.SW_FAULT);
         }
         Util.setShort(buf, dataLen, sw);
+        // §17 G1: Fletcher-16 over the plaintext the padding must not touch — buf[0..e) with
+        // e the dispatch-recorded expected length — computed before pad and again after it;
+        // a padding write displaced below e changes the checksum (error responses have e = 0,
+        // the empty range trivially stable)
+        short ePad = expected;
+        short fBefore = Bytes.fletcher16(buf, (short) 0, ePad);
         // the padded length is recomputed independently and bounded (§16.2 item 10)
         short plen = Bytes.pad(buf, (short) 0, (short) (dataLen + 2));
         short plen2 = (short) ((((short) (dataLen + 2) >> 4) + 1) << 4);
         if (plen != plen2 || plen > 192) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        if (Bytes.fletcher16(buf, (short) 0, ePad) != fBefore) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         // §16.2 item 14, rule I at the record layer: the padding is re-checked from the

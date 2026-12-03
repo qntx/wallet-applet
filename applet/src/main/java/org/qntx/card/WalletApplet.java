@@ -138,6 +138,11 @@ public final class WalletApplet extends Applet {
             session.teardown();
             ISOException.throwIt(Const.SW_FAULT);
         }
+        // §17 G6: the bytes past the response are wiped before the platform boundary — a
+        // lengthened send then emits zeros and a shifted or shortened one a contiguous window
+        // of the correct response, never another byte (the send itself is the platform's)
+        byte[] outBuf = apdu.getBuffer();
+        Bytes.wipe(outBuf, len, (short) (outBuf.length - len));
         apdu.setOutgoingAndSend((short) 0, len);
     }
 
@@ -313,6 +318,13 @@ public final class WalletApplet extends Applet {
         byte ins = buf[ISO7816.OFFSET_CDATA];
         byte p1 = buf[(short) (ISO7816.OFFSET_CDATA + 1)];
         byte p2 = buf[(short) (ISO7816.OFFSET_CDATA + 2)];
+        // §17 G4: each header byte is loaded twice and compared before the dispatch record
+        // is written — a flipped single load must not execute another command than the one sent
+        if (ins != buf[ISO7816.OFFSET_CDATA]
+                || p1 != buf[(short) (ISO7816.OFFSET_CDATA + 1)]
+                || p2 != buf[(short) (ISO7816.OFFSET_CDATA + 2)]) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         short pending = session.beginDispatch(ins, p1);
         short sw = ISO7816.SW_NO_ERROR;
         try {

@@ -387,7 +387,7 @@ final class ComparisonFaultTest {
             Fault.reset();
         }
         assertEquals(
-                "{1=28416, 2=28416, 3=28416, 4=28416, 5=28416, 6=28416, 7=28416, 8=28416, 9=28416, 10=28416, 11=28416, 12=28416, 13=28416, 14=28416, 15=28416, 16=28416, 17=28416, 18=28416, 19=28416, 20=28416, 21=28416, 22=28416, 23=28416, 24=28416}",
+                "{1=28416, 2=28416, 3=28416, 4=28416, 5=28416, 6=28416, 7=28416, 8=28416, 9=28416, 10=28416, 11=28416, 12=28416, 13=28416, 14=28416, 15=28416, 16=28416, 17=28416, 18=28416, 19=28416, 20=28416, 21=28416, 22=28416, 23=28416, 24=28416, 25=28416}",
                 map.toString(),
                 "create0 equal");
     }
@@ -413,7 +413,10 @@ final class ComparisonFaultTest {
                                         0x9000,
                                         Vecs.roundtrip(card, session, INS_CREATE, 0, 0, data)
                                                 .sw()));
-        assertEquals(21, w, "create0 Bytes.wipe calls, including wrapCheck and burn wipes");
+        assertEquals(
+                22,
+                w,
+                "create0 Bytes.wipe calls, including wrapCheck and burn wipes (+1: the §17 G6 wipe in process)");
     }
 
     /**
@@ -440,9 +443,9 @@ final class ComparisonFaultTest {
         // 11 wipes: the compare-fail branch wipes the staged seed — a mutation dropping
         // that Bytes.wipe call leaves 10
         assertEquals(
-                20,
+                21,
                 Fault.calls("Bytes.wipe"),
-                "create1 Bytes.wipe calls, including rule-B burn wipes");
+                "create1 Bytes.wipe calls, including rule-B burn wipes (+1: the §17 G6 wipe in process)");
     }
 
     @Test
@@ -487,7 +490,7 @@ final class ComparisonFaultTest {
         }
         // the staged seed and access-hash copies are compared before install (§16.2 item 4)
         assertEquals(
-                "{1=28416, 2=28416, 3=36864, 4=28416, 5=28416, 6=28416, 7=28416, 8=28416, 9=28416, 10=28416, 11=28416, 12=28416, 13=28416, 14=28416, 15=28416, 16=28416, 17=28416, 18=28416, 19=28416, 20=28416, 21=28416, 22=28416, 23=28416, 24=28416, 25=28416}",
+                "{1=28416, 2=28416, 3=36864, 4=28416, 5=28416, 6=28416, 7=28416, 8=28416, 9=28416, 10=28416, 11=28416, 12=28416, 13=28416, 14=28416, 15=28416, 16=28416, 17=28416, 18=28416, 19=28416, 20=28416, 21=28416, 22=28416, 23=28416, 24=28416, 25=28416, 26=28416}",
                 map.toString(),
                 "create1 equal");
     }

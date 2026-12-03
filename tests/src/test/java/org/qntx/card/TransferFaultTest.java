@@ -328,9 +328,10 @@ final class TransferFaultTest {
         int identities = measure(source, INS_EXPORT, 0, data, "Identity.identity");
         assertEquals(4, identities, "session transcript reads plus both export evaluations");
         assertEquals(
-                15,
+                16,
                 measure(source, INS_EXPORT, 0, data, "Bytes.wipe"),
-                "every export scratch wipe, including the ECDH product before output");
+                "every export scratch wipe, including the ECDH product before output —"
+                        + " 16th: the §17 G6 wipe of the bytes past the response in process");
     }
 
     @Test

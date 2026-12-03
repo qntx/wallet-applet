@@ -176,4 +176,100 @@ final class DispatchExpectRegressionTest {
         // sanity: the unresolved-key guard — the site must be a real data site of inner
         assertNotEquals(-1, site.indexOf("#d"), "site resolution");
     }
+
+    /**
+     * Sends {@code ins} with the switch selector's low bit flipped: the dispatcher runs the
+     * neighbouring branch {@code ins ^ 1}, whose expect must read the recorded {@code ins} and
+     * refuse 6F00 — the refusal precedes every handler effect. The data must pass the gates of the
+     * <em>sent</em> command; the neighbouring command never matters because expect is the first
+     * statement of its case.
+     */
+    private static void flippedNeighbourRefuses(Side t, int ins, int p1, byte[] data, String what)
+            throws Exception {
+        String site = switchSelectorSite();
+        int sw;
+        try {
+            Fault.armSite(site, 1, Fault.SITE_FLIP);
+            sw = t.inner(ins, p1, data).sw();
+        } finally {
+            Fault.reset();
+        }
+        assertEquals(
+                0x6F00,
+                sw,
+                what
+                        + ": flipped selector must be caught by expect, got "
+                        + Integer.toHexString(sw));
+    }
+
+    @Test
+    void flippedSelectorPerBranchRefuses() throws Exception {
+        // every bit-0 pair of the dispatch table: sending one command executes the neighbour's
+        // case, covering that neighbour's expect call site. IMPORT (0x42) has no valid bit-0
+        // neighbour — its INS-level expect is covered through the P1-branch flips instead.
+        byte[] path = Vecs.pathSecpEvm();
+        byte[] edPath = Vecs.pathEdSolana();
+        // STATUS ← CREATE and CREATE ← STATUS (CREATE needs a BLANK card)
+        Side blank = new Side();
+        flippedNeighbourRefuses(blank, 0x21, 1, createData(), "STATUS expect (CREATE flipped)");
+        Side anyCard = new Side();
+        flippedNeighbourRefuses(anyCard, 0x20, 0, new byte[0], "CREATE expect (STATUS flipped)");
+        // VERIFY ← CHANGE and CHANGE ← VERIFY
+        Side v1 = loadedVerified();
+        flippedNeighbourRefuses(v1, 0x23, 0, changeData(), "VERIFY expect (CHANGE flipped)");
+        Side v2 = loadedVerified();
+        flippedNeighbourRefuses(v2, 0x22, 0, Vecs.accessHash(), "CHANGE expect (VERIFY flipped)");
+        // ERASE ← WAIT and WAIT ← ERASE
+        Side v3 = loadedVerified();
+        flippedNeighbourRefuses(v3, 0x25, 0, new byte[0], "ERASE expect (WAIT flipped)");
+        Side v4 = loadedVerified();
+        flippedNeighbourRefuses(v4, 0x24, 0, new byte[0], "WAIT expect (ERASE flipped)");
+        // PUBLIC_KEY ← SIGN_ECDSA and SIGN_ECDSA ← PUBLIC_KEY
+        Side v5 = loadedVerified();
+        flippedNeighbourRefuses(v5, 0x31, 0, ecdsaData(path), "PUBLIC_KEY expect (ECDSA flipped)");
+        Side v6 = loadedVerified();
+        flippedNeighbourRefuses(v6, 0x30, 0, path, "SIGN_ECDSA expect (PUBLIC_KEY flipped)");
+        // SIGN_BIP340 ← SIGN_ED25519 and SIGN_ED25519 ← SIGN_BIP340
+        Side v7 = loadedVerified();
+        flippedNeighbourRefuses(v7, 0x33, 0, edPath, "SIGN_BIP340 expect (ED25519 flipped)");
+        Side v8 = loadedVerified();
+        flippedNeighbourRefuses(
+                v8, 0x32, 0, bip340Data(path), "SIGN_ED25519 expect (BIP340 flipped)");
+    }
+
+    private static Side loadedVerified() throws Exception {
+        Side t = new Side();
+        t.create();
+        t.verify();
+        return t;
+    }
+
+    private static byte[] createData() {
+        byte[] data = new byte[96];
+        System.arraycopy(Vecs.accessHash(), 0, data, 0, 32);
+        System.arraycopy(Vecs.seed(), 0, data, 32, 64);
+        return data;
+    }
+
+    private static byte[] changeData() {
+        return Vecs.accessHashNew();
+    }
+
+    private static byte[] ecdsaData(byte[] path) {
+        byte[] digest = Vecs.digest();
+        byte[] data = new byte[digest.length + path.length];
+        System.arraycopy(digest, 0, data, 0, digest.length);
+        System.arraycopy(path, 0, data, digest.length, path.length);
+        return data;
+    }
+
+    private static byte[] bip340Data(byte[] path) {
+        byte[] msg = Vecs.message();
+        byte[] tweak = Vecs.tweakBip86();
+        byte[] data = new byte[msg.length + tweak.length + path.length];
+        System.arraycopy(msg, 0, data, 0, msg.length);
+        System.arraycopy(tweak, 0, data, msg.length, tweak.length);
+        System.arraycopy(path, 0, data, msg.length + tweak.length, path.length);
+        return data;
+    }
 }

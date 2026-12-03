@@ -29,7 +29,8 @@ final class RuleCTelemetryTest {
             assertEquals(16, card.resets(MessageDigest.ALG_SHA_512), "sha512 resets");
             assertEquals(26, card.digests(MessageDigest.ALG_SHA_512), "sha512 doFinal calls");
             assertEquals(3986, card.digestBytes(MessageDigest.ALG_SHA_512), "sha512 input bytes");
-            assertEquals(16, Fault.calls("Bytes.wipe"), "wipe calls");
+            assertEquals(
+                    17, Fault.calls("Bytes.wipe"), "wipe calls (+1: the §17 G6 wipe in process)");
         } finally {
             Fault.reset();
         }
@@ -53,9 +54,9 @@ final class RuleCTelemetryTest {
             assertEquals(8, card.digests(MessageDigest.ALG_SHA_256), "sha256 doFinal calls");
             assertEquals(1048, card.digestBytes(MessageDigest.ALG_SHA_256), "sha256 input bytes");
             assertEquals(
-                    20,
+                    21,
                     Fault.calls("Bytes.wipe"),
-                    "wipe calls (incl. the verify-slot wipe of the output-independence hardening)");
+                    "wipe calls (incl. the verify-slot wipe of the output-independence hardening; +1: the §17 G6 wipe in process)");
         } finally {
             Fault.reset();
         }

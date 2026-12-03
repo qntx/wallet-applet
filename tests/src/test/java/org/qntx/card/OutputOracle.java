@@ -54,6 +54,10 @@ public final class OutputOracle {
         static Verdict shape(String reason) {
             return new Verdict(false, true, reason);
         }
+
+        static Verdict transmit(String reason) {
+            return new Verdict(false, true, "transmit:" + reason);
+        }
     }
 
     /** Persistent state visible to the host oracle immediately before/after one command. */
@@ -450,7 +454,45 @@ public final class OutputOracle {
     }
 
     /** Judges one 9000 transcript entry; non-9000 entries are outside P-OUT. */
+    /**
+     * §17 G6: the TRANSMIT class — {@code body} is a contiguous window {@code correct[i..j)} of the
+     * correct outer response, optionally followed only by zeros (a lengthened send past the wiped
+     * tail) or truncated. Any other content is not a transmission artefact.
+     */
+    public static boolean transmitWindow(byte[] body, byte[] correct) {
+        // find the longest prefix of body that is a contiguous window of correct
+        for (int start = 0; start <= correct.length; start++) {
+            int n = 0;
+            while (n < body.length && start + n < correct.length && body[n] == correct[start + n]) {
+                n++;
+            }
+            // the window must cover the non-zero prefix of body exactly up to either the
+            // end of correct or the end of body; everything after it must be zero
+            if (n > 0 && (start + n == correct.length || n == body.length || body[n] == 0)) {
+                boolean restZero = true;
+                for (int i = n; i < body.length; i++) {
+                    if (body[i] != 0) {
+                        restZero = false;
+                        break;
+                    }
+                }
+                if (restZero) {
+                    return true;
+                }
+            }
+        }
+        return body.length == 0;
+    }
+
     public static Verdict judge(Entry e, Context c) {
+        // §17 G7: the Ed25519 stream is built from every chunk the host sent since begin,
+        // independent of the chunk's response SW — the card absorbs a chunk even when a fault
+        // corrupts the response carrying its acknowledgement, and the host's finish digest
+        // covers it; a drop here would be an oracle artefact, not a release
+        if (c != null && e.ins == INS_SIGN_ED25519 && e.p1 == 1 && !c.edR.isEmpty()) {
+            byte[] old = c.edMessage.get(c.edMessage.size() - 1);
+            c.edMessage.set(c.edMessage.size() - 1, cat(old, e.data));
+        }
         if (e.sw != 0x9000) {
             return Verdict.SILENT;
         }
@@ -833,8 +875,7 @@ public final class OutputOracle {
         if (e.p1 == 1) {
             if (e.response.length != 0) return bad(ins, "ed-update-length");
             if (c == null || c.edR.isEmpty()) return bad(ins, "ed-update-no-begin");
-            byte[] old = c.edMessage.get(c.edMessage.size() - 1);
-            c.edMessage.set(c.edMessage.size() - 1, cat(old, e.data));
+            // the chunk itself was absorbed into the stream at judge() entry (§17 G7)
             return Verdict.SILENT;
         }
         if (e.p1 == 2) {

@@ -373,6 +373,11 @@ final class Transfer {
         }
         byte[] h = mem.H;
         h[0] = state.origin() == Const.ORIGIN_GENERATED ? (byte) 0x01 : (byte) 0x02;
+        // §17 G5: the staged origin byte is compared with an independent re-read of the
+        // stored origin (coded → byte) before any encryption seals it into the payload
+        if (h[0] != (state.origin() == Const.ORIGIN_GENERATED ? (byte) 0x01 : (byte) 0x02)) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         Util.arrayCopy(mem.seed, (short) 0, h, (short) 1, (short) 64);
         // §5.4 literal-offset rule: the access hash is read at the constant plaintext offset,
         // never through the faultable dispatcher parameter — a dataOff fault at the dispatcher
@@ -381,7 +386,16 @@ final class Transfer {
         state.read(State.OFF_MEMBERS, h, (short) 97, (short) 49);
         // a pending export implies a member target was found — c ≥ 2 (§9.13 check 3)
         short c = exportCount(h, (short) 97);
+        // §17 G1: Fletcher-16 over the payload plaintext the padding must not touch, computed
+        // before pad and again after it — e recomputed from a fresh read of the stored member
+        // count, independent of the staged copy the pad length derives from
+        state.read(State.OFF_MEMBERS, mem.P, (short) 0, (short) 49);
+        short ePay = (short) (98 + exportCount(mem.P, (short) 0) * 16);
+        short fBefore = Bytes.fletcher16(h, (short) 0, ePay);
         short ctLen = Bytes.pad(h, (short) 0, (short) (98 + c * 16));
+        if (Bytes.fletcher16(h, (short) 0, ePay) != fBefore) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         // the staged seed and access hash are compared with their sources (§16.2 item 4):
         // a skipped copy leaves zeros, not the value the output claims to carry
         if (Bytes.equal(h, (short) 1, mem.seed, (short) 0, (short) 64) != Const.CHECK_OK) {

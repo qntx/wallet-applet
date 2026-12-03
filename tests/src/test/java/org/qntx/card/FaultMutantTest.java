@@ -345,9 +345,9 @@ final class FaultMutantTest {
         Fault.arm("Wallet.seedFingerprint", 1, Const.CHECK_FAIL);
         assertEquals(0x6F00, verify(Vecs.accessHash()).sw());
         assertEquals(
-                23,
+                24,
                 Fault.calls("Bytes.wipe"),
-                "the fingerprint-fault path wiped seed, caches, scratch and rule-B burn");
+                "the fingerprint-fault path wiped seed, caches, scratch and rule-B burn (+1 G6)");
         assertArrayEquals(new byte[64], Internals.seedBytes(applet()));
 
         loaded();
@@ -355,9 +355,9 @@ final class FaultMutantTest {
         Fault.arm("Wallet.seedFingerprint", 2, Const.CHECK_FAIL);
         assertEquals(0x6F00, verify(Vecs.accessHash()).sw());
         assertEquals(
-                23,
+                24,
                 Fault.calls("Bytes.wipe"),
-                "the second fingerprint-fault path wiped seed, caches, scratch and rule-B burn");
+                "the second fingerprint-fault path wiped seed, caches, scratch and rule-B burn (+1 G6)");
         assertArrayEquals(new byte[64], Internals.seedBytes(applet()));
     }
 
@@ -548,7 +548,10 @@ final class FaultMutantTest {
         byte[] s = new byte[32];
         Internals.ephKey(applet()).getS(s, (short) 0);
         assertFalse(Arrays.equals(new byte[32], s), "rule-B scalar wipe must be random, not zero");
-        assertEquals(15, Fault.calls("Bytes.wipe"), "every success-path and rule-B burn wipe ran");
+        assertEquals(
+                16,
+                Fault.calls("Bytes.wipe"),
+                "every success-path and rule-B burn wipe ran (+1: the §17 G6 wipe in process)");
     }
 
     @Test
@@ -601,7 +604,10 @@ final class FaultMutantTest {
                 2,
                 Fault.calls("Secp256k1.wipeScalar"),
                 "the multiplication fault path and derivation finally wipe the scalar");
-        assertEquals(11, Fault.calls("Bytes.wipe"), "node, N2, scratch and rule-B burn wipes ran");
+        assertEquals(
+                12,
+                Fault.calls("Bytes.wipe"),
+                "node, N2, scratch and rule-B burn wipes ran (+1: the §17 G6 wipe in process)");
         assertArrayEquals(new byte[64], Arrays.copyOf(Internals.nBytes(applet()), 64));
     }
 
@@ -615,7 +621,7 @@ final class FaultMutantTest {
                 Fault.calls("Secp256k1.wipeScalar"),
                 "derivation, point-chain and output-instance scalar wipes");
         assertEquals(
-                15,
+                16,
                 Fault.calls("Bytes.wipe"),
                 "P, node slots, scalar burns, N2, scratch and rule-B burn wipes ran");
         assertArrayEquals(new byte[130], Internals.pBytes(applet()));
@@ -623,7 +629,10 @@ final class FaultMutantTest {
         verified();
         Fault.countCalls();
         assertEquals(0x9000, inner(0x30, 1, Vecs.pathEdSolana()).sw());
-        assertEquals(15, Fault.calls("Bytes.wipe"), "H, P, N2, scratch and rule-B burn wipes ran");
+        assertEquals(
+                16,
+                Fault.calls("Bytes.wipe"),
+                "H, P, N2, scratch and rule-B burn wipes ran (+1: the §17 G6 wipe in process)");
         assertArrayEquals(new byte[96], Arrays.copyOf(Internals.hBytes(applet()), 96));
         assertArrayEquals(new byte[130], Internals.pBytes(applet()));
     }
@@ -634,7 +643,9 @@ final class FaultMutantTest {
         Fault.countCalls();
         assertEquals(0x9000, inner(0x25, 0, new byte[0]).sw());
         assertEquals(
-                10, Fault.calls("Bytes.wipe"), "waitUnit, N2, scratch and rule-B burn wipes ran");
+                11,
+                Fault.calls("Bytes.wipe"),
+                "waitUnit, N2, scratch and rule-B burn wipes ran (+1: the §17 G6 wipe in process)");
         assertArrayEquals(new byte[32], Arrays.copyOf(Internals.wBytes(applet()), 32));
         assertEquals(1, Util.getShort(Internals.words(applet()), (short) 8));
         // the counter saturates at WAIT_UNITS
@@ -999,9 +1010,9 @@ final class FaultMutantTest {
         // walletInfo = pubkey(33) ‖ origin(1) ‖ c(1) ‖ ID(A)
         assertArrayEquals(Vecs.symbol("id.self", c, a), Arrays.copyOfRange(r.data(), 35, 51));
         assertEquals(
-                11,
+                12,
                 card.resets(javacard.security.MessageDigest.ALG_SHA_256),
-                "identity id + wrap fingerprints");
+                "identity id + wrap fingerprints + the §17 G3 fresh ID(A) recompute of create");
         assertEquals(
                 3,
                 card.resets(javacard.security.MessageDigest.ALG_SHA_512),

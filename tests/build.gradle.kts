@@ -816,7 +816,15 @@ pitest {
         provider {
             listOf(
                 "-Xmx768m",
-                "-javaagent:${agent.singleFile.absolutePath}=org/qntx/card;sites",
+                "-javaagent:${agent.singleFile.absolutePath}=org/qntx/card;sites;" +
+                    // the expect() regression tests arm data sites of the dispatcher; the list
+                    // matches the proven faultGates weave — a narrower one was not validated
+                    "dsa=Transfer|Session|Kdf|Bytes|State|Wallet|Identity|" +
+                    "Secp256k1.agree|Secp256k1.decompress|Secp256k1.verifyHash|" +
+                    "Secp256k1.onCurve|Secp256k1.randomScalar|Secp256k1.mul|" +
+                    "Secp256k1.inRange|Secp256k1.compare|Secp256k1.rsToDer|" +
+                    "Secp256k1.derToRs|WalletApplet.process|WalletApplet.dispatch|" +
+                    "WalletApplet.receiveAll|WalletApplet.inner|Derivation.master",
                 "-Dqntx.cap=${cap.get().asFile.absolutePath}",
                 "-Dqntx.vectors=${rootProject.file("spec/vectors").absolutePath}",
                 "-Dqntx.reports=${layout.buildDirectory.dir("reports").get().asFile.absolutePath}",
@@ -871,9 +879,6 @@ pitest {
             "org.qntx.card.RecordIvIndependenceTest",
             "org.qntx.card.ResponseAssemblyScanTest",
             "org.qntx.card.TransactionFrameTest",
-            // arms the inner switch-selector DATA site: the PIT weave (sites, no dsa list)
-            // has no data sites, so the arm is a no-op and the test fails without mutation
-            "org.qntx.card.DispatchExpectRegressionTest",
         )
     mutators = listOf("STRONGER")
     avoidCallsTo =
