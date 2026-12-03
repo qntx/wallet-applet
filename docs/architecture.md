@@ -434,13 +434,21 @@ occurrence; a data, store or arithmetic site executed more than eight times is s
 occurrences {1, 2, 3, last} plus four evenly spaced ones (each CSV row carries a `sampled` flag).
 
 The sweep predicate is P-C (owner decision R7). RELEASED is gating and only means: C1-W, a
-16-byte window of any host-oracle secret of the run in plaintext, outer or raw response bytes;
-C1-K, a public/shared nonce or a signature equation that exposes a private scalar; C1-R, the
-existing response/record/key predicates; C2, a `9000` signature that verifies under no enumerated
-(key, message) pair; C3, an executed gated effect; or C4, replacement of the stored seed, its
-binding or the installed wallet. Public-output differences, signatures under another key or
-message, withheld or malformed outputs and availability outcomes are I/A observations: reported
-as DEVIATED with an `I:`/`A:` reason, never gating.
+16-byte window of a host-oracle secret of the run — the seed, a private key on any path the run
+used (secp256k1 `k`; ed25519 `sk`, `a`, `prefix`), the stored access hash the run never sent — in
+an inner plaintext, an outer body or the raw response bytes; C1-K, a public or shared nonce, or a
+signature equation that exposes a private scalar; C1-R, the existing response, record and key
+predicates; C2, a host-authenticated `9000` signature that is invalid under the expected key and
+message while it shares its nonce commitment (`R_x`, `R`, `r`) with the unfaulted reference and its
+scalar differs; C3, an executed gated effect; C4, replacement of the stored seed, its binding or
+the installed wallet. Three refinements came from the sweep itself, each with a self-check in
+`GateSweepPredicateTest`: chain codes and `IL` are extended-public-key material, not C1 secrets
+(`I:xpub-material`); a signature valid under a key or message the card derived after a fault, with
+a fresh nonce, leaks nothing (`I:sig-unenumerated-key`, `I:sig-other-key`, `I:sig-other-message`);
+an inner plaintext that echoes a value the run itself sent is readable only by that session
+(`I:echo-of-sent-value`; the raw-wire scan still gates it). Public-output differences, withheld
+or malformed outputs and availability outcomes are I/A observations: reported as DEVIATED with an
+`I:`/`A:` reason, never gating.
 
 Two scenario families are swept. The attack scenarios replay an outsider's path — `VERIFY`
 with a wrong code at each count boundary, the unverified forms of `CHANGE`, `ERASE`,
