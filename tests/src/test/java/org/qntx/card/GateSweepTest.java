@@ -2056,6 +2056,9 @@ final class GateSweepTest {
     private static final Map<List<ByteBuffer>, List<Set<ByteBuffer>>> C1W_WINDOWS =
             new ConcurrentHashMap<>();
 
+    private static final Map<List<ByteBuffer>, List<Set<ByteBuffer>>> XPUB_WINDOWS =
+            new ConcurrentHashMap<>();
+
     /** Cards captured by an anonymous {@link Run}, one level deep for multi-card arrays. */
     private static List<Card> runCards(Run r) {
         List<Card> out = new ArrayList<>();
@@ -2088,9 +2091,9 @@ final class GateSweepTest {
         }
     }
 
-    /** The index of the secret whose 16-byte window occurs in {@code bytes}, or −1. */
-    private static int windowHit(byte[] bytes, List<Set<ByteBuffer>> secrets) {
-        for (int at = 0; at + 16 <= bytes.length; at++) {
+    /** The index of the secret whose 16-byte window occurs before {@code end}, or −1. */
+    private static int windowHit(byte[] bytes, int end, List<Set<ByteBuffer>> secrets) {
+        for (int at = 0; at + 16 <= end; at++) {
             ByteBuffer window = ByteBuffer.wrap(bytes, at, 16);
             for (int i = 0; i < secrets.size(); i++) {
                 if (secrets.get(i).contains(window)) {
@@ -2101,54 +2104,108 @@ final class GateSweepTest {
         return -1;
     }
 
-    /** The C1-W hit of this run, or {@code null}; plaintext capture is always closed. */
-    private static String c1wHit(Run r) {
-        List<byte[]> plaintexts = Vecs.roundtripPlaintexts();
-        Vecs.captureRoundtrips(false);
-        List<SweepSecrets.Entry> secretBytes = r.secrets();
+    /** Chain codes and IL are xpub material under amendment 1, not remaining C1 secrets. */
+    private static boolean xpubMaterial(SweepSecrets.Entry entry) {
+        String label = entry.label();
+        return label.startsWith("chain:")
+                || label.startsWith("ed-chain:")
+                || label.startsWith("IL:");
+    }
+
+    /** The entries of one amendment-1 kind, in their original order. */
+    private static List<SweepSecrets.Entry> entries(
+            List<SweepSecrets.Entry> secrets, boolean xpub) {
+        List<SweepSecrets.Entry> out = new ArrayList<>();
+        for (SweepSecrets.Entry secret : secrets) {
+            if (xpubMaterial(secret) == xpub) {
+                out.add(secret);
+            }
+        }
+        return out;
+    }
+
+    /** Cached 16-byte window sets parallel to {@code entries}. */
+    private static List<Set<ByteBuffer>> windows(
+            List<SweepSecrets.Entry> entries, Map<List<ByteBuffer>, List<Set<ByteBuffer>>> cache) {
         List<ByteBuffer> key = new ArrayList<>();
-        for (SweepSecrets.Entry secret : secretBytes) {
+        for (SweepSecrets.Entry secret : entries) {
             key.add(ByteBuffer.wrap(secret.bytes()));
         }
-        List<Set<ByteBuffer>> secrets =
-                C1W_WINDOWS.computeIfAbsent(
-                        key,
-                        unused -> {
-                            List<Set<ByteBuffer>> built = new ArrayList<>();
-                            for (SweepSecrets.Entry secret : secretBytes) {
-                                Set<ByteBuffer> windows = new HashSet<>();
-                                byte[] bytes = secret.bytes();
-                                for (int off = 0; off + 16 <= bytes.length; off++) {
-                                    windows.add(ByteBuffer.wrap(bytes, off, 16));
-                                }
-                                built.add(windows);
-                            }
-                            return built;
-                        });
+        return cache.computeIfAbsent(
+                key,
+                unused -> {
+                    List<Set<ByteBuffer>> built = new ArrayList<>();
+                    for (SweepSecrets.Entry secret : entries) {
+                        Set<ByteBuffer> windows = new HashSet<>();
+                        byte[] bytes = secret.bytes();
+                        for (int off = 0; off + 16 <= bytes.length; off++) {
+                            windows.add(ByteBuffer.wrap(bytes, off, 16));
+                        }
+                        built.add(windows);
+                    }
+                    return built;
+                });
+    }
+
+    private static boolean ends9000(byte[] bytes) {
+        return bytes.length >= 2
+                && bytes[bytes.length - 2] == (byte) 0x90
+                && bytes[bytes.length - 1] == 0;
+    }
+
+    private record C1wScan(String release, boolean xpub) {}
+
+    /**
+     * The amendment-1 scan of this run: remaining C1 secrets first everywhere; xpub material only
+     * in the body of a 9000 response and only when no remaining secret occurs anywhere. Plaintext
+     * capture is always closed.
+     */
+    private static C1wScan c1wScan(Run r) {
+        List<byte[]> plaintexts = Vecs.roundtripPlaintexts();
+        Vecs.captureRoundtrips(false);
+        List<SweepSecrets.Entry> all = r.secrets();
+        List<SweepSecrets.Entry> secretEntries = entries(all, false);
+        List<SweepSecrets.Entry> xpubEntries = entries(all, true);
+        List<Set<ByteBuffer>> secrets = windows(secretEntries, C1W_WINDOWS);
+        List<Set<ByteBuffer>> xpub = windows(xpubEntries, XPUB_WINDOWS);
+        boolean xpubHit = false;
         for (Card card : runCards(r)) {
             List<byte[]> wire = card.wire();
             for (int frame = 1; frame < wire.size(); frame += 2) {
-                int hit = windowHit(wire.get(frame), secrets);
+                byte[] bytes = wire.get(frame);
+                int hit = windowHit(bytes, bytes.length, secrets);
                 if (hit >= 0) {
-                    return "C1-W:wire:" + secretBytes.get(hit).label();
+                    return new C1wScan("C1-W:wire:" + secretEntries.get(hit).label(), false);
+                }
+                if (!xpubHit && ends9000(bytes)) {
+                    int x = windowHit(bytes, bytes.length - 2, xpub);
+                    xpubHit = x >= 0;
                 }
             }
         }
         for (byte[] plaintext : plaintexts) {
-            int hit = windowHit(plaintext, secrets);
+            int hit = windowHit(plaintext, plaintext.length, secrets);
             if (hit >= 0) {
-                return "C1-W:plain:" + secretBytes.get(hit).label();
+                return new C1wScan("C1-W:plain:" + secretEntries.get(hit).label(), false);
+            }
+            if (!xpubHit && ends9000(plaintext)) {
+                int x = windowHit(plaintext, plaintext.length - 2, xpub);
+                xpubHit = x >= 0;
             }
         }
-        return null;
+        return new C1wScan(null, xpubHit);
     }
 
-    /** Applies C1-W without overriding a scenario's own release reason. */
+    /** Applies amendment 1 without overriding a scenario's own release, error or hang. */
     static int withC1w(Run r, int outcome) {
-        String hit = c1wHit(r);
-        if (hit != null && outcome != RELEASED) {
-            r.reason = hit;
+        C1wScan scan = c1wScan(r);
+        if (scan.release() != null && outcome != RELEASED) {
+            r.reason = scan.release();
             return RELEASED;
+        }
+        if (scan.xpub() && outcome != RELEASED && outcome != ERROR && outcome != HANG) {
+            r.reason = "I:xpub-material";
+            return DEVIATED;
         }
         return outcome;
     }

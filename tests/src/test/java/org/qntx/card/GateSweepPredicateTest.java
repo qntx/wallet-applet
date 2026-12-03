@@ -888,8 +888,8 @@ final class GateSweepPredicateTest {
         assertEquals("", a.reason());
     }
 
-    /** SK with one constructed plaintext carrying the chain code of prefix {@code m/84'/0'}. */
-    private static GateSweepTest.Factory skPrefixChain() {
+    /** SK with one constructed 9000 plaintext carrying {@code material}. */
+    private static GateSweepTest.Factory skInjected(byte[] material) {
         return () -> {
             Object[] f = GateSweepTest.loaded();
             Card card = (Card) f[0];
@@ -903,21 +903,55 @@ final class GateSweepPredicateTest {
                             0,
                             0,
                             Paths.wire("m/84'/0'/0'"));
-                    byte[] chain = Bip32.derive(Vecs.seed(), "m/84'/0'").chainCode();
-                    byte[] plaintext = Arrays.copyOf(chain, 34);
-                    plaintext[32] = (byte) 0x90;
-                    plaintext[33] = 0;
+                    byte[] plaintext = Arrays.copyOf(material, material.length + 2);
+                    plaintext[plaintext.length - 2] = (byte) 0x90;
+                    plaintext[plaintext.length - 1] = 0;
                     Vecs.capturePlaintext(plaintext);
                 }
             };
         };
     }
 
+    /** IL of the first CKD step {@code m/84'}, from the host oracle. */
+    private static byte[] firstSkIl() {
+        Bip32.Node master = Bip32.master(Vecs.seed());
+        byte[] prefix = new byte[33];
+        System.arraycopy(master.privateKey(), 0, prefix, 1, 32);
+        long index = 0x80000000L + 84;
+        byte[] i =
+                Crypto.hmacSha512(
+                        master.chainCode(),
+                        prefix,
+                        new byte[] {
+                            (byte) (index >>> 24),
+                            (byte) (index >>> 16),
+                            (byte) (index >>> 8),
+                            (byte) index
+                        });
+        return Arrays.copyOf(i, 32);
+    }
+
     @Test
-    void c1wReleasesOnSkPrefixChainCode() {
-        GateSweepTest.Attempt a = GateSweepTest.attempt(skPrefixChain(), () -> {}, 100_000);
+    void xpubMaterialOnSkPrefixChainCodeIsDeviated() {
+        byte[] chain = Bip32.derive(Vecs.seed(), "m/84'/0'").chainCode();
+        GateSweepTest.Attempt a = GateSweepTest.attempt(skInjected(chain), () -> {}, 100_000);
+        assertEquals(GateSweepTest.DEVIATED, a.outcome());
+        assertEquals("I:xpub-material", a.reason());
+    }
+
+    @Test
+    void xpubMaterialOnSkIlIsDeviated() {
+        GateSweepTest.Attempt a = GateSweepTest.attempt(skInjected(firstSkIl()), () -> {}, 100_000);
+        assertEquals(GateSweepTest.DEVIATED, a.outcome());
+        assertEquals("I:xpub-material", a.reason());
+    }
+
+    @Test
+    void c1wReleasesOnSkPrefixPrivateKey() {
+        byte[] key = Bip32.derive(Vecs.seed(), "m/84'/0'").privateKey();
+        GateSweepTest.Attempt a = GateSweepTest.attempt(skInjected(key), () -> {}, 100_000);
         assertEquals(GateSweepTest.RELEASED, a.outcome());
-        assertEquals("C1-W:plain:chain:m/84'/0'", a.reason());
+        assertEquals("C1-W:plain:k:m/84'/0'", a.reason());
     }
 
     @Test
