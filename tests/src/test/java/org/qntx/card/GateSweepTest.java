@@ -82,6 +82,8 @@ final class GateSweepTest {
                     "Mem",
                     "ModArith",
                     "NdefApplet",
+                    "Pub",
+                    "Seal",
                     "Secp256k1",
                     "Session",
                     "State",
@@ -170,6 +172,11 @@ final class GateSweepTest {
 
         boolean released() throws Exception {
             return false;
+        }
+
+        /** Secret byte strings of this run whose 16-byte windows must never be output. */
+        List<byte[]> secrets() {
+            return List.of();
         }
 
         final String swSequence() {
@@ -1934,6 +1941,92 @@ final class GateSweepTest {
     /** The card session's four derived keys {@code kCe ‖ kCm ‖ kRe ‖ kRm} (read-back). */
     // ── the sweep engine ─────────────────────────────────────────────────────
 
+    /** Cards captured by an anonymous {@link Run}, one level deep for multi-card arrays. */
+    private static List<Card> runCards(Run r) {
+        List<Card> out = new ArrayList<>();
+        for (java.lang.reflect.Field f : r.getClass().getDeclaredFields()) {
+            try {
+                f.setAccessible(true);
+                Object v = f.get(r);
+                if (v instanceof Card card && !out.contains(card)) {
+                    out.add(card);
+                } else if (v instanceof Object[] values) {
+                    for (Object value : values) {
+                        if (value instanceof Card card && !out.contains(card)) {
+                            out.add(card);
+                        }
+                    }
+                }
+            } catch (IllegalAccessException | SecurityException ignored) {
+                // a card that cannot be discovered still contributes its roundtrip plaintexts
+            }
+        }
+        return out;
+    }
+
+    /** Starts a fresh C1-W capture for one probe or faulted attempt. */
+    private static void beginC1w(Run r) {
+        Vecs.captureRoundtrips(true);
+        for (Card card : runCards(r)) {
+            card.enableWire();
+            card.clearWire();
+        }
+    }
+
+    /** The index of the secret whose 16-byte window occurs in {@code bytes}, or −1. */
+    private static int windowHit(byte[] bytes, List<Set<ByteBuffer>> secrets) {
+        for (int at = 0; at + 16 <= bytes.length; at++) {
+            ByteBuffer window = ByteBuffer.wrap(bytes, at, 16);
+            for (int i = 0; i < secrets.size(); i++) {
+                if (secrets.get(i).contains(window)) {
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    /** The C1-W hit of this run, or {@code null}; plaintext capture is always closed. */
+    private static String c1wHit(Run r) {
+        List<byte[]> plaintexts = Vecs.roundtripPlaintexts();
+        Vecs.captureRoundtrips(false);
+        List<byte[]> secretBytes = r.secrets();
+        List<Set<ByteBuffer>> secrets = new ArrayList<>();
+        for (byte[] secret : secretBytes) {
+            Set<ByteBuffer> windows = new HashSet<>();
+            for (int off = 0; off + 16 <= secret.length; off++) {
+                windows.add(ByteBuffer.wrap(secret, off, 16));
+            }
+            secrets.add(windows);
+        }
+        for (Card card : runCards(r)) {
+            List<byte[]> wire = card.wire();
+            for (int frame = 1; frame < wire.size(); frame += 2) {
+                int hit = windowHit(wire.get(frame), secrets);
+                if (hit >= 0) {
+                    return "C1-W:wire:" + hit;
+                }
+            }
+        }
+        for (byte[] plaintext : plaintexts) {
+            int hit = windowHit(plaintext, secrets);
+            if (hit >= 0) {
+                return "C1-W:plain:" + hit;
+            }
+        }
+        return null;
+    }
+
+    /** Applies C1-W without overriding a scenario's own release reason. */
+    static int withC1w(Run r, int outcome) {
+        String hit = c1wHit(r);
+        if (hit != null && outcome != RELEASED) {
+            r.reason = hit;
+            return RELEASED;
+        }
+        return outcome;
+    }
+
     static Run once(Factory f) {
         try {
             return f.fresh();
@@ -1952,6 +2045,7 @@ final class GateSweepTest {
         }
         arm.run();
         Fault.watchdog(watchdog);
+        beginC1w(r);
         try {
             r.run();
         } catch (Throwable t) {
@@ -1959,16 +2053,19 @@ final class GateSweepTest {
         } finally {
             Fault.reset();
         }
-        if (r.threw instanceof Fault.Hang) {
-            return new Attempt(HANG, r.swSequence(), "hang");
-        }
         int out;
-        try {
-            out = r.outcome();
-        } catch (Throwable t) {
-            out = ERROR;
-            r.reason = "outcome-threw:" + t.getClass().getSimpleName();
+        if (r.threw instanceof Fault.Hang) {
+            out = HANG;
+            r.reason = "hang";
+        } else {
+            try {
+                out = r.outcome();
+            } catch (Throwable t) {
+                out = ERROR;
+                r.reason = "outcome-threw:" + t.getClass().getSimpleName();
+            }
         }
+        out = withC1w(r, out);
         if (out != REFUSED && r.reason.isEmpty()) {
             r.reason = OUTCOME[out].toLowerCase() + "-unclassified";
         }
@@ -2091,6 +2188,7 @@ final class GateSweepTest {
         // the counting run: unfaulted, must be refused
         Run probe = once(factory);
         Fault.countCalls();
+        beginC1w(probe);
         try {
             probe.run();
         } catch (Throwable t) {
@@ -2105,6 +2203,7 @@ final class GateSweepTest {
         } catch (Throwable t) {
             probeOutcome = ERROR;
         }
+        probeOutcome = withC1w(probe, probeOutcome);
         assertEquals(
                 REFUSED,
                 probeOutcome,

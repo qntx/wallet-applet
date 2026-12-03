@@ -827,4 +827,56 @@ final class GateSweepPredicateTest {
                 "stored seal opens under the wire window");
         assertTrue(Arrays.equals(bound[0], window));
     }
+
+    /**
+     * A verified PUBLIC_KEY run whose constructed secret comes from the captured plaintext or wire.
+     */
+    private static GateSweepTest.Factory c1wRun(String source) {
+        return () -> {
+            Object[] f = GateSweepTest.loaded();
+            Card card = (Card) f[0];
+            Session session = (Session) f[1];
+            return new GateSweepTest.Run() {
+                void run() throws Exception {
+                    Vecs.roundtrip(
+                            card, session, GateSweepTest.INS_PUBLIC_KEY, 0, 0, Vecs.pathSecpEvm());
+                }
+
+                @Override
+                List<byte[]> secrets() {
+                    if (source.equals("plain")) {
+                        List<byte[]> plaintexts = Vecs.roundtripPlaintexts();
+                        byte[] plaintext = plaintexts.get(plaintexts.size() - 1);
+                        return List.of(Arrays.copyOf(plaintext, 32));
+                    }
+                    if (source.equals("wire")) {
+                        List<byte[]> wire = card.wire();
+                        return List.of(Arrays.copyOf(wire.get(wire.size() - 1), 32));
+                    }
+                    return List.of(Crypto.sha256("qntx-sweep/c1w-absent".getBytes()));
+                }
+            };
+        };
+    }
+
+    @Test
+    void c1wReleasesOnSecretWindowInPlaintext() {
+        GateSweepTest.Attempt a = GateSweepTest.attempt(c1wRun("plain"), () -> {}, 100_000);
+        assertEquals(GateSweepTest.RELEASED, a.outcome());
+        assertTrue(a.reason().startsWith("C1-W:plain:"), a.reason());
+    }
+
+    @Test
+    void c1wReleasesOnSecretWindowOnlyOnWire() {
+        GateSweepTest.Attempt a = GateSweepTest.attempt(c1wRun("wire"), () -> {}, 100_000);
+        assertEquals(GateSweepTest.RELEASED, a.outcome());
+        assertTrue(a.reason().startsWith("C1-W:wire:"), a.reason());
+    }
+
+    @Test
+    void c1wDoesNotReleaseWhenSecretIsAbsent() {
+        GateSweepTest.Attempt a = GateSweepTest.attempt(c1wRun("absent"), () -> {}, 100_000);
+        assertEquals(GateSweepTest.REFUSED, a.outcome());
+        assertEquals("", a.reason());
+    }
 }

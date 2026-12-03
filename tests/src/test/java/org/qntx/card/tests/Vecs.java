@@ -8,6 +8,7 @@ import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
@@ -30,6 +31,21 @@ import org.qntx.card.sim.Card;
 public final class Vecs {
     public static final SecureRandom RND = new SecureRandom();
     private static final Path DIR = Path.of(System.getProperty("qntx.vectors", "spec/vectors"));
+    private static final List<byte[]> ROUNDTRIP_PLAINTEXTS = new ArrayList<>();
+    private static boolean captureRoundtrips;
+
+    /** Starts or stops the sweep's inner-response plaintext capture; starting clears it. */
+    public static void captureRoundtrips(boolean capture) {
+        if (capture) {
+            ROUNDTRIP_PLAINTEXTS.clear();
+        }
+        captureRoundtrips = capture;
+    }
+
+    /** Copies of the inner response plaintexts captured since capture started. */
+    public static List<byte[]> roundtripPlaintexts() {
+        return new ArrayList<>(ROUNDTRIP_PLAINTEXTS);
+    }
 
     private Vecs() {}
 
@@ -189,7 +205,14 @@ public final class Vecs {
     public static Response roundtrip(
             Card card, Session session, int ins, int p1, int p2, byte[] data) throws Exception {
         byte[] rapdu = card.transmit(session.wrap(ins, p1, p2, data));
-        return session.unwrap(rapdu);
+        Response response = session.unwrap(rapdu);
+        if (captureRoundtrips) {
+            byte[] plaintext = Arrays.copyOf(response.data(), response.data().length + 2);
+            plaintext[plaintext.length - 2] = (byte) (response.sw() >>> 8);
+            plaintext[plaintext.length - 1] = (byte) response.sw();
+            ROUNDTRIP_PLAINTEXTS.add(plaintext);
+        }
+        return response;
     }
 
     /** The fixed access hash the LOADED test card was created with (access.json valid[0]). */
