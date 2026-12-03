@@ -89,7 +89,7 @@ final class SessionShadowTest {
                                     + Integer.toHexString(r.sw()));
             assertEquals(0, r.data().length, c[0] + " produced output");
             // the fault tore the session down — all ten words read back cleared
-            assertArrayEquals(new byte[20], words(card), c[0] + ": no teardown");
+            assertArrayEquals(new byte[26], words(card), c[0] + ": no teardown");
             // and the wallet is unchanged: a fresh session reports LOADED
             Session again = Vecs.open(card);
             Response status = Vecs.roundtrip(card, again, 0x20, 0, 0, new byte[0]);
@@ -132,7 +132,7 @@ final class SessionShadowTest {
             Response r = Vecs.roundtrip(card, session, (int) c[1], (int) c[2], 0, (byte[]) c[3]);
             assertEquals(0x6F00, r.sw(), c[0] + " accepted verified=FFFF");
             assertEquals(0, r.data().length, c[0] + " produced output");
-            assertArrayEquals(new byte[20], words(card), c[0] + ": no teardown");
+            assertArrayEquals(new byte[26], words(card), c[0] + ": no teardown");
         }
     }
 
@@ -158,7 +158,7 @@ final class SessionShadowTest {
                 0x6F00,
                 r.sw(),
                 () -> "EXPORT P1=01 with a forged pending word: " + Integer.toHexString(r.sw()));
-        assertArrayEquals(new byte[20], words(card), "no teardown after the shadow fault");
+        assertArrayEquals(new byte[26], words(card), "no teardown after the shadow fault");
     }
 
     /**
@@ -191,7 +191,7 @@ final class SessionShadowTest {
             }
             Response r = Vecs.roundtrip(card, session, ins, p1, 0, data);
             assertEquals(0x6F00, r.sw(), () -> field + " corrupt: " + Integer.toHexString(r.sw()));
-            assertArrayEquals(new byte[20], words(card), field + ": no teardown");
+            assertArrayEquals(new byte[26], words(card), field + ": no teardown");
         }
     }
 

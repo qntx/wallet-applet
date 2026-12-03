@@ -253,6 +253,29 @@ final class Const {
     /** Coded proof that {@code Session.unwrap} completed both tag checks and the padding check. */
     static final short RECORD_OK = (short) 0xF0F0;
 
+    /**
+     * Coded proof that inner dispatch ran to its {@code finally} (§16.2 item 10): written by {@code
+     * Session.endDispatch}, cleared before the dispatch invoke, so a skipped or short-circuited
+     * dispatch cannot wrap a successful response the handler never produced.
+     */
+    static final short DISPATCH_DONE = (short) 0x9696;
+
+    /**
+     * The handler-completion code of §16.2 item 14: an inner handler's last statement writes {@code
+     * EFFECT_DONE ^ INS} to the completion word, so a skipped or bypassed handler — or a selector
+     * value matching no case — leaves a value {@code checkOutput} rejects. {@code 0xC3C3} is an
+     * RM(1,4) codeword at Hamming distance 8 from every other coded constant (checked against the
+     * full 32-word code).
+     */
+    static final short EFFECT_DONE = (short) 0xC3C3;
+
+    /**
+     * The outer response-length encoding of §16.2 item 14: every outer handler commits {@code len ^
+     * OUT_MARK} to the length word. Valid lengths are small, so the uncommitted word (0) never
+     * matches, and a stale committed length of a different command does not either.
+     */
+    static final short OUT_MARK = (short) 0x5A00;
+
     static final short PENDING_STREAM = (short) 0x6969;
     static final short PENDING_EXPORT = (short) 0x6996;
     static final short PENDING_IMPORT = (short) 0x9669;

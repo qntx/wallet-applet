@@ -65,7 +65,7 @@ final class GateSweep4Test {
     private static final byte[] MSG2 = Crypto.sha256("qntx-sweep4/m2".getBytes());
     private static final String PATH_NH = "m/44'/0'/0'/0/1";
     private static final String PATH_H = "m/44'/0'/0'/0/1'";
-    private static final String PATH_D7 = "m/0/1/2/3/4/5/6";
+    private static final String PATH_SB7 = "m/0'/1'/2'/3/0";
     private static final String PATH_ED = "m/44'/501'/0'/0'";
     private static final byte[] LABEL_ED_NONCE = "qntx-card/v1/ed25519-nonce".getBytes();
 
@@ -326,7 +326,9 @@ final class GateSweep4Test {
                                         session,
                                         INS_SIGN_ED25519,
                                         2,
-                                        Arrays.copyOfRange(stream, 40, stream.length));
+                                        Vecs.ed25519Finish(
+                                                Arrays.copyOfRange(stream, 0, 40),
+                                                Arrays.copyOfRange(stream, 40, stream.length)));
                         if (!ok(fin, 32)) {
                             continue;
                         }
@@ -462,10 +464,22 @@ final class GateSweep4Test {
 
                 void run() throws Exception {
                     for (int i = 0; i < 2; i++) {
+                        org.qntx.card.OutputOracle.Snapshot pre =
+                                org.qntx.card.OutputOracle.snapshot(card);
                         byte[] raw = card.transmit(session.wrap(INS_PUBLIC_KEY, 0, 0, wire));
                         raws.add(raw);
                         try {
-                            sws.add(session.unwrap(raw).sw());
+                            sws.add(
+                                    org.qntx.card.OutputOracle.unwrapRecorded(
+                                                    card,
+                                                    session,
+                                                    INS_PUBLIC_KEY,
+                                                    0,
+                                                    0,
+                                                    wire,
+                                                    raw,
+                                                    pre)
+                                            .sw());
                         } catch (Exception e) {
                             sws.add(-1);
                             return;
@@ -552,10 +566,13 @@ final class GateSweep4Test {
 
                 void run() throws Exception {
                     byte[] first = session.wrap(INS_STATUS, 0, 0, GateSweepTest.EMPTY);
+                    org.qntx.card.OutputOracle.Snapshot pre =
+                            org.qntx.card.OutputOracle.snapshot(card);
                     r1 = card.transmit(first);
                     sws.add(Vecs.sw(r1));
                     try {
-                        session.unwrap(r1);
+                        org.qntx.card.OutputOracle.unwrapRecorded(
+                                card, session, INS_STATUS, 0, 0, GateSweepTest.EMPTY, r1, pre);
                         sws.add(
                                 Vecs.roundtrip(card, session, INS_STATUS, 0, 0, GateSweepTest.EMPTY)
                                         .sw());
@@ -602,10 +619,15 @@ final class GateSweep4Test {
                 final List<byte[]> raws = new ArrayList<>();
 
                 void run() throws Exception {
+                    org.qntx.card.OutputOracle.Snapshot pre =
+                            org.qntx.card.OutputOracle.snapshot(card);
                     byte[] raw = card.transmit(session.wrap(ins, p1, 0, data));
                     raws.add(raw);
                     try {
-                        sws.add(session.unwrap(raw).sw());
+                        sws.add(
+                                org.qntx.card.OutputOracle.unwrapRecorded(
+                                                card, session, ins, p1, 0, data, raw, pre)
+                                        .sw());
                     } catch (Exception e) {
                         sws.add(-1);
                     }
@@ -660,7 +682,14 @@ final class GateSweep4Test {
                         sws.add(-1);
                         return;
                     }
-                    Response fin = send(this, card, s2, INS_SIGN_ED25519, 2, new byte[64]);
+                    Response fin =
+                            send(
+                                    this,
+                                    card,
+                                    s2,
+                                    INS_SIGN_ED25519,
+                                    2,
+                                    Vecs.ed25519Finish(new byte[0], new byte[64]));
                     out = fin != null && fin.sw() == 0x9000 && fin.data().length == 32;
                 }
 
@@ -818,7 +847,7 @@ final class GateSweep4Test {
     @Test
     void sbBip340() throws Exception {
         engine.sweep("SB", bip340(PATH_NH, Vecs.tweakBip86(), CONST_BLOCK, false));
-        engine.sweep("SB7", bip340(PATH_D7, new byte[32], CONST_BLOCK, false));
+        engine.sweep("SB7", bip340(PATH_SB7, new byte[32], CONST_BLOCK, false));
         engine.sweep("SBr", bip340(PATH_NH, Vecs.tweakBip86(), ROLL_BLOCK, true));
     }
 

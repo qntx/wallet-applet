@@ -190,7 +190,9 @@ final class ComparisonFaultTest {
             ISOException e =
                     assertThrows(
                             ISOException.class,
-                            () -> session.wrapBuffer(new byte[261], (short) 0, (short) 0x9000));
+                            () ->
+                                    session.wrapBuffer(
+                                            new byte[261], (short) 0, (short) 0x9000, (short) 0));
             assertEquals(Const.SW_FAULT, e.getReason());
         } finally {
             Fault.reset();
@@ -205,7 +207,9 @@ final class ComparisonFaultTest {
         ISOException e =
                 assertThrows(
                         ISOException.class,
-                        () -> session.wrapBuffer(new byte[261], (short) 200, (short) 0x9000));
+                        () ->
+                                session.wrapBuffer(
+                                        new byte[261], (short) 200, (short) 0x9000, (short) 200));
         assertEquals(Const.SW_FAULT, e.getReason());
     }
 
@@ -267,7 +271,9 @@ final class ComparisonFaultTest {
             ISOException e =
                     assertThrows(
                             ISOException.class,
-                            () -> session.wrapBuffer(new byte[261], (short) 0, (short) 0x9000));
+                            () ->
+                                    session.wrapBuffer(
+                                            new byte[261], (short) 0, (short) 0x9000, (short) 0));
             assertEquals(Const.SW_FAULT, e.getReason());
         } finally {
             Fault.reset();
@@ -343,9 +349,14 @@ final class ComparisonFaultTest {
             map.put(n, sw(() -> Vecs.roundtrip(c2, s2, INS_CREATE, 0, 0, data).sw()));
             Fault.reset();
         }
-        // the drawn T's zero check in the draw loop and the seed's after it (§9.4, §16.2 item 4)
+        // the drawn T's zero check in the draw loop and the seed's after it (§9.4, §16.2 item 4);
+        // occurrence 8 is the wrapBuffer post-pad zero check of §16.2 item 14 — the padding of an
+        // honest response is genuinely zero, so forcing the check true coincides with the truth
+        // (vacuous, like positions 2/4/5); it fires truthfully on nonzero garbage
         assertEquals(
-                "{1=28416, 2=36864, 3=28416, 4=28416, 5=28416}", map.toString(), "create0 isZero");
+                "{1=28416, 2=36864, 3=28416, 4=36864, 5=36864, 6=28416, 7=28416, 8=36864}",
+                map.toString(),
+                "create0 isZero");
     }
 
     @Test
@@ -376,7 +387,7 @@ final class ComparisonFaultTest {
             Fault.reset();
         }
         assertEquals(
-                "{1=28416, 2=28416, 3=28416, 4=28416, 5=28416, 6=28416, 7=28416, 8=28416, 9=28416, 10=28416, 11=28416, 12=28416, 13=28416, 14=28416, 15=28416}",
+                "{1=28416, 2=28416, 3=28416, 4=28416, 5=28416, 6=28416, 7=28416, 8=28416, 9=28416, 10=28416, 11=28416, 12=28416, 13=28416, 14=28416, 15=28416, 16=28416, 17=28416, 18=28416, 19=28416, 20=28416, 21=28416, 22=28416, 23=28416, 24=28416}",
                 map.toString(),
                 "create0 equal");
     }
@@ -402,7 +413,7 @@ final class ComparisonFaultTest {
                                         0x9000,
                                         Vecs.roundtrip(card, session, INS_CREATE, 0, 0, data)
                                                 .sw()));
-        assertEquals(19, w, "create0 Bytes.wipe calls, including wrapCheck and burn wipes");
+        assertEquals(21, w, "create0 Bytes.wipe calls, including wrapCheck and burn wipes");
     }
 
     /**
@@ -476,7 +487,7 @@ final class ComparisonFaultTest {
         }
         // the staged seed and access-hash copies are compared before install (§16.2 item 4)
         assertEquals(
-                "{1=28416, 2=28416, 3=36864, 4=28416, 5=28416, 6=28416, 7=28416, 8=28416, 9=28416, 10=28416, 11=28416, 12=28416, 13=28416, 14=28416, 15=28416, 16=28416}",
+                "{1=28416, 2=28416, 3=36864, 4=28416, 5=28416, 6=28416, 7=28416, 8=28416, 9=28416, 10=28416, 11=28416, 12=28416, 13=28416, 14=28416, 15=28416, 16=28416, 17=28416, 18=28416, 19=28416, 20=28416, 21=28416, 22=28416, 23=28416, 24=28416, 25=28416}",
                 map.toString(),
                 "create1 equal");
     }
@@ -503,7 +514,7 @@ final class ComparisonFaultTest {
             Fault.reset();
         }
         assertEquals(
-                "{1=28416, 2=28416, 3=28416, 4=28416, 5=28416, 6=28416, 7=28416, 8=28416, 9=28416, 10=28416, 11=28416, 12=36864}",
+                "{1=28416, 2=28416, 3=28416, 4=28416, 5=28416, 6=28416, 7=28416, 8=28416, 9=28416, 10=28416, 11=28416, 12=28416, 13=28416, 14=28416, 15=28416, 16=28416, 17=36864}",
                 map.toString(),
                 "change equal");
     }
@@ -770,7 +781,7 @@ final class ComparisonFaultTest {
         }
         // the staged seed, access-hash and member copies are compared before install (§16.2 item 4)
         assertEquals(
-                "{1=28416, 2=28416, 3=27264, 4=28416, 5=36864, 6=27264, 7=36864, 8=36864, 9=27264, 10=27264, 11=27264, 12=28416, 13=28416, 14=28416, 15=28416, 16=28416, 17=28416, 18=28416, 19=28416, 20=28416, 21=28416, 22=28416, 23=28416, 24=28416, 25=28416, 26=28416, 27=28416, 28=28416, 29=28416}",
+                "{1=28416, 2=28416, 3=27264, 4=28416, 5=36864, 6=27264, 7=36864, 8=36864, 9=27264, 10=27264, 11=27264, 12=28416, 13=28416, 14=28416, 15=28416, 16=28416, 17=28416, 18=28416, 19=28416, 20=28416, 21=28416, 22=28416, 23=28416, 24=28416, 25=28416, 26=28416, 27=28416, 28=28416, 29=28416, 30=28416, 31=28416, 32=28416, 33=28416, 34=28416, 35=28416}",
                 map.toString(),
                 "import1 equal");
     }

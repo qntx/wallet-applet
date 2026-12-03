@@ -181,15 +181,32 @@ public final class Vecs {
     /** OPEN on the card and host-verify the response; the shared session. */
     public static Session open(Card card) throws Exception {
         Open.Request req = Open.request(RND);
+        org.qntx.card.OutputOracle.Snapshot pre = org.qntx.card.OutputOracle.snapshot(card);
         byte[] rapdu = card.transmit(req.apdu());
+        int sw = sw(rapdu);
+        byte[] data =
+                rapdu.length >= 2 ? java.util.Arrays.copyOf(rapdu, rapdu.length - 2) : new byte[0];
+        byte[] request =
+                req.apdu().length > 5
+                        ? java.util.Arrays.copyOfRange(req.apdu(), 5, req.apdu().length)
+                        : new byte[0];
+        org.qntx.card.OutputOracle.recordOpen(card, request, sw, data, pre);
         return Open.response(req.secret(), req.apdu(), rapdu, List.of(caPublic()));
     }
 
     /** A command record round trip: returns the inner {@link Response}. */
     public static Response roundtrip(
             Card card, Session session, int ins, int p1, int p2, byte[] data) throws Exception {
+        org.qntx.card.OutputOracle.Snapshot pre = org.qntx.card.OutputOracle.snapshot(card);
         byte[] rapdu = card.transmit(session.wrap(ins, p1, p2, data));
-        return session.unwrap(rapdu);
+        try {
+            Response r = session.unwrap(rapdu);
+            org.qntx.card.OutputOracle.recordInner(card, ins, p1, p2, data, r.sw(), r.data(), pre);
+            return r;
+        } catch (Exception | Error e) {
+            org.qntx.card.OutputOracle.recordInner(card, ins, p1, p2, data, -1, new byte[0], pre);
+            throw e;
+        }
     }
 
     /** The fixed access hash the LOADED test card was created with (access.json valid[0]). */
@@ -323,6 +340,19 @@ public final class Vecs {
     /** Wire path {@code m/44'/60'/0'/0/0} (the secp256k1 evm template). */
     public static byte[] pathSecpEvm() {
         return unhex("058000002c8000003c800000000000000000000000");
+    }
+
+    /**
+     * The {@code SIGN_ED25519} finish body of design §16 (spec §9.11): {@code chunk ‖ d} with
+     * {@code d = SHA-512(stream)} over every byte streamed for this signature — {@code
+     * streamedBeforeFinish} is the concatenation of the update chunks already sent, {@code
+     * finishChunk} the last chunk the finish command itself carries.
+     */
+    public static byte[] ed25519Finish(byte[] streamedBeforeFinish, byte[] finishChunk) {
+        byte[] stream = new byte[streamedBeforeFinish.length + finishChunk.length];
+        System.arraycopy(streamedBeforeFinish, 0, stream, 0, streamedBeforeFinish.length);
+        System.arraycopy(finishChunk, 0, stream, streamedBeforeFinish.length, finishChunk.length);
+        return org.qntx.card.host.Ed25519.finishData(stream, finishChunk);
     }
 
     /** Wire path {@code m/44'/501'/0'/0'} (the ed25519 solana template). */

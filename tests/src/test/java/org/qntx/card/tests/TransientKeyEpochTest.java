@@ -80,7 +80,10 @@ final class TransientKeyEpochTest {
                 "SIGN_BIP340");
         assertOk(Vecs.roundtrip(card, session, 0x33, 0, 0, Vecs.pathEdSolana()), "SIGN_ED begin");
         assertOk(Vecs.roundtrip(card, session, 0x33, 1, 0, new byte[200]), "SIGN_ED update");
-        assertOk(Vecs.roundtrip(card, session, 0x33, 2, 0, new byte[17]), "SIGN_ED finish");
+        assertOk(
+                Vecs.roundtrip(
+                        card, session, 0x33, 2, 0, Vecs.ed25519Finish(new byte[200], new byte[17])),
+                "SIGN_ED finish");
     }
 
     private static void assertIllegalValue(ECPrivateKey key) {

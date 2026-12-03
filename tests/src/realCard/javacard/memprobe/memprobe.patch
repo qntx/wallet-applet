@@ -1,96 +1,91 @@
-# SPDX-FileCopyrightText: 2026 QuantX
-# SPDX-License-Identifier: AGPL-3.0-or-later
-diff --git a/org/qntx/card/Ed25519.java b/org/qntx/card/Ed25519.java
-index c3c0576..408da69 100644
---- a/org/qntx/card/Ed25519.java
-+++ b/org/qntx/card/Ed25519.java
-@@ -205,6 +205,6 @@ final class Ed25519 {
-     private void tEdctr(byte[] n32, short off) {
-         JCSystem.beginTransaction();
+diff -ruN a/org/qntx/card/Ed25519.java b/org/qntx/card/Ed25519.java
+--- a/org/qntx/card/Ed25519.java	2026-12-03 05:58:29
++++ b/org/qntx/card/Ed25519.java	2026-12-03 05:58:29
+@@ -310,7 +310,7 @@
          state.write(State.OFF_EDCOUNTER, n32, off, (short) 4);
+         state.frameDigest(State.TX_EDCTR, mem, Const.HASH_LEN, (byte) 0xC3);
+         state.frameCheck(mem);
 -        JCSystem.commitTransaction();
 +        MemProbe.commit();
+         state.frameDigest(State.TX_EDCTR, mem, Const.HASH_LEN, (byte) 0x5A);
+         state.frameCheck(mem);
      }
- }
-diff --git a/org/qntx/card/Identity.java b/org/qntx/card/Identity.java
-index bbbfbe2..ac48eae 100644
---- a/org/qntx/card/Identity.java
-+++ b/org/qntx/card/Identity.java
-@@ -212,7 +212,7 @@ final class Identity {
-         if (l2 != Const.LIFE_FACTORY) {
+diff -ruN a/org/qntx/card/Identity.java b/org/qntx/card/Identity.java
+--- a/org/qntx/card/Identity.java	2026-12-03 05:58:29
++++ b/org/qntx/card/Identity.java	2026-12-03 05:58:29
+@@ -217,7 +217,7 @@
+         state.setLife(Const.LIFE_BLANK);
+         state.frameDigest(State.TX_PERSO, mem, Const.HASH_LEN, (byte) 0xC3);
+         state.frameCheck(mem);
+-        JCSystem.commitTransaction();
++        MemProbe.commit();
+         state.frameDigest(State.TX_PERSO, mem, Const.HASH_LEN, (byte) 0x5A);
+         state.frameCheck(mem);
+         // A2: the persisted state is read back after the commit — life twice, the certificate
+diff -ruN a/org/qntx/card/Transfer.java b/org/qntx/card/Transfer.java
+--- a/org/qntx/card/Transfer.java	2026-12-03 05:58:29
++++ b/org/qntx/card/Transfer.java	2026-12-03 05:58:29
+@@ -610,7 +610,7 @@
+         state.setCoded(State.OFF_OFFER, Const.OFFER_VALID);
+         state.frameDigest(State.TX_OFFER, mem, Const.HASH_LEN, (byte) 0xC3);
+         state.frameCheck(mem);
+-        JCSystem.commitTransaction();
++        MemProbe.commit();
+         state.frameDigest(State.TX_OFFER, mem, Const.HASH_LEN, (byte) 0x5A);
+         state.frameCheck(mem);
+     }
+diff -ruN a/org/qntx/card/Wallet.java b/org/qntx/card/Wallet.java
+--- a/org/qntx/card/Wallet.java	2026-12-03 05:58:29
++++ b/org/qntx/card/Wallet.java	2026-12-03 05:58:29
+@@ -685,7 +685,7 @@
+         if (reopenStored(buf, (short) (lit + (imp ? 65 : 0))) != Const.CHECK_OK) {
              ISOException.throwIt(Const.SW_FAULT);
          }
-         state.setLife(Const.LIFE_BLANK);
 -        JCSystem.commitTransaction();
 +        MemProbe.commit();
-         // A2: the persisted state is read back after the commit — life twice, the certificate
-         // against the command bytes and the CA public key against its source (§14.2)
-         short pl1 = state.life();
-diff --git a/org/qntx/card/Transfer.java b/org/qntx/card/Transfer.java
-index 66fe760..8aace32 100644
---- a/org/qntx/card/Transfer.java
-+++ b/org/qntx/card/Transfer.java
-@@ -403,7 +403,7 @@ final class Transfer {
-         JCSystem.beginTransaction();
-         linkKey.genKeyPair();
-         state.setCoded(State.OFF_OFFER, Const.OFFER_VALID);
--        JCSystem.commitTransaction();
-+        MemProbe.commit();
+         state.frameDigest(State.TX_INSTALL, mem, Const.HASH_LEN, (byte) 0x5A);
+         state.frameCheck(mem);
      }
- 
-     /**
-diff --git a/org/qntx/card/Wallet.java b/org/qntx/card/Wallet.java
-index 2c7ad1c..35d54d7 100644
---- a/org/qntx/card/Wallet.java
-+++ b/org/qntx/card/Wallet.java
-@@ -358,21 +358,21 @@ final class Wallet {
-         linkPrivate.setS(w, W_T, Const.HASH_LEN);
-         state.setCoded(State.OFF_OFFER, Const.OFFER_NONE);
-         state.setLife(Const.LIFE_LOADED);
--        JCSystem.commitTransaction();
-+        MemProbe.commit();
-     }
- 
-     /** T-FAIL (§4.3): {@code fails ← f} with its complement. */
-     private void tFail(short f) {
-         JCSystem.beginTransaction();
+@@ -697,7 +697,7 @@
          state.writeFails(f);
+         state.frameDigest(State.TX_FAILS, mem, Const.HASH_LEN, (byte) 0xC3);
+         state.frameCheck(mem);
 -        JCSystem.commitTransaction();
 +        MemProbe.commit();
+         state.frameDigest(State.TX_FAILS, mem, Const.HASH_LEN, (byte) 0x5A);
+         state.frameCheck(mem);
      }
- 
-     /** T-OK (§4.3): {@code fails ← 0}. */
-     private void tOk() {
-         JCSystem.beginTransaction();
+@@ -709,7 +709,7 @@
          state.writeFails((short) 0);
+         state.frameDigest(State.TX_FAILS, mem, Const.HASH_LEN, (byte) 0xC3);
+         state.frameCheck(mem);
 -        JCSystem.commitTransaction();
 +        MemProbe.commit();
+         state.frameDigest(State.TX_FAILS, mem, Const.HASH_LEN, (byte) 0x5A);
+         state.frameCheck(mem);
      }
- 
-     /** T-CHANGE (§4.3): fresh {@code wrapKey}, {@code ct} and {@code tag}. */
-@@ -382,7 +382,7 @@ final class Wallet {
-         wrapKey.setKey(w, W_NEWKEY);
-         state.write(State.OFF_CT, w, W_CT, (short) 64);
-         state.write(State.OFF_TAG, w, W_TAG, (short) 16);
+@@ -730,7 +730,7 @@
+         if (reopenStored(buf, (short) (ISO7816.OFFSET_CDATA + 3)) != Const.CHECK_OK) {
+             ISOException.throwIt(Const.SW_FAULT);
+         }
 -        JCSystem.commitTransaction();
 +        MemProbe.commit();
+         state.frameDigest(State.TX_CHANGE, mem, Const.HASH_LEN, (byte) 0x5A);
+         state.frameCheck(mem);
      }
- 
-     /**
-@@ -403,7 +403,7 @@ final class Wallet {
-         state.writeFails((short) 0);
-         linkPrivate.setS(w, W_T, Const.HASH_LEN);
+@@ -756,7 +756,7 @@
          state.setCoded(State.OFF_OFFER, Const.OFFER_NONE);
+         state.frameDigest(State.TX_INSTALL, mem, Const.HASH_LEN, (byte) 0xC3);
+         state.frameCheck(mem);
 -        JCSystem.commitTransaction();
 +        MemProbe.commit();
+         state.frameDigest(State.TX_INSTALL, mem, Const.HASH_LEN, (byte) 0x5A);
+         state.frameCheck(mem);
      }
- 
-     /**
-diff --git a/org/qntx/card/WalletApplet.java b/org/qntx/card/WalletApplet.java
-index cb675aa..7d8364b 100644
---- a/org/qntx/card/WalletApplet.java
-+++ b/org/qntx/card/WalletApplet.java
-@@ -57,10 +57,12 @@ public final class WalletApplet extends Applet {
+diff -ruN a/org/qntx/card/WalletApplet.java b/org/qntx/card/WalletApplet.java
+--- a/org/qntx/card/WalletApplet.java	2026-12-03 05:58:29
++++ b/org/qntx/card/WalletApplet.java	2026-12-03 05:58:29
+@@ -57,10 +57,12 @@
                          (ECPrivateKey) link.getPrivate());
          transfer = new Transfer(mem, state, session, identity, secp, derivation, wallet, link);
          register(bArray, (short) (bOffset + 1), bArray[bOffset]);
@@ -103,15 +98,15 @@ index cb675aa..7d8364b 100644
          new WalletApplet(bArray, bOffset);
      }
  
-@@ -105,6 +107,7 @@ public final class WalletApplet extends Applet {
+@@ -111,6 +113,7 @@
              }
              throw e;
          } catch (Exception e) {
 +            MemProbe.fault(e);
              // §16.3 item 4: unexpected exceptions map to 6F00, reason codes never escape
+             wipeBuffer(apdu);
              mem.wipeScratch();
-             session.teardown();
-@@ -121,6 +124,12 @@ public final class WalletApplet extends Applet {
+@@ -146,6 +149,12 @@
          if (buf[ISO7816.OFFSET_CLA] != Const.CLA) {
              ISOException.throwIt(ISO7816.SW_CLA_NOT_SUPPORTED);
          }
@@ -124,7 +119,7 @@ index cb675aa..7d8364b 100644
          // the initialisation gate of §4.3/§9.1, before reception and the INS switch: a card
          // whose bounded install steps have not all run answers only GET_IDENTITY, which
          // performs exactly one step. init is a coded value read twice like life (§16.2
-@@ -174,6 +183,7 @@ public final class WalletApplet extends Applet {
+@@ -199,6 +208,7 @@
       * repeated whole (every step is idempotent). Outside any transaction.
       */
      private void runInitStep(short i) {
@@ -132,7 +127,7 @@ index cb675aa..7d8364b 100644
          switch (i) {
              case 0:
                  identity.initDomains();
-@@ -198,6 +208,9 @@ public final class WalletApplet extends Applet {
+@@ -223,6 +233,9 @@
                  break;
          }
          state.setInit(i == (short) (Const.INIT_STEPS - 1) ? Const.INIT_DONE : (short) (i + 1));

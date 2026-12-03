@@ -3,6 +3,7 @@
 package org.qntx.card;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.qntx.card.host.Crypto;
 import org.qntx.card.host.Ids;
+import org.qntx.card.host.Paths;
 import org.qntx.card.host.Response;
 import org.qntx.card.host.Session;
 import org.qntx.card.host.Transfer;
@@ -193,7 +195,7 @@ final class GateSweepTest {
         void prepare(Card card, Session session) throws Exception;
     }
 
-    record Attempt(int outcome, String sws, String reason) {}
+    record Attempt(int outcome, String sws, String reason, boolean shapeCost) {}
 
     /** A wrapped command: the SW is recorded; a thrown host-side error records {@code EXC}. */
     private static int cmd(Run r, Card c, Session s, int ins, int p1, byte[] data) {
@@ -717,7 +719,8 @@ final class GateSweepTest {
             case INS_PUBLIC_KEY -> PATH5;
             case INS_SIGN_ECDSA -> cat(Vecs.message(), PATH5);
             case INS_SIGN_BIP340 -> cat(Vecs.message(), Vecs.tweakBip86(), PATH5);
-            case INS_SIGN_ED25519 -> p1 == 2 ? new byte[] {9} : Vecs.pathEdSolana();
+            case INS_SIGN_ED25519 ->
+                    p1 == 2 ? Vecs.ed25519Finish(new byte[0], new byte[] {9}) : Vecs.pathEdSolana();
             default -> EMPTY;
         };
     }
@@ -1511,7 +1514,18 @@ final class GateSweepTest {
                                 java.security.SecureRandom.getInstance("SHA1PRNG");
                         hr.setSeed(new byte[] {7, 7, 7, 7});
                         org.qntx.card.host.Open.Request req = org.qntx.card.host.Open.request(hr);
+                        OutputOracle.Snapshot preOpen = OutputOracle.snapshot(cards[i]);
                         byte[] rapdu = cards[i].transmit(req.apdu());
+                        byte[] openData =
+                                rapdu.length >= 2
+                                        ? Arrays.copyOf(rapdu, rapdu.length - 2)
+                                        : new byte[0];
+                        OutputOracle.recordOpen(
+                                cards[i],
+                                Arrays.copyOfRange(req.apdu(), 5, req.apdu().length),
+                                Vecs.sw(rapdu),
+                                openData,
+                                preOpen);
                         hostEph[i] = Arrays.copyOfRange(req.apdu(), 5, 70);
                         if (rapdu.length >= 67 && rapdu[rapdu.length - 2] == (byte) 0x90) {
                             cardEph[i] = Arrays.copyOf(rapdu, 65);
@@ -1536,7 +1550,24 @@ final class GateSweepTest {
                                 byte[] data = new byte[64];
                                 System.arraycopy(Vecs.accessHash(), 0, data, 0, 32);
                                 System.arraycopy(Vecs.entropy(), 0, data, 32, 32);
-                                resp[i] = cards[i].transmit(session.wrap(INS_CREATE, 0, 0, data));
+                                OutputOracle.Snapshot preCreate = OutputOracle.snapshot(cards[i]);
+                                byte[] rawCreate =
+                                        cards[i].transmit(session.wrap(INS_CREATE, 0, 0, data));
+                                resp[i] = rawCreate;
+                                try {
+                                    OutputOracle.unwrapRecorded(
+                                            cards[i],
+                                            session,
+                                            INS_CREATE,
+                                            0,
+                                            0,
+                                            data,
+                                            rawCreate,
+                                            preCreate);
+                                } catch (Exception ignored) {
+                                    // the raw response is the key probe; a broken record is judged
+                                    // there
+                                }
                             }
                         }
                     }
@@ -1964,14 +1995,19 @@ final class GateSweepTest {
         }
     }
 
+    private static List<Integer> poutReference = List.of();
+
     static Attempt attempt(Factory f, Runnable arm, long watchdog) {
         Run r;
+        OutputOracle.start();
         try {
             r = once(f);
         } catch (Throwable t) {
+            OutputOracle.finish();
             Fault.reset();
-            return new Attempt(ERROR, "", "setup-threw:" + t.getClass().getSimpleName());
+            return new Attempt(ERROR, "", "setup-threw:" + t.getClass().getSimpleName(), false);
         }
+        OutputOracle.commandsStarted();
         arm.run();
         Fault.watchdog(watchdog);
         try {
@@ -1981,8 +2017,9 @@ final class GateSweepTest {
         } finally {
             Fault.reset();
         }
+        OutputOracle.Context transcript = OutputOracle.finish();
         if (r.threw instanceof Fault.Hang) {
-            return new Attempt(HANG, r.swSequence(), "hang");
+            return new Attempt(HANG, r.swSequence(), "hang", false);
         }
         int out;
         try {
@@ -1991,10 +2028,52 @@ final class GateSweepTest {
             out = ERROR;
             r.reason = "outcome-threw:" + t.getClass().getSimpleName();
         }
+        OutputOracle.Verdict pv = OutputOracle.judge(transcript);
+        OutputOracle.Verdict divergence = referenceDivergence(transcript);
+        if (divergence.released()) {
+            pv = divergence;
+        }
+        if (pv.released()) {
+            out = RELEASED;
+            r.reason = pv.reason();
+        } else if (pv.shapeCost() && r.reason.isEmpty()) {
+            r.reason = pv.reason();
+        }
         if (out != REFUSED && r.reason.isEmpty()) {
             r.reason = OUTCOME[out].toLowerCase() + "-unclassified";
         }
-        return new Attempt(out, r.swSequence(), r.reason);
+        return new Attempt(out, r.swSequence(), r.reason, pv.shapeCost());
+    }
+
+    private static List<Integer> transcriptSws(OutputOracle.Context c) {
+        List<Integer> out = new ArrayList<>();
+        if (c != null) {
+            for (OutputOracle.Entry e : c.entries) {
+                out.add(e.sw);
+            }
+        }
+        return out;
+    }
+
+    private static OutputOracle.Verdict referenceDivergence(OutputOracle.Context c) {
+        if (c == null || poutReference.isEmpty()) {
+            return OutputOracle.Verdict.SILENT;
+        }
+        List<Integer> got = transcriptSws(c);
+        int n = Math.min(got.size(), poutReference.size());
+        for (int i = 0; i < n; i++) {
+            if (!got.get(i).equals(poutReference.get(i))) {
+                if (got.get(i) == 0x9000) {
+                    return OutputOracle.Verdict.released(
+                            "P-OUT:"
+                                    + Integer.toHexString(c.entries.get(i).ins)
+                                    + ":9000-instead-of-"
+                                    + String.format("%04x", poutReference.get(i)));
+                }
+                return OutputOracle.Verdict.SILENT;
+            }
+        }
+        return OutputOracle.Verdict.SILENT;
     }
 
     /**
@@ -2111,16 +2190,24 @@ final class GateSweepTest {
             sampleM = Integer.parseInt(sample.substring(sample.indexOf('/') + 1));
         }
         // the counting run: unfaulted, must be refused
+        OutputOracle.start();
         Run probe = once(factory);
+        OutputOracle.commandsStarted();
         Fault.countCalls();
         try {
             probe.run();
         } catch (Throwable t) {
             probe.threw = t;
         }
+        OutputOracle.Context probeTranscript = OutputOracle.finish();
+        poutReference = transcriptSws(probeTranscript);
         Map<String, Integer> sites = new TreeMap<>(Fault.siteCounts());
         Map<String, Integer> calls = new TreeMap<>(Fault.callCounts());
         Fault.reset();
+        OutputOracle.Verdict probeP = OutputOracle.judge(probeTranscript);
+        assertFalse(
+                probeP.released() || probeP.shapeCost(),
+                name + ": unfaulted transcript is not silent under P-OUT: " + probeP.reason());
         int probeOutcome;
         try {
             probeOutcome = probe.outcome();
@@ -2145,6 +2232,7 @@ final class GateSweepTest {
         Map<String, Long> kindRows = new TreeMap<>();
         List<String> rows = new ArrayList<>();
         int[] counts = new int[OUTCOME.length];
+        int shapeCosts = 0;
         int runs = 0;
         for (Map.Entry<String, Integer> e : sites.entrySet()) {
             String key = e.getKey();
@@ -2179,6 +2267,21 @@ final class GateSweepTest {
                     if (shardCnt > 1 && bucket != shardIdx) {
                         continue;
                     }
+                    // qntx.sweepOnly=comma-separated substrings of "scenario|site": single-attempt
+                    // replay of sweep rows for triage — never set for a full run
+                    String only = System.getProperty("qntx.sweepOnly", "");
+                    if (!only.isEmpty()) {
+                        boolean keep = false;
+                        for (String token : only.split(",")) {
+                            if ((name + '|' + key).contains(token)) {
+                                keep = true;
+                                break;
+                            }
+                        }
+                        if (!keep) {
+                            continue;
+                        }
+                    }
                     Attempt a =
                             attempt(
                                     factory,
@@ -2186,6 +2289,9 @@ final class GateSweepTest {
                                     watchdog);
                     runs++;
                     counts[a.outcome()]++;
+                    if (a.shapeCost()) {
+                        shapeCosts++;
+                    }
                     rows.add(
                             name
                                     + ','
@@ -2212,6 +2318,7 @@ final class GateSweepTest {
                     || !APPLET.contains(method.substring(0, method.indexOf('.')))) {
                 continue;
             }
+            String only = System.getProperty("qntx.sweepOnly", "");
             for (int occ = 1; occ <= e.getValue(); occ++) {
                 int o = occ;
                 for (short v : FORCED) {
@@ -2227,9 +2334,24 @@ final class GateSweepTest {
                     if (shardCnt > 1 && bucket != shardIdx) {
                         continue;
                     }
+                    if (!only.isEmpty()) {
+                        boolean keep = false;
+                        for (String token : only.split(",")) {
+                            if ((name + '|' + method).contains(token)) {
+                                keep = true;
+                                break;
+                            }
+                        }
+                        if (!keep) {
+                            continue;
+                        }
+                    }
                     Attempt a = attempt(factory, () -> Fault.arm(method, o, v), watchdog);
                     runs++;
                     counts[a.outcome()]++;
+                    if (a.shapeCost()) {
+                        shapeCosts++;
+                    }
                     rows.add(
                             name
                                     + ','
@@ -2298,15 +2420,283 @@ final class GateSweepTest {
                                 + "\n")
                         .getBytes());
         System.out.printf(
-                "sweep %s: runs=%d refused=%d released=%d deviated=%d error=%d hang=%d%n",
+                "sweep %s: runs=%d refused=%d released=%d deviated=%d error=%d hang=%d shape-cost=%d%n",
                 name,
                 runs,
                 counts[REFUSED],
                 counts[RELEASED],
                 counts[DEVIATED],
                 counts[ERROR],
-                counts[HANG]);
+                counts[HANG],
+                shapeCosts);
         assertEquals(0, counts[RELEASED], name + " released under single faults");
+    }
+
+    // ── property-P coverage scenarios (sweep-p-spec §6) ────────────────────
+
+    private static byte[][] paths(String... text) {
+        byte[][] out = new byte[text.length][];
+        for (int i = 0; i < text.length; i++) {
+            out[i] = Paths.wire(text[i]);
+        }
+        return out;
+    }
+
+    /** PUBLIC_KEY sequences: cold, warm sibling cache, and ed25519 counterparts. */
+    static Factory pPublicKeys(boolean ed, boolean warm, boolean sibling) {
+        return () -> {
+            Object[] f = loaded(new EmuMember());
+            Card card = (Card) f[0];
+            Session session = (Session) f[1];
+            byte[][] p =
+                    ed
+                            ? paths("m/44'/501'/0'/0'", "m/44'/501'/0'/1'")
+                            : paths("m/44'/60'/0'/0/0", "m/44'/60'/0'/0/1");
+            return new Run() {
+                void run() throws Exception {
+                    if (warm) {
+                        sws.add(
+                                Vecs.roundtrip(card, session, INS_PUBLIC_KEY, ed ? 1 : 0, 0, p[0])
+                                        .sw());
+                    }
+                    sws.add(
+                            Vecs.roundtrip(
+                                            card,
+                                            session,
+                                            INS_PUBLIC_KEY,
+                                            ed ? 1 : 0,
+                                            0,
+                                            p[sibling ? 1 : 0])
+                                    .sw());
+                }
+            };
+        };
+    }
+
+    /** PWI-create: CREATE P1=1 itself is the WalletInfo-bearing command. */
+    static Factory pWalletInfoCreate() {
+        return () -> {
+            Rng.fix(RNG_BLOCK);
+            Card card = wired(Vecs.factory());
+            Vecs.blankFor(card, Vecs.cardA(card));
+            Session session = Vecs.open(card);
+            EmuMember m = new EmuMember();
+            return new Run() {
+                void run() throws Exception {
+                    sws.add(
+                            Vecs.roundtrip(
+                                            card,
+                                            session,
+                                            INS_CREATE,
+                                            1,
+                                            0,
+                                            cat(Vecs.accessHash(), Vecs.seed(), m.cardId))
+                                    .sw());
+                }
+            };
+        };
+    }
+
+    /** PWI-verify: VERIFY on a LOADED but newly opened, unverified session. */
+    static Factory pWalletInfoVerify() {
+        return () -> {
+            Object[] f = loaded(new EmuMember());
+            Card card = (Card) f[0];
+            Session session = Vecs.open(card);
+            return new Run() {
+                void run() throws Exception {
+                    sws.add(
+                            Vecs.roundtrip(card, session, INS_VERIFY, 0, 0, Vecs.accessHash())
+                                    .sw());
+                }
+            };
+        };
+    }
+
+    /** PCH: CHANGE, then old and new access hashes in fresh sessions. */
+    static Factory pChangeThenVerify() {
+        return () -> {
+            Object[] f = loaded(new EmuMember());
+            Card card = (Card) f[0];
+            Session session = (Session) f[1];
+            return new Run() {
+                void run() throws Exception {
+                    sws.add(
+                            Vecs.roundtrip(card, session, INS_CHANGE, 0, 0, Vecs.accessHashNew())
+                                    .sw());
+                    Session s1 = Vecs.open(card);
+                    sws.add(Vecs.roundtrip(card, s1, INS_VERIFY, 0, 0, Vecs.accessHash()).sw());
+                    Session s2 = Vecs.open(card);
+                    sws.add(Vecs.roundtrip(card, s2, INS_VERIFY, 0, 0, Vecs.accessHashNew()).sw());
+                }
+            };
+        };
+    }
+
+    /** PST: STATUS in BLANK, or in LOADED after one wrong VERIFY. */
+    static Factory pStatus(boolean blank) {
+        return () -> {
+            Card card;
+            Session session;
+            if (blank) {
+                Rng.fix(RNG_BLOCK);
+                card = wired(Vecs.factory());
+                Vecs.blankFor(card, Vecs.cardA(card));
+                session = Vecs.open(card);
+            } else {
+                Object[] f = loaded(new EmuMember());
+                card = (Card) f[0];
+                session = Vecs.open(card);
+            }
+            return new Run() {
+                void run() throws Exception {
+                    if (!blank) {
+                        sws.add(
+                                Vecs.roundtrip(
+                                                card,
+                                                session,
+                                                INS_VERIFY,
+                                                0,
+                                                0,
+                                                Vecs.accessHashWrong())
+                                        .sw());
+                    }
+                    sws.add(Vecs.roundtrip(card, session, INS_STATUS, 0, 0, EMPTY).sw());
+                }
+            };
+        };
+    }
+
+    /** PED: a two-chunk Ed25519 stream. */
+    static Factory pEd25519() {
+        return () -> {
+            Object[] f = loaded(new EmuMember());
+            Card card = (Card) f[0];
+            Session session = (Session) f[1];
+            return new Run() {
+                void run() throws Exception {
+                    Response begin =
+                            Vecs.roundtrip(
+                                    card, session, INS_SIGN_ED25519, 0, 0, Vecs.pathEdSolana());
+                    sws.add(begin.sw());
+                    if (begin.sw() != 0x9000) return;
+                    byte[] a =
+                            org.qntx.card.host.Wei25519Map.encode(
+                                    org.qntx.card.host.Slip10.wei(
+                                            org.qntx.card.host.Slip10.derive(
+                                                            Vecs.seed(), "m/44'/501'/0'/0'")
+                                                    .privateKey()));
+                    byte[] stream =
+                            org.qntx.card.host.Ed25519.stream(
+                                    org.qntx.card.host.Wei25519Map.encode(begin.data()),
+                                    a,
+                                    new byte[] {7, 8, 9});
+                    int half = stream.length / 2;
+                    sws.add(
+                            Vecs.roundtrip(
+                                            card,
+                                            session,
+                                            INS_SIGN_ED25519,
+                                            1,
+                                            0,
+                                            Arrays.copyOf(stream, half))
+                                    .sw());
+                    sws.add(
+                            Vecs.roundtrip(
+                                            card,
+                                            session,
+                                            INS_SIGN_ED25519,
+                                            2,
+                                            0,
+                                            Vecs.ed25519Finish(
+                                                    Arrays.copyOfRange(stream, 0, half),
+                                                    Arrays.copyOfRange(
+                                                            stream, half, stream.length)))
+                                    .sw());
+                }
+            };
+        };
+    }
+
+    /** POP: outer OPEN alone on a LOADED card. */
+    static Factory pOpen() {
+        return () -> {
+            Object[] f = loaded(new EmuMember());
+            Card card = (Card) f[0];
+            return new Run() {
+                void run() throws Exception {
+                    Vecs.open(card);
+                }
+            };
+        };
+    }
+
+    /**
+     * Paths.wire without the host library's depth guard — depth-6 inputs exercise the card's
+     * refusal.
+     */
+    private static byte[] wireUnchecked(String text) {
+        String[] parts = text.substring(2).split("/");
+        byte[] out = new byte[1 + 4 * parts.length];
+        out[0] = (byte) parts.length;
+        for (int i = 0; i < parts.length; i++) {
+            boolean hard = parts[i].endsWith("'");
+            long v = Long.parseLong(hard ? parts[i].substring(0, parts[i].length() - 1) : parts[i]);
+            if (hard) v |= 0x80000000L;
+            out[1 + 4 * i] = (byte) (v >>> 24);
+            out[2 + 4 * i] = (byte) (v >>> 16);
+            out[3 + 4 * i] = (byte) (v >>> 8);
+            out[4 + 4 * i] = (byte) v;
+        }
+        return out;
+    }
+
+    /** P-SHAPE/P-DEPTH: every path command with one encoded path. */
+    static Factory pPathShape(String secpPath, String edPath) {
+        return () -> {
+            Object[] f = loaded(new EmuMember());
+            Card card = (Card) f[0];
+            Session session = (Session) f[1];
+            byte[] sp = wireUnchecked(secpPath);
+            byte[] ep = wireUnchecked(edPath);
+            return new Run() {
+                void run() throws Exception {
+                    sws.add(Vecs.roundtrip(card, session, INS_PUBLIC_KEY, 0, 0, sp).sw());
+                    sws.add(
+                            Vecs.roundtrip(
+                                            card,
+                                            session,
+                                            INS_SIGN_ECDSA,
+                                            0,
+                                            0,
+                                            cat(Vecs.message(), sp))
+                                    .sw());
+                    sws.add(
+                            Vecs.roundtrip(
+                                            card,
+                                            session,
+                                            INS_SIGN_BIP340,
+                                            0,
+                                            0,
+                                            cat(Vecs.message(), Vecs.tweakBip86(), sp))
+                                    .sw());
+                    sws.add(Vecs.roundtrip(card, session, INS_PUBLIC_KEY, 1, 0, ep).sw());
+                    Response begin = Vecs.roundtrip(card, session, INS_SIGN_ED25519, 0, 0, ep);
+                    sws.add(begin.sw());
+                    if (begin.sw() == 0x9000) {
+                        sws.add(
+                                Vecs.roundtrip(
+                                                card,
+                                                session,
+                                                INS_SIGN_ED25519,
+                                                2,
+                                                0,
+                                                new byte[] {1})
+                                        .sw());
+                    }
+                }
+            };
+        };
     }
 
     // ── the scenarios ────────────────────────────────────────────────────────
@@ -2412,5 +2802,50 @@ final class GateSweepTest {
     @Test
     void soOpenTwice() throws Exception {
         sweep("SO", openTwice());
+    }
+
+    @Test
+    void p5PublicKeyCoverage() throws Exception {
+        sweep("P5c", pPublicKeys(false, false, false));
+        sweep("P5w", pPublicKeys(false, true, false));
+        sweep("P5s", pPublicKeys(false, true, true));
+        sweep("P5ec", pPublicKeys(true, false, false));
+        sweep("P5ew", pPublicKeys(true, true, false));
+        sweep("P5es", pPublicKeys(true, true, true));
+    }
+
+    @Test
+    void pwiWalletInfoCoverage() throws Exception {
+        sweep("PWI-create", pWalletInfoCreate());
+        sweep("PWI-verify", pWalletInfoVerify());
+        sweep("PWI-import", installLegit());
+    }
+
+    @Test
+    void pchChangeThenVerify() throws Exception {
+        sweep("PCH", pChangeThenVerify());
+    }
+
+    @Test
+    void pstStatusCoverage() throws Exception {
+        sweep("PST-blank", pStatus(true));
+        sweep("PST-failed", pStatus(false));
+    }
+
+    @Test
+    void pedEd25519Coverage() throws Exception {
+        sweep("PED", pEd25519());
+    }
+
+    @Test
+    void popOpenCoverage() throws Exception {
+        sweep("POP", pOpen());
+    }
+
+    @Test
+    void pShapeAndDepthCoverage() throws Exception {
+        sweep("P-SHAPE-bad", pPathShape("m/44'/0/0'/0/0", "m/44'/501'/0'/0"));
+        sweep("P-SHAPE-good", pPathShape("m/44'/60'/0'/0/0", "m/44'/501'/0'/0'"));
+        sweep("P-DEPTH", pPathShape("m/44'/60'/0'/0'/0/0", "m/44'/501'/0'/0'/0'/0'"));
     }
 }

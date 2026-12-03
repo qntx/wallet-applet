@@ -559,11 +559,14 @@ COMMANDS = [
             # length before the stream precondition: no stream is active here either
             case("update-length-empty", "LOADED", "verified", "330100", True, "6700"),
             case("finish-length-empty", "LOADED", "verified", "330200", True, "6700"),
+            # §16: finish carries chunk(1..172) ‖ d(64), so 64 bytes is too short as well
+            case("finish-length-64", "LOADED", "verified", "330200" + "aa" * 64, True, "6700"),
             case("begin-unverified", "LOADED", "open", "330000" + PATH_SOLANA, True, "6982"),
             case("update-unverified", "LOADED", "open", "330100aa", True, "6982"),
-            case("finish-unverified", "LOADED", "open", "330200aa", True, "6982"),
+            # §16: finish bodies below 65 bytes fail the length check before the verified gate
+            case("finish-unverified", "LOADED", "open", "330200" + "aa" * 65, True, "6982"),
             case("update-no-stream", "LOADED", "verified", "330100aa", True, "6985"),
-            case("finish-no-stream", "LOADED", "verified", "330200aa", True, "6985"),
+            case("finish-no-stream", "LOADED", "verified", "330200" + "aa" * 65, True, "6985"),
             case("begin-depth-zero", "LOADED", "verified", "33000000", True, "6a80"),
             case("begin-depth-six", "LOADED", "verified", "330000" + DEPTH_SIX, True, "6a80"),
             case("begin-depth-eight", "LOADED", "verified", "330000" + DEPTH_EIGHT, True, "6a80"),
@@ -572,7 +575,9 @@ COMMANDS = [
             case("begin-success", "LOADED", "verified", "330000" + PATH_SOLANA, True, "9000", "{wei.any}"),
             case("begin-success-depth5", "LOADED", "verified", "330000" + PATH_ED5, True, "9000", "{wei.any}"),
             case("update-success", "LOADED", "streaming", "330100" + "00112233", True, "9000", ""),
-            case("finish-success", "LOADED", "streaming", "330200" + "44556677", True, "9000", "{ed25519.S.any}"),
+            # §16: the stream of the "streaming" state is empty before finish, so the finish
+            # chunk 44556677 is the whole stream and d = SHA-512(44556677) ends the body
+            case("finish-success", "LOADED", "streaming", "330200" + "44556677" + "7fbab6043cc12d4a05845731ffb90a39cf0920eb765ebaf22e0e4be8c1c8a73065f7d0ec09598646a4f167ac23e5f6a4c78fb3b3d163b974ee4e1b35bfa9a501", True, "9000", "{ed25519.S.any}"),
         ],
     },
     {

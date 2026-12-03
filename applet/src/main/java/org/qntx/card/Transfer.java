@@ -196,9 +196,16 @@ final class Transfer {
                 ISOException.throwIt(Const.SW_FAULT);
             }
         }
+        // unconditional second instance of the offer-state gate (§16.2 item 4): the output is
+        // the committed offer, so a first read forced VALID — skipping T-OFFER — is caught by
+        // the two independent re-reads here before any byte of the response is assembled
+        if (state.offer() != Const.OFFER_VALID || state.offer() != Const.OFFER_VALID) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         linkPublic.getW(buf, (short) 0);
         hash(Const.LABEL_OFFER, buf, (short) 0, Const.POINT_LEN, mem.H, H_TH);
         identity.signHash(mem.H, H_TH, buf, Const.POINT_LEN);
+        session.markEffect(Const.INS_OFFER);
         return (short) (Const.POINT_LEN + 64);
     }
 
@@ -316,15 +323,19 @@ final class Transfer {
             ISOException.throwIt(Const.SW_FAULT);
         }
         // recompute the transcript from the preserved inputs and the exact E bytes in the
-        // response, into its own slot, then verify the signature that leaves twice (§9.13)
-        identity.identity(h, H_A);
-        hashM(h, H_A, n, N_AT, n, N_LK, buf, (short) 0, H_TH2);
-        short v1 = identity.verifyOwnHash(h, H_TH2, buf, Const.POINT_LEN);
-        short v2 = identity.verifyOwnHash(h, H_TH2, buf, Const.POINT_LEN);
+        // response, into its own slot, then verify the signature that leaves twice (§9.13).
+        // X1's second instance loads every mem.* reference itself at the point of use
+        // (design rule I.2): a handle fault on the first instance's captured local moves
+        // only the first transcript, and the two disagree (§16.2 item 4)
+        identity.identity(mem.H, H_A);
+        hashM(mem.H, H_A, mem.N, N_AT, mem.N, N_LK, buf, (short) 0, H_TH2);
+        short v1 = identity.verifyOwnHash(mem.H, H_TH2, buf, Const.POINT_LEN);
+        short v2 = identity.verifyOwnHash(mem.H, H_TH2, buf, Const.POINT_LEN);
         if (v1 != Const.CHECK_OK || v2 != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         session.setPendingExport();
+        session.markEffect(Const.INS_EXPORT);
         return (short) (Const.POINT_LEN + 64);
     }
 
@@ -363,7 +374,10 @@ final class Transfer {
         byte[] h = mem.H;
         h[0] = state.origin() == Const.ORIGIN_GENERATED ? (byte) 0x01 : (byte) 0x02;
         Util.arrayCopy(mem.seed, (short) 0, h, (short) 1, (short) 64);
-        Util.arrayCopy(buf, dataOff, h, (short) 65, Const.HASH_LEN);
+        // §5.4 literal-offset rule: the access hash is read at the constant plaintext offset,
+        // never through the faultable dispatcher parameter — a dataOff fault at the dispatcher
+        // cannot move the copy and its comparison to the same wrong source (§16.2 item 4)
+        Util.arrayCopy(buf, (short) (ISO7816.OFFSET_CDATA + 3), h, (short) 65, Const.HASH_LEN);
         state.read(State.OFF_MEMBERS, h, (short) 97, (short) 49);
         // a pending export implies a member target was found — c ≥ 2 (§9.13 check 3)
         short c = exportCount(h, (short) 97);
@@ -373,7 +387,8 @@ final class Transfer {
         if (Bytes.equal(h, (short) 1, mem.seed, (short) 0, (short) 64) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        if (Bytes.equal(h, (short) 65, buf, dataOff, Const.HASH_LEN) != Const.CHECK_OK) {
+        if (Bytes.equal(h, (short) 65, buf, (short) (ISO7816.OFFSET_CDATA + 3), Const.HASH_LEN)
+                != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         // the guarded check, evaluated twice, immediately before the output (architecture §6);
@@ -418,6 +433,7 @@ final class Transfer {
         if (Bytes.equalCopy(mem.W, ctLen, buf, ctLen, (short) 16) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
+        session.markEffect(Const.INS_EXPORT);
         return (short) (ctLen + 16);
     }
 
@@ -496,6 +512,7 @@ final class Transfer {
         loadKeys();
         identity.cardId(buf, dataOff, mem.sender, (short) 0);
         session.setPending(Const.PENDING_IMPORT);
+        session.markEffect(Const.INS_IMPORT);
         return 0;
     }
 
@@ -591,10 +608,15 @@ final class Transfer {
      * read back for the response (§16.1 item 4).
      */
     private void tOffer() {
+        state.frameDigest(State.TX_OFFER, mem, (short) 0, (byte) 0x3C);
         JCSystem.beginTransaction();
         linkKey.genKeyPair();
         state.setCoded(State.OFF_OFFER, Const.OFFER_VALID);
+        state.frameDigest(State.TX_OFFER, mem, Const.HASH_LEN, (byte) 0xC3);
+        state.frameCheck(mem);
         JCSystem.commitTransaction();
+        state.frameDigest(State.TX_OFFER, mem, Const.HASH_LEN, (byte) 0x5A);
+        state.frameCheck(mem);
     }
 
     /**

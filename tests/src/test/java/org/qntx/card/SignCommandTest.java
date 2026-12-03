@@ -95,7 +95,8 @@ final class SignCommandTest {
         assertEquals(0, edCounter(), "6A80 begins do not tick the counter");
         assertEquals(0x9000, inner(0x33, 0, Vecs.pathEdSolana()).sw());
         assertEquals(1, edCounter());
-        assertEquals(0x9000, inner(0x33, 2, new byte[] {1, 2, 3}).sw());
+        assertEquals(
+                0x9000, inner(0x33, 2, Vecs.ed25519Finish(new byte[0], new byte[] {1, 2, 3})).sw());
         assertEquals(1, edCounter(), "finish does not tick the counter");
         assertEquals(0x9000, inner(0x33, 0, Vecs.pathEdSolana()).sw());
         assertEquals(2, edCounter());
@@ -107,7 +108,8 @@ final class SignCommandTest {
         assertEquals(0x9000, inner(0x33, 0, Vecs.pathEdSolana()).sw());
         assertEquals(1, card.commits().size(), "begin commits T-EDCTR once");
         assertEquals(0x9000, inner(0x33, 1, new byte[] {9, 9}).sw());
-        assertEquals(0x9000, inner(0x33, 2, new byte[] {9}).sw());
+        assertEquals(
+                0x9000, inner(0x33, 2, Vecs.ed25519Finish(new byte[] {9, 9}, new byte[] {9})).sw());
         assertEquals(0, card.writes(), "update and finish write nothing persistent");
     }
 
@@ -208,18 +210,52 @@ final class SignCommandTest {
         byte[] stream = Ed25519.stream(Wei25519Map.encode(second.data()), encodedA, new byte[] {7});
         Response fin2 = inner(0x33, 1, Arrays.copyOfRange(stream, 0, stream.length - 1));
         assertEquals(0x9000, fin2.sw());
-        Response fin3 = inner(0x33, 2, new byte[] {stream[stream.length - 1]});
+        Response fin3 =
+                inner(
+                        0x33,
+                        2,
+                        Vecs.ed25519Finish(
+                                Arrays.copyOfRange(stream, 0, stream.length - 1),
+                                new byte[] {stream[stream.length - 1]}));
         assertEquals(0x9000, fin3.sw());
         byte[] sig = Ed25519.signature(Wei25519Map.encode(second.data()), fin3.data());
         assertTrue(Ed25519.verify(encodedA, new byte[] {7}, sig), "only the new stream signed");
     }
 
     @Test
+    void finishWithAWrongDigestIsRefused() throws Exception {
+        // §16: finish data is chunk ‖ d with d = SHA-512(stream); a host that appends a digest
+        // the card cannot reproduce is a fault — the card refuses before reducing the challenge.
+        // Each case runs on a fresh card because the 6F00 ends the session.
+        byte[] good = Vecs.ed25519Finish(new byte[] {1, 2, 3}, new byte[] {9});
+        byte[] badLast = good.clone();
+        badLast[badLast.length - 1] ^= 1;
+        wrongDigestRefused(badLast, "corrupted trailing digest");
+        byte[] badFirst = good.clone();
+        badFirst[1] ^= 1;
+        wrongDigestRefused(badFirst, "corrupted leading digest byte");
+        // a correct digest over a stream the card did not see is wrong as well
+        wrongDigestRefused(
+                Vecs.ed25519Finish(new byte[] {4, 5, 6}, new byte[] {9}),
+                "digest of a foreign stream");
+    }
+
+    private void wrongDigestRefused(byte[] finishBody, String what) throws Exception {
+        verified();
+        assertEquals(0x9000, inner(0x33, 0, Vecs.pathEdSolana()).sw());
+        assertEquals(0x9000, inner(0x33, 1, new byte[] {1, 2, 3}).sw());
+        assertEquals(0x6F00, inner(0x33, 2, finishBody).sw(), what);
+    }
+
+    @Test
     void finishEndsTheStream() throws Exception {
         verified();
         assertEquals(0x9000, inner(0x33, 0, Vecs.pathEdSolana()).sw());
-        assertEquals(0x9000, inner(0x33, 2, new byte[] {9}).sw());
-        assertEquals(0x6985, inner(0x33, 2, new byte[] {9}).sw(), "a second finish is 6985");
+        assertEquals(0x9000, inner(0x33, 2, Vecs.ed25519Finish(new byte[0], new byte[] {9})).sw());
+        assertEquals(
+                0x6985,
+                inner(0x33, 2, Vecs.ed25519Finish(new byte[0], new byte[] {9})).sw(),
+                "a second finish is 6985");
         assertArrayEquals(new byte[194], Internals.edStreamBytes(applet()));
     }
 
@@ -252,7 +288,7 @@ final class SignCommandTest {
         }
         byte[] tail = new byte[stream.length - 944];
         System.arraycopy(stream, 944, tail, 0, tail.length);
-        Response fin = inner(0x33, 2, tail);
+        Response fin = inner(0x33, 2, Vecs.ed25519Finish(Arrays.copyOfRange(stream, 0, 944), tail));
         assertEquals(0x9000, fin.sw());
         byte[] sig = Ed25519.signature(Wei25519Map.encode(begin.data()), fin.data());
         assertTrue(
@@ -273,7 +309,7 @@ final class SignCommandTest {
                         Wei25519Map.encode(begin.data()),
                         Wei25519Map.encode(Vecs.pkEdSolana()),
                         new byte[0]);
-        Response fin = inner(0x33, 2, stream);
+        Response fin = inner(0x33, 2, Vecs.ed25519Finish(new byte[0], stream));
         assertEquals(0x9000, fin.sw());
         byte[] sig = Ed25519.signature(Wei25519Map.encode(begin.data()), fin.data());
         assertTrue(
@@ -330,7 +366,10 @@ final class SignCommandTest {
         assertEquals(0x9000, inner(0x33, 0, Vecs.pathEdSolana()).sw());
         assertEquals(0x9000, inner(0x33, 1, new byte[] {1}).sw());
         Fault.arm("Bytes.equal", 3, Const.CHECK_FAIL);
-        assertEquals(0x6F00, inner(0x33, 2, new byte[] {9}).sw());
+        // the digest compare of design §16 runs before the self-check: a forced equal
+        // failure now refuses at either compare — the outcome is 6F00 both ways
+        assertEquals(
+                0x6F00, inner(0x33, 2, Vecs.ed25519Finish(new byte[] {1}, new byte[] {9})).sw());
     }
 
     @Test
@@ -347,6 +386,10 @@ final class SignCommandTest {
         assertEquals(0x6985, inner(0x33, 1, new byte[] {1}).sw(), "the failed finish ended it");
         assertEquals(0x6700, inner(0x33, 2, new byte[0]).sw(), "empty finish without a stream");
         assertEquals(0x9000, inner(0x33, 0, Vecs.pathEdSolana()).sw());
-        assertEquals(0x9000, inner(0x33, 2, new byte[236]).sw(), "a 236-byte tail signs");
+        // §16: a 236-byte finish body is the maximum chunk 172 plus the digest 64
+        assertEquals(
+                0x9000,
+                inner(0x33, 2, Vecs.ed25519Finish(new byte[0], new byte[172])).sw(),
+                "a 236-byte tail signs");
     }
 }

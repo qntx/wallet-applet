@@ -151,7 +151,7 @@ final class RuleAFaultRegressionTest {
                         "wrapBuffer",
                         "javacardx/crypto/Cipher",
                         "doFinal",
-                        2));
+                        3));
         sessionCase(
                 "SESSION_CT2",
                 Poc4.site(
@@ -159,7 +159,7 @@ final class RuleAFaultRegressionTest {
                         "wrapBuffer",
                         "javacardx/crypto/Cipher",
                         "doFinal",
-                        3));
+                        4));
         sessionCase(
                 "SESSION_TAG1",
                 Poc4.site(
@@ -182,11 +182,11 @@ final class RuleAFaultRegressionTest {
         counterReplayCase();
         sessionCase(
                 "SESSION_LEN1",
-                Poc4.dataSite("org.qntx.card.Session", "wrapBuffer", 5, 4),
+                Poc4.dataSite("org.qntx.card.Session", "wrapBuffer", 6, 4),
                 Fault.SITE_ZERO);
         sessionCase(
                 "SESSION_LEN2",
-                Poc4.dataSite("org.qntx.card.Session", "wrapBuffer", 5, 5),
+                Poc4.dataSite("org.qntx.card.Session", "wrapBuffer", 6, 5),
                 Fault.SITE_ZERO);
 
         exportCase("CONTROL", null);

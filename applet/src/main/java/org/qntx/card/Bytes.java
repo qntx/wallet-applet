@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.qntx.card;
 
+import javacard.framework.ISOException;
 import javacard.framework.Util;
 
 /** Constant-time compare, wiping and the M2 padding of spec/protocol.md §1. */
@@ -61,9 +62,38 @@ final class Bytes {
      * 16, always appending the 0x80 byte so a full block gets a whole padding block.
      */
     static short pad(byte[] buf, short off, short len) {
+        // every position and length is derived twice from its operands and compared before the
+        // write it governs (§16.2 item 10): one faulted addition cannot displace the marker or
+        // the zero fill into the plaintext the padding follows
         short padded = (short) (((len >> 4) + 1) << 4);
-        buf[(short) (off + len)] = (byte) 0x80;
-        Util.arrayFillNonAtomic(buf, (short) (off + len + 1), (short) (padded - len - 1), (byte) 0);
+        short padded2 = (short) (((len >> 4) + 1) << 4);
+        if (padded != padded2) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        short end = (short) (off + len);
+        short end2 = (short) (off + len);
+        if (end != end2) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        buf[end] = (byte) 0x80;
+        short fillLen = (short) (padded - len - 1);
+        short fillLen2 = (short) (padded - len - 1);
+        if (fillLen != fillLen2) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        Util.arrayFillNonAtomic(buf, (short) (end + 1), fillLen, (byte) 0);
+        // read-back of the padding region the write was meant to produce: a displaced write
+        // leaves the region's stale bytes or a missing marker, both detected here
+        if (buf[(short) (off + len)] != (byte) 0x80) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        short zero = 0;
+        for (short i = (short) (end + 1); i < (short) (off + padded); i++) {
+            zero |= buf[i];
+        }
+        if (zero != 0) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         return padded;
     }
 

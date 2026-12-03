@@ -179,13 +179,19 @@ final class DifferentialRealCardTest {
             byte[] encodedR = Wei25519Map.encode(begin.data());
             byte[] stream = Ed25519.stream(encodedR, encodedA, message);
             int off = 0;
-            while (stream.length - off > 236) {
-                int chunk = Math.min(1 + RND.nextInt(236), stream.length - off);
+            while (stream.length - off > 172) {
+                int chunk = Math.min(1 + RND.nextInt(236), stream.length - off - 1);
                 Response u = inner(0x33, 1, Arrays.copyOfRange(stream, off, off + chunk));
                 assertEquals(0x9000, u.sw(), "ed update " + path);
                 off += chunk;
             }
-            Response fin = inner(0x33, 2, Arrays.copyOfRange(stream, off, stream.length));
+            Response fin =
+                    inner(
+                            0x33,
+                            2,
+                            Ed25519.finishData(
+                                    Arrays.copyOfRange(stream, 0, off),
+                                    Arrays.copyOfRange(stream, off, stream.length)));
             assertEquals(0x9000, fin.sw(), "ed finish " + path);
             byte[] sig = Ed25519.signature(encodedR, fin.data());
             assertTrue(Ed25519.verify(encodedA, message, sig), "ed25519 verify " + path);

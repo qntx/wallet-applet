@@ -572,6 +572,8 @@ tasks.test {
         // the predicate self-checks inject deliberate releases; they need the sites
         // weave (faultGates / gateSweep)
         excludeTestsMatching("org.qntx.card.GateSweepPredicateTest")
+        // arms data sites that exist only in the faultGates weave (dsa agent argument)
+        excludeTestsMatching("org.qntx.card.DispatchExpectRegressionTest")
     }
     systemProperty("qntx.cap", cap.get().asFile.absolutePath)
     systemProperty("qntx.vectors", rootProject.file("spec/vectors").absolutePath)
@@ -619,6 +621,7 @@ val testReadKey by tasks.registering(Test::class) {
     filter {
         excludeTestsMatching("org.qntx.card.GateSweepTest")
         excludeTestsMatching("org.qntx.card.GateSweepPredicateTest")
+        excludeTestsMatching("org.qntx.card.DispatchExpectRegressionTest")
     }
     systemProperty("qntx.cap", cap.get().asFile.absolutePath)
     systemProperty("qntx.vectors", rootProject.file("spec/vectors").absolutePath)
@@ -680,6 +683,9 @@ val gateSweep by tasks.registering(Test::class) {
     providers.systemProperty("qntx.sweepCount").orNull?.let {
         systemProperty("qntx.sweepCount", it)
     }
+    providers.systemProperty("qntx.sweepOnly").orNull?.let {
+        systemProperty("qntx.sweepOnly", it)
+    }
     systemProperty(
         "qntx.reports",
         layout.buildDirectory
@@ -728,7 +734,7 @@ val faultGates by tasks.registering(Test::class) {
                 "Secp256k1.onCurve|Secp256k1.randomScalar|Secp256k1.mul|" +
                 "Secp256k1.inRange|Secp256k1.compare|Secp256k1.rsToDer|" +
                 "Secp256k1.derToRs|WalletApplet.process|WalletApplet.dispatch|" +
-                "WalletApplet.receiveAll|Derivation.master",
+                "WalletApplet.receiveAll|WalletApplet.inner|Derivation.master",
         )
     }
     systemProperty("qntx.cap", cap.get().asFile.absolutePath)
@@ -745,6 +751,7 @@ val faultGates by tasks.registering(Test::class) {
         includeTestsMatching("org.qntx.card.GateSweepPredicateTest")
         includeTestsMatching("org.qntx.card.DerivationFaultTest")
         includeTestsMatching("org.qntx.card.ReceiveBoundTest")
+        includeTestsMatching("org.qntx.card.DispatchExpectRegressionTest")
     }
     testLogging {
         events("failed", "passed")
@@ -855,6 +862,18 @@ pitest {
             // most proofs in this class spawn unmutated child JVMs; they cannot kill mutants
             // in the PIT parent and their child class paths are outside PIT's coverage model
             "org.qntx.card.Review5SurvivorRegressionTest",
+            // the harden5 output/record/frame proofs also drive unmutated child JVMs
+            "org.qntx.card.Bip340OutputIndependenceTest",
+            "org.qntx.card.DerivationShapeScanTest",
+            "org.qntx.card.DispatchCompletionTest",
+            "org.qntx.card.Ed25519FinishIndependenceTest",
+            "org.qntx.card.OpenOutputIndependenceTest",
+            "org.qntx.card.RecordIvIndependenceTest",
+            "org.qntx.card.ResponseAssemblyScanTest",
+            "org.qntx.card.TransactionFrameTest",
+            // arms the inner switch-selector DATA site: the PIT weave (sites, no dsa list)
+            // has no data sites, so the arm is a no-op and the test fails without mutation
+            "org.qntx.card.DispatchExpectRegressionTest",
         )
     mutators = listOf("STRONGER")
     avoidCallsTo =

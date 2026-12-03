@@ -59,11 +59,13 @@ final class Bip340 {
         if (modArith.below(ModArith.MOD_N, n, (short) 32) != Const.CHECK_OK) {
             ISOException.throwIt(ISO7816.SW_WRONG_DATA);
         }
-        // §12.2: odd y(P) negates both d₀ (mod n) and y (mod p) — the BIP-341 internal key
-        short bit = (short) (p[64] & 1);
-        // parity of a public point: the branch itself is public and allowed by §16.4
-        if (bit != 0) {
+        // §12.2: odd y(P) negates both d₀ (mod n) and y (mod p) — the BIP-341 internal key.
+        // The two operands are read and branched on independently: one fault must not complement
+        // the scalar and the point together into a consistent key the output check trusts.
+        if ((p[64] & 1) != 0) {
             modArith.negate(ModArith.MOD_N, h, (short) 0);
+        }
+        if ((p[64] & 1) != 0) {
             modArith.negate(ModArith.MOD_P, p, (short) 33);
         }
         modArith.addMod(ModArith.MOD_N, h, (short) 0, n, (short) 32, h, (short) 0);
@@ -78,9 +80,10 @@ final class Bip340 {
         }
         // BIP-340 Sign's own negation: parity of the tweaked Q = d·G, not of P. The
         // self-verify's T = c·Q' needs the even point too, so y flips with the scalar
-        bit = (short) (p[129] & 1);
-        if (bit != 0) {
+        if ((p[129] & 1) != 0) {
             modArith.negate(ModArith.MOD_N, h, (short) 0);
+        }
+        if ((p[129] & 1) != 0) {
             modArith.negate(ModArith.MOD_P, p, (short) 98);
         }
         // aux is drawn into a wiped slot and must be non-zero (§16.2 item 11, rule C)
@@ -168,25 +171,40 @@ final class Bip340 {
         Util.arrayCopy(buf, base, h, (short) 0, (short) 32);
         Util.arrayCopy(p, (short) 1, buf, (short) 0, (short) 32);
         Util.arrayCopy(h, (short) 160, buf, (short) 32, (short) 32);
+        // scalar multiplication is unchanged modulo n, so the point equation cannot see a
+        // residue plus one group order; the output s bytes are range-checked twice (§9.10)
+        if (modArith.below(ModArith.MOD_N, buf, (short) 32) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        if (modArith.below(ModArith.MOD_N, buf, (short) 32) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         // I.3: recompute e′ over the output R_x, x(Q) and the independently loaded message, then
-        // verify the s bytes that leave the card: V = s·G − e′·Q, twice
+        // verify the s bytes that leave the card: V = s·G − e′·Q, twice. Every mem.* reference
+        // is a fresh load at the point of use (design rule I.2): a handle fault on the first
+        // instance's captured local cannot move the challenge, the verify key and the output
+        // scalar to the same substituted array.
         tagged(Const.TAG_CHALLENGE);
         mem.sha256.update(buf, (short) 0, (short) 32);
-        mem.sha256.update(p, (short) 66, (short) 32);
-        mem.sha256.doFinal(h, (short) 0, (short) 32, h, (short) 64);
-        if (modArith.reduce(ModArith.MOD_N, h, (short) 64) != Const.CHECK_OK) {
+        mem.sha256.update(mem.P, (short) 66, (short) 32);
+        mem.sha256.doFinal(mem.H, (short) 0, (short) 32, mem.H, (short) 64);
+        if (modArith.reduce(ModArith.MOD_N, mem.H, (short) 64) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        modArith.negate(ModArith.MOD_N, h, (short) 64); // c′ = n − e′
-        secp.mul(h, (short) 64, p, (short) 65, n, (short) 0);
+        modArith.negate(ModArith.MOD_N, mem.H, (short) 64); // c′ = n − e′
+        secp.mul(mem.H, (short) 64, mem.P, (short) 65, mem.N, (short) 0);
         secp.wipeScalar();
-        secp.mulAdd(buf, (short) 32, n, (short) 0, p, (short) 0);
-        if (verifyPoint(p, buf) != Const.CHECK_OK) {
+        // p[0..65) held the signing R until here; a skipped or truncated verification
+        // multiplication must not leave exactly the expected output point in the compared slot
+        Bytes.wipe(mem.P, (short) 0, Const.POINT_LEN);
+        secp.mulAdd(buf, (short) 32, mem.N, (short) 0, mem.P, (short) 0);
+        if (verifyPoint(mem.P, buf) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        if (verifyPoint(p, buf) != Const.CHECK_OK) {
+        if (verifyPoint(mem.P, buf) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
+        session.markEffect(Const.INS_SIGN_BIP340);
         return (short) 64;
     }
 

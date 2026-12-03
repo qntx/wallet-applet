@@ -94,6 +94,14 @@ final class Mem {
     final AESKey kTe;
 
     final AESKey kTm;
+
+    /**
+     * The rule-K.3 transaction frame of §16.2: two 32-byte digest slots, {@code [0..32)} the
+     * pre-transaction digest of the persistent bytes outside the write set and {@code [32..64)} the
+     * post-commit recomputation.
+     */
+    final byte[] frame;
+
     final byte[] sender;
 
     Mem() {
@@ -106,6 +114,7 @@ final class Mem {
         xferMac = Signature.getInstance(Signature.ALG_AES_CMAC_128, false);
         xferMac2 = Signature.getInstance(Signature.ALG_AES_CMAC_128, false);
         burn = JCSystem.makeTransientByteArray((short) 32, JCSystem.CLEAR_ON_DESELECT);
+        frame = JCSystem.makeTransientByteArray((short) 64, JCSystem.CLEAR_ON_DESELECT);
         sha256 = MessageDigest.getInstance(MessageDigest.ALG_SHA_256, false);
         sha512 = MessageDigest.getInstance(MessageDigest.ALG_SHA_512, false);
         random = RandomData.getInstance(RandomData.ALG_KEYGENERATION);

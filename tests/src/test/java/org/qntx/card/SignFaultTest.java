@@ -304,7 +304,7 @@ final class SignFaultTest {
             assertEquals(0x9000, inner(0x33, 0, Vecs.pathEdSolana()).sw());
             assertEquals(0x9000, inner(0x33, 1, stream).sw());
             Fault.countCalls();
-            assertEquals(0x9000, inner(0x33, 2, new byte[] {9}).sw());
+            assertEquals(0x9000, inner(0x33, 2, Vecs.ed25519Finish(stream, new byte[] {9})).sw());
             int count = Fault.calls(m);
             Fault.reset();
             int first = m.endsWith("addMod") ? count - 1 : 1;
@@ -313,7 +313,7 @@ final class SignFaultTest {
                 assertEquals(0x9000, inner(0x33, 0, Vecs.pathEdSolana()).sw());
                 assertEquals(0x9000, inner(0x33, 1, stream).sw());
                 Fault.armSkip(m, i);
-                assertNoOutput(inner(0x33, 2, new byte[] {9}));
+                assertNoOutput(inner(0x33, 2, Vecs.ed25519Finish(stream, new byte[] {9})));
             }
         }
         // a fault that rewrites stored state after A was computed is caught: corrupt one
@@ -322,7 +322,7 @@ final class SignFaultTest {
             verified();
             assertEquals(0x9000, inner(0x33, 0, Vecs.pathEdSolana()).sw());
             Internals.edStreamBytes(applet())[off] ^= 1;
-            assertNoOutput(inner(0x33, 2, stream));
+            assertNoOutput(inner(0x33, 2, Vecs.ed25519Finish(new byte[0], stream)));
         }
     }
 
@@ -408,9 +408,10 @@ final class SignFaultTest {
         int equals = Fault.calls("Bytes.equal");
         resetFaults();
         assertTrue(equals >= 13, "counter/nonce equality checks not woven");
-        // 7..10 are the duplicated counter/readback/nonce equality checks; 11 is the negative
-        // public-input check, whose correct answer is FAIL.
-        for (int i = 7; i <= 10; i++) {
+        // 9..12 are the duplicated counter/readback/nonce equality checks (7-8 the K.3 frame
+        // compares of the T-EDCTR commit); 13 is the negative public-input check, whose correct
+        // answer is FAIL.
+        for (int i = 9; i <= 12; i++) {
             verified();
             Rng.fix(NONCE32);
             Fault.arm("Bytes.equal", i, Const.CHECK_FAIL);
@@ -419,7 +420,7 @@ final class SignFaultTest {
         }
         verified();
         Rng.fix(NONCE32);
-        Fault.arm("Bytes.equal", 11, Const.CHECK_OK);
+        Fault.arm("Bytes.equal", 13, Const.CHECK_OK);
         assertNoOutput(inner(0x33, 0, Vecs.pathEdSolana()));
         resetFaults();
         // constant Zr plus a zero-length counter input in r₁ must still be refused: run 2
@@ -532,8 +533,12 @@ final class SignFaultTest {
         assertEquals(0x9000, inner(0x32, 0, bip).sw());
         int isZeros = Fault.calls("Bytes.isZero");
         Fault.reset();
+        // the last isZero of the roundtrip is now the wrapBuffer post-pad zero check of §16.2
+        // item 14 — vacuous when forced true, since honest padding is genuinely zero (scan:
+        // positions 15/16 refuse 6F00, 17 passes 9000). The k = 0 fault gate of sign is the
+        // isZero before it
         verified();
-        Fault.arm("Bytes.isZero", isZeros, Const.CHECK_OK);
+        Fault.arm("Bytes.isZero", isZeros - 1, Const.CHECK_OK);
         assertNoOutput(inner(0x32, 0, bip));
         // the mod-n reduces are fault-injectable through their coded return
         for (int nth : new int[] {1, 2}) {
@@ -550,25 +555,25 @@ final class SignFaultTest {
         verified();
         assertEquals(0x9000, inner(0x33, 0, Vecs.pathEdSolana()).sw());
         Fault.countCalls();
-        assertEquals(0x9000, inner(0x33, 2, new byte[] {9}).sw());
+        assertEquals(0x9000, inner(0x33, 2, Vecs.ed25519Finish(new byte[0], new byte[] {9})).sw());
         int equals = Fault.calls("Bytes.equal");
         Fault.reset();
         for (int nth : new int[] {equals - 1, equals}) {
             verified();
             assertEquals(0x9000, inner(0x33, 0, Vecs.pathEdSolana()).sw());
             Fault.arm("Bytes.equal", nth, Const.CHECK_FAIL);
-            assertNoOutput(inner(0x33, 2, new byte[] {9}));
+            assertNoOutput(inner(0x33, 2, Vecs.ed25519Finish(new byte[0], new byte[] {9})));
         }
         // finish's two checks are Session.verified call 2 (the dispatch gate is 1) and
         // the first verifiedShadow read — different words, each faulted alone
         verified();
         assertEquals(0x9000, inner(0x33, 0, Vecs.pathEdSolana()).sw());
         Fault.arm("Session.verified", 2, Const.VERIFIED_NO);
-        assertNoOutput(inner(0x33, 2, new byte[] {9}));
+        assertNoOutput(inner(0x33, 2, Vecs.ed25519Finish(new byte[0], new byte[] {9})));
         verified();
         assertEquals(0x9000, inner(0x33, 0, Vecs.pathEdSolana()).sw());
         Fault.arm("Session.verifiedShadow", 1, Const.VERIFIED_NO);
-        assertNoOutput(inner(0x33, 2, new byte[] {9}));
+        assertNoOutput(inner(0x33, 2, Vecs.ed25519Finish(new byte[0], new byte[] {9})));
     }
 
     @Test
@@ -593,7 +598,7 @@ final class SignFaultTest {
         // was reset, not carried into the new nonce or challenge
         assertEquals(0x9000, inner(0x33, 0, Vecs.pathEdSolana()).sw());
         Fault.countCalls();
-        Response r = inner(0x33, 2, new byte[] {9});
+        Response r = inner(0x33, 2, Vecs.ed25519Finish(new byte[0], new byte[] {9}));
         assertEquals(0x9000, r.sw());
         assertEquals(
                 18,
@@ -656,14 +661,15 @@ final class SignFaultTest {
         byte[] w = Internals.words(applet());
         w[6] = 0x77;
         w[7] = 0x77;
-        assertNoOutput(inner(0x33, 2, new byte[0]));
+        assertNoOutput(inner(0x33, 2, Vecs.ed25519Finish(new byte[0], new byte[] {9})));
         for (int member : new int[] {Const.PENDING_EXPORT, Const.PENDING_IMPORT}) {
             verified();
             assertEquals(0x9000, inner(0x33, 0, Vecs.pathEdSolana()).sw());
             w = Internals.words(applet());
             w[6] = (byte) (member >> 8);
             w[7] = (byte) member;
-            assertEquals(0x6985, inner(0x33, 2, new byte[] {9}).sw());
+            assertEquals(
+                    0x6985, inner(0x33, 2, Vecs.ed25519Finish(new byte[0], new byte[] {9})).sw());
         }
     }
 }

@@ -1204,6 +1204,14 @@
           "sw": "6700"
         },
         {
+          "name": "finish-length-64",
+          "life": "LOADED",
+          "session": "verified",
+          "apdu": "330200aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "inner": true,
+          "sw": "6700"
+        },
+        {
           "name": "begin-unverified",
           "life": "LOADED",
           "session": "open",
@@ -1223,7 +1231,7 @@
           "name": "finish-unverified",
           "life": "LOADED",
           "session": "open",
-          "apdu": "330200aa",
+          "apdu": "330200aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "inner": true,
           "sw": "6982"
         },
@@ -1239,7 +1247,7 @@
           "name": "finish-no-stream",
           "life": "LOADED",
           "session": "verified",
-          "apdu": "330200aa",
+          "apdu": "330200aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "inner": true,
           "sw": "6985"
         },
@@ -1314,7 +1322,7 @@
           "name": "finish-success",
           "life": "LOADED",
           "session": "streaming",
-          "apdu": "33020044556677",
+          "apdu": "330200445566777fbab6043cc12d4a05845731ffb90a39cf0920eb765ebaf22e0e4be8c1c8a73065f7d0ec09598646a4f167ac23e5f6a4c78fb3b3d163b974ee4e1b35bfa9a501",
           "inner": true,
           "sw": "9000",
           "response": "{ed25519.S.any}"

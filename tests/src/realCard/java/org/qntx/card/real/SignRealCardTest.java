@@ -68,7 +68,10 @@ final class SignRealCardTest {
         assertEquals(0x6A86, inner(0x32, 3, new byte[64]).sw(), "SIGN_BIP340 P1");
         assertEquals(0x6A86, inner(0x33, 3, Vecs.pathEdSolana()).sw(), "ed P1 range");
         assertEquals(0x6985, inner(0x33, 1, new byte[8]).sw(), "update without a stream");
-        assertEquals(0x6985, inner(0x33, 2, new byte[8]).sw(), "finish without a stream");
+        assertEquals(
+                0x6985,
+                inner(0x33, 2, Ed25519.finishData(new byte[0], new byte[8])).sw(),
+                "finish without a stream");
         session.close();
     }
 
@@ -221,7 +224,13 @@ final class SignRealCardTest {
             assertEquals(0x9000, r.sw(), "update at " + off);
             off += len;
         }
-        Response fin = inner(0x33, 2, Arrays.copyOfRange(stream, off, stream.length));
+        Response fin =
+                inner(
+                        0x33,
+                        2,
+                        Ed25519.finishData(
+                                Arrays.copyOfRange(stream, 0, off),
+                                Arrays.copyOfRange(stream, off, stream.length)));
         assertEquals(0x9000, fin.sw(), "one-byte finish");
         byte[] sig = Ed25519.signature(encodedR, fin.data());
         assertTrue(Ed25519.verify(encodedA, exact, sig), "one-byte-finish signature");
@@ -231,7 +240,10 @@ final class SignRealCardTest {
         assertEquals(0x6985, inner(0x33, 1, new byte[] {1}).sw(), "the failed update ended it");
         assertEquals(0x9000, inner(0x33, 0, wire).sw(), "begin for the empty finish");
         assertEquals(0x6700, inner(0x33, 2, new byte[0]).sw(), "empty finish");
-        assertEquals(0x6985, inner(0x33, 2, new byte[] {1}).sw(), "the failed finish ended it");
+        assertEquals(
+                0x6985,
+                inner(0x33, 2, Ed25519.finishData(new byte[0], new byte[] {1})).sw(),
+                "the failed finish ended it");
         session.close();
     }
 
@@ -253,8 +265,8 @@ final class SignRealCardTest {
         rPoints.add(java.util.HexFormat.of().formatHex(encodedR));
         byte[] stream = Ed25519.stream(encodedR, encodedA, message);
         int off = 0;
-        while (stream.length - off > 236 || (off == 0 && chunk != 236)) {
-            int len = Math.min(chunk, stream.length - off);
+        while (stream.length - off > 172 || (off == 0 && chunk != 236)) {
+            int len = Math.min(chunk, stream.length - off - 1);
             if (len <= 0) {
                 break;
             }
@@ -263,7 +275,13 @@ final class SignRealCardTest {
             assertEquals(0, r.data().length);
             off += len;
         }
-        Response fin = inner(0x33, 2, Arrays.copyOfRange(stream, off, stream.length));
+        Response fin =
+                inner(
+                        0x33,
+                        2,
+                        Ed25519.finishData(
+                                Arrays.copyOfRange(stream, 0, off),
+                                Arrays.copyOfRange(stream, off, stream.length)));
         assertEquals(0x9000, fin.sw(), "finish");
         assertEquals(32, fin.data().length);
         byte[] sig = Ed25519.signature(encodedR, fin.data());

@@ -265,7 +265,7 @@ final class GuardMutationTest {
         Wallet wallet = Internals.wallet(applet());
         Fault.countCalls();
         wallet.change(changeBuffer(), (short) (ISO7816.OFFSET_CDATA + 3));
-        assertEquals(6, Fault.calls("State.read"), "fp, pre-seal, re-open and post-seal reads");
+        assertEquals(9, Fault.calls("State.read"), "fp, pre-seal, re-open and post-seal reads");
     }
 
     @Test
@@ -281,9 +281,10 @@ final class GuardMutationTest {
         Wallet wallet = Internals.wallet(applet());
         Fault.countCalls();
         wallet.erase();
-        assertEquals(6, Fault.calls("State.equal"), "zero read-back iterations");
+        // +2 since F15-2: the ERASE origin read-back runs twice like the members zero checks
+        assertEquals(8, Fault.calls("State.equal"), "zero read-back iterations");
         Fault.reset();
-        for (int nth = 1; nth <= 6; nth++) {
+        for (int nth = 1; nth <= 8; nth++) {
             verified();
             Wallet w = Internals.wallet(applet());
             Fault.arm("State.equal", nth, Const.CHECK_FAIL);
@@ -417,7 +418,8 @@ final class GuardMutationTest {
         assertEquals(0x6F00, inner(0x30, 0, path).sw(), "negative chain/key compare");
 
         verified();
-        Fault.arm("Session.dispatchCommand", 1, (short) 0x3001);
+        // expect() consumes occurrence 1; Derivation's independent curve read is occurrence 2
+        Fault.arm("Session.dispatchCommand", 2, (short) 0x3001);
         assertEquals(0x6F00, inner(0x30, 0, path).sw(), "independently recorded curve mismatch");
         Fault.reset();
 
@@ -537,7 +539,9 @@ final class GuardMutationTest {
         Fault.reset();
 
         loaded();
-        Fault.arm("Session.dispatchCommand", 1, (short) 0x2001);
+        // the dispatch case's expect() re-read consumes occurrence 1; checkOutput's own
+        // independent read of the dispatch record is occurrence 2
+        Fault.arm("Session.dispatchCommand", 2, (short) 0x2001);
         assertEquals(0x6F00, inner(0x20, 0, new byte[0]).sw(), "dispatch word mismatch");
         Fault.reset();
 

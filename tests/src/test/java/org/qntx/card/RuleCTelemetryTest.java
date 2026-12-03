@@ -52,7 +52,10 @@ final class RuleCTelemetryTest {
             assertEquals(0x9000, Vecs.roundtrip(card, session, 0x32, 0, 0, data).sw());
             assertEquals(8, card.digests(MessageDigest.ALG_SHA_256), "sha256 doFinal calls");
             assertEquals(1048, card.digestBytes(MessageDigest.ALG_SHA_256), "sha256 input bytes");
-            assertEquals(19, Fault.calls("Bytes.wipe"), "wipe calls");
+            assertEquals(
+                    20,
+                    Fault.calls("Bytes.wipe"),
+                    "wipe calls (incl. the verify-slot wipe of the output-independence hardening)");
         } finally {
             Fault.reset();
         }

@@ -164,13 +164,18 @@ final class SignDifferentialTest {
     /** Feeds {@code stream} in update chunks of uniform 1–236 bytes and finishes with the rest. */
     private Response feedStream(byte[] stream) throws Exception {
         int off = 0;
-        while (stream.length - off > 236) {
-            int len = 1 + Vecs.RND.nextInt(236);
+        while (stream.length - off > 172) {
+            int len = Math.min(1 + Vecs.RND.nextInt(236), stream.length - off - 1);
             Response r = inner(0x33, 1, Arrays.copyOfRange(stream, off, off + len));
             assertEquals(0x9000, r.sw(), "update at " + off);
             off += len;
         }
-        return inner(0x33, 2, Arrays.copyOfRange(stream, off, stream.length));
+        return inner(
+                0x33,
+                2,
+                Vecs.ed25519Finish(
+                        Arrays.copyOfRange(stream, 0, off),
+                        Arrays.copyOfRange(stream, off, stream.length)));
     }
 
     private void ecdsaRun() throws Exception {

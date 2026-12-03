@@ -353,15 +353,23 @@ final class TimingRealCardTest {
         byte[] encodedR = org.qntx.card.host.Wei25519Map.encode(begin.data());
         byte[] stream = org.qntx.card.host.Ed25519.stream(encodedR, encodedA, message);
         int off = 0;
-        while (stream.length - off > 236) {
-            apdu = s.wrap(0x33, 1, 0, Arrays.copyOfRange(stream, off, off + 236));
+        while (stream.length - off > 172) {
+            int len = Math.min(236, stream.length - off - 172);
+            apdu = s.wrap(0x33, 1, 0, Arrays.copyOfRange(stream, off, off + len));
             t = timedFull(apdu);
             total += t.nanos();
             s.unwrap(t.rapdu());
             sample("SIGN_ED25519 update", t.nanos());
-            off += 236;
+            off += len;
         }
-        apdu = s.wrap(0x33, 2, 0, Arrays.copyOfRange(stream, off, stream.length));
+        apdu =
+                s.wrap(
+                        0x33,
+                        2,
+                        0,
+                        org.qntx.card.host.Ed25519.finishData(
+                                Arrays.copyOfRange(stream, 0, off),
+                                Arrays.copyOfRange(stream, off, stream.length)));
         t = timedFull(apdu);
         total += t.nanos();
         Response fin = s.unwrap(t.rapdu());

@@ -92,6 +92,7 @@ final class Ecdsa {
         if (session.verifiedShadow() != Const.VERIFIED_YES) {
             ISOException.throwIt(Const.SW_FAULT);
         }
+        session.markEffect(Const.INS_SIGN_ECDSA);
         return (short) 64;
     }
 }

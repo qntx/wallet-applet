@@ -16,7 +16,7 @@ import javacardx.crypto.Cipher;
 /**
  * The §8 secure session: OPEN (§8.1), the command/response records (§8.3–8.4), teardown (§8.5) and
  * the coded session flags (§16.2 item 1). All state is transient: four AES keys in {@code
- * CLEAR_ON_DESELECT} objects, the five record engines re-armed per session and one {@code byte[20]}
+ * CLEAR_ON_DESELECT} objects, the five record engines re-armed per session and one {@code byte[26]}
  * holding the ten 16-bit words {@code open}, {@code verified}, {@code ctr}, {@code pending}, {@code
  * waited} (the plain WAIT counter of §9.15, the only uncoded word), {@code verifiedShadow}, {@code
  * pendingExportShadow}, {@code rxAuth}, {@code rxLen} and the dispatch {@code INS ‖ P1} record —
@@ -36,6 +36,14 @@ final class Session {
     private static final short O_RX_AUTH = 14;
     private static final short O_RX_LEN = 16;
     private static final short O_CMD = 18;
+
+    private static final short O_DISPATCH = 20;
+
+    /** The outer response length {@link #open} commits to, for the transmission check. */
+    private static final short O_OUTLEN = 22;
+
+    /** The handler-completion word of §16.2 item 14: {@code EFFECT_DONE ^ INS} or cleared. */
+    private static final short O_EFFECT = 24;
 
     /**
      * {@link Mem#W} record layout (below {@link Mem#W_DER}): independent counter loads, IV seed/IV,
@@ -73,6 +81,18 @@ final class Session {
 
     /** {@link Mem#P} slot of {@link #open}: the host ephemeral. */
     private static final short P_HOST = 0;
+
+    /**
+     * {@link Mem#P} record-check slots: the first plaintext/ciphertext block, its independent
+     * corrected copy, the second IV seed/IV and the single-block check ciphertext (§8.3–8.4). They
+     * are dead command scratch by the time a record is unwrapped or wrapped.
+     */
+    private static final short P_C1 = 0;
+
+    private static final short P_P1 = 16;
+    private static final short P_IVSEED = 32;
+    private static final short P_IV2 = 48;
+    private static final short P_CHECK = 64;
 
     /** {@link Mem#N} slots of {@link #open}: scalar x and the independent cardEph point. */
     private static final short N_X = 0;
@@ -123,7 +143,7 @@ final class Session {
         cm2 = Signature.getInstance(Signature.ALG_AES_CMAC_128, false);
         rm = Signature.getInstance(Signature.ALG_AES_CMAC_128, false);
         rm2 = Signature.getInstance(Signature.ALG_AES_CMAC_128, false);
-        words = JCSystem.makeTransientByteArray((short) 20, JCSystem.CLEAR_ON_DESELECT);
+        words = JCSystem.makeTransientByteArray((short) 26, JCSystem.CLEAR_ON_DESELECT);
     }
 
     private static AESKey aesKey() {
@@ -243,6 +263,8 @@ final class Session {
         setWord(O_OPEN, Const.SESSION_OPEN);
         state.cert(buf, (short) (Const.POINT_LEN + 64));
         checkOpen(buf, (short) 226);
+        // the transmission boundary compares the length it sends with this word (§16.2 item 14)
+        setWord(O_OUTLEN, (short) ((short) 226 ^ Const.OUT_MARK));
         return 226;
     }
 
@@ -317,13 +339,29 @@ final class Session {
         if (t2 != Const.CHECK_OK) {
             tearThrow(ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
         }
-        // IV = AES(K_ce, 0x01 ‖ 0¹³ ‖ u16(ctr)): one CBC block with a zero IV; ceDec
+        // IV₁ = AES(K_ce, 0x01 ‖ 0¹³ ‖ u16(ctr)): one CBC block with a zero IV; ceDec
         // runs zero-IV too, so the first plaintext block is corrected by xoring the IV
+        byte[] p = mem.P;
+        Util.arrayCopyNonAtomic(buf, ISO7816.OFFSET_CDATA, p, P_C1, (short) 16);
         initIv(w, (byte) 0x01);
         ceEnc.doFinal(w, W_IVSEED, (short) 16, w, W_IV);
         ceDec.doFinal(buf, ISO7816.OFFSET_CDATA, ctLen, buf, ISO7816.OFFSET_CDATA);
         for (short i = 15; i >= 0; i--) {
             buf[(short) (ISO7816.OFFSET_CDATA + i)] ^= w[(short) (W_IV + i)];
+        }
+        // §8.3 C1: independently reload the counter, correct the first plaintext block with
+        // IV₂ and re-encrypt that one block; it must reproduce the public ciphertext block.
+        Util.arrayCopyNonAtomic(buf, ISO7816.OFFSET_CDATA, p, P_P1, (short) 16);
+        p[P_IVSEED] = (byte) 0x01;
+        Util.arrayFillNonAtomic(p, (short) (P_IVSEED + 1), (short) 13, (byte) 0);
+        Util.setShort(p, (short) (P_IVSEED + 14), getWord(O_CTR));
+        ceEnc.doFinal(p, P_IVSEED, (short) 16, p, P_IV2);
+        for (short i = 15; i >= 0; i--) {
+            p[(short) (P_P1 + i)] ^= p[(short) (P_IV2 + i)];
+        }
+        ceEnc.doFinal(p, P_P1, (short) 16, p, P_CHECK);
+        if (Bytes.equalCopy(p, P_CHECK, p, P_C1, (short) 16) != Const.CHECK_OK) {
+            tearThrow(ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
         }
         short plen = Bytes.unpad(buf, ISO7816.OFFSET_CDATA, ctLen);
         if (plen < 0) {
@@ -358,13 +396,23 @@ final class Session {
      * every buffer byte past the R-APDU — the decrypted record's plaintext and M2 padding at {@code
      * OFFSET_CDATA} must not survive the command (§16.3 item 3). Returns the R-APDU length.
      */
-    short wrap(APDU apdu, short dataLen, short sw) {
-        return wrapBuffer(apdu.getBuffer(), dataLen, sw);
+    short wrap(APDU apdu, short dataLen, short sw, short expected) {
+        return wrapBuffer(apdu.getBuffer(), dataLen, sw, expected);
     }
 
     /** The record wrap of {@link #wrap(APDU, short, short)}, direct on a plaintext buffer. */
-    short wrapBuffer(byte[] buf, short dataLen, short sw) {
+    short wrapBuffer(byte[] buf, short dataLen, short sw, short expected) {
         byte[] w = mem.W;
+        // §16.2 item 10, at the point of use: a successful plaintext is exactly the length the
+        // dispatch record's command produces, and a refusal carries no data at all — the
+        // dispatcher evaluates the same expectation independently before this call
+        if (sw == ISO7816.SW_NO_ERROR) {
+            if (dataLen != expected) {
+                ISOException.throwIt(Const.SW_FAULT);
+            }
+        } else if (dataLen != 0) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         Util.setShort(buf, dataLen, sw);
         // the padded length is recomputed independently and bounded (§16.2 item 10)
         short plen = Bytes.pad(buf, (short) 0, (short) (dataLen + 2));
@@ -372,16 +420,48 @@ final class Session {
         if (plen != plen2 || plen > 192) {
             ISOException.throwIt(Const.SW_FAULT);
         }
+        // §16.2 item 14, rule I at the record layer: the padding is re-checked from the
+        // dispatch-recorded expected length, independent of dataLen — the SW bytes sit exactly
+        // at e, the 0x80 marker at e + 2 and only zeros follow up to the padded length
+        // recomputed from e. For an error response e = 0, the refusal carrying no plaintext
+        short e = expected;
+        if (buf[e] != (byte) (sw >>> 8) || buf[(short) (e + 1)] != (byte) sw) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        if (buf[(short) (e + 2)] != (byte) 0x80) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        short ep = (short) ((((short) (e + 2) >> 4) + 1) << 4);
+        if (Bytes.isZero(buf, (short) (e + 3), (short) (ep - (short) (e + 3))) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         // zero-IV CBC over the first-block-xored plaintext is CBC with the IV of §8.4
+        byte[] p = mem.P;
+        Util.arrayCopyNonAtomic(buf, (short) 0, p, P_P1, (short) 16);
         initIv(w, (byte) 0x02);
         reEnc.doFinal(w, W_IVSEED, (short) 16, w, W_IV);
         for (short i = 15; i >= 0; i--) {
             buf[i] ^= w[(short) (W_IV + i)];
         }
+        // §8.4 R1: independently reload the counter, build IV₂ in its own slot, correct the
+        // saved first plaintext block and re-encrypt that one block for comparison below.
+        p[P_IVSEED] = (byte) 0x02;
+        Util.arrayFillNonAtomic(p, (short) (P_IVSEED + 1), (short) 13, (byte) 0);
+        Util.setShort(p, (short) (P_IVSEED + 14), getWord(O_CTR));
+        reEnc2.doFinal(p, P_IVSEED, (short) 16, p, P_IV2);
+        for (short i = 15; i >= 0; i--) {
+            p[(short) (P_P1 + i)] ^= p[(short) (P_IV2 + i)];
+        }
         Util.arrayFillNonAtomic(w, W_CT, plen, (byte) 0xA5);
         reEnc.doFinal(buf, (short) 0, plen, w, W_CT);
         reEnc2.doFinal(buf, (short) 0, plen, buf, (short) 0);
         if (Bytes.equalCopy(w, W_CT, buf, (short) 0, plen) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        // reEnc2 is zero-IV CBC, so each complete single-block doFinal is an independent
+        // encryption; the public first ciphertext block is compared with equalCopy.
+        reEnc2.doFinal(p, P_P1, (short) 16, p, P_CHECK);
+        if (Bytes.equalCopy(p, P_CHECK, buf, (short) 0, (short) 16) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         Util.setShort(w, W_CTR1, getWord(O_CTR));
@@ -400,6 +480,8 @@ final class Session {
         Util.arrayCopyNonAtomic(w, W_TAG1, buf, plen, (short) 8);
         short used = (short) (plen + 8);
         Bytes.wipe(buf, used, (short) (buf.length - used));
+        // §16.2 item 14: the transmission boundary compares the length it sends with this word
+        setWord(O_OUTLEN, (short) (used ^ Const.OUT_MARK));
         return used;
     }
 
@@ -466,6 +548,10 @@ final class Session {
         // length that clearRx leaves while the session stays open
         setWord(O_RX_LEN, (short) 0);
         setWord(O_CMD, (short) 0);
+        setWord(O_DISPATCH, (short) 0);
+        // O_OUTLEN is not cleared here: a response record committed before an inner 6F00's
+        // teardown must still match at the transmission check; process() clears it on entry
+        setWord(O_EFFECT, (short) 0);
     }
 
     /** Coded read of {@code verified}: {@code 0x0000} is the safe cleared state (§16.2 item 1). */
@@ -560,6 +646,7 @@ final class Session {
      * every outcome except a successful {@code SIGN_ED25519} {@code P1 = 0x01}.
      */
     void endDispatch(short pending, byte ins, byte p1, short sw) {
+        setWord(O_DISPATCH, Const.DISPATCH_DONE);
         if (pending == 0) {
             return;
         }
@@ -571,6 +658,54 @@ final class Session {
     /** The dispatch-time {@code INS ‖ P1} record written before any response assembly. */
     short dispatchCommand() {
         return getWord(O_CMD);
+    }
+
+    /**
+     * Invalidate the dispatch-completion word before the dispatch invoke (§16.2 item 10): only
+     * {@link #endDispatch} writes {@code DISPATCH_DONE} again, so a dispatch invoke that never ran
+     * leaves a non-member here.
+     */
+    void armDispatch() {
+        setWord(O_DISPATCH, (short) 0);
+        setWord(O_EFFECT, (short) 0);
+    }
+
+    /**
+     * The handler-completion write of §16.2 item 14: the last statement of every inner handler,
+     * after its effect read-backs. A skipped or bypassed handler never runs it, a skipped write
+     * leaves the armed zero and a wrong branch leaves another command's value — all rejected by
+     * {@code checkOutput}.
+     */
+    void markEffect(byte ins) {
+        setWord(O_EFFECT, (short) (Const.EFFECT_DONE ^ (short) (ins & 0xFF)));
+    }
+
+    /** The raw handler-completion word; the caller compares it with {@code EFFECT_DONE ^ INS}. */
+    short effect() {
+        return getWord(O_EFFECT);
+    }
+
+    /**
+     * The outer response-length commit of §16.2 item 14: {@code len ^ OUT_MARK}, so the cleared
+     * word never matches and a stale length of a different command does not either.
+     */
+    void setOuterLen(short len) {
+        setWord(O_OUTLEN, (short) (len ^ Const.OUT_MARK));
+    }
+
+    /**
+     * The outer response length a handler committed to ({@code 0}: none). Read and cleared by
+     * {@code WalletApplet.process} at the transmission boundary, cleared again at its start.
+     */
+    short takeOuterLen() {
+        short v = getWord(O_OUTLEN);
+        setWord(O_OUTLEN, (short) 0);
+        return v;
+    }
+
+    /** The raw dispatch-completion word; the caller compares it with {@code DISPATCH_DONE}. */
+    short dispatchState() {
+        return getWord(O_DISPATCH);
     }
 
     /**

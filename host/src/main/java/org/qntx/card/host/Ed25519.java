@@ -23,6 +23,21 @@ public final class Ed25519 {
         return out;
     }
 
+    /**
+     * The finish-chunk encoder of design §16 (spec §9.11): the last data chunk of {@code
+     * SIGN_ED25519 P1=0x02} is {@code chunk ‖ d} with {@code d = SHA-512(stream)} over the whole
+     * challenge stream {@code encode(R) ‖ encode(A) ‖ M} exactly as the host streamed it. The card
+     * re-hashes its stream over {@code chunk} and refuses {@code 6F00} on any mismatch, so a fault
+     * in the streamed absorption can no longer sign for a message the host never sent.
+     */
+    public static byte[] finishData(byte[] stream, byte[] lastChunk) {
+        byte[] d = Crypto.sha512(stream);
+        byte[] out = new byte[lastChunk.length + 64];
+        System.arraycopy(lastChunk, 0, out, 0, lastChunk.length);
+        System.arraycopy(d, 0, out, lastChunk.length, 64);
+        return out;
+    }
+
     /** The RFC 8032 signature {@code encode(R) ‖ le32(S)} of the two card outputs (§12.3). */
     public static byte[] signature(byte[] encodedR, byte[] sLe32) {
         byte[] out = new byte[encodedR.length + sLe32.length];

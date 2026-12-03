@@ -177,20 +177,21 @@ final class FaultMutantTest {
     @Test
     void forcedMatchPairHitsTheFingerprintGate() throws Exception {
         // both matches forced (one arm per key): match call 1 via its own arm, match call 2
-        // via its CMAC compare — equal calls 1-2 are the session tag dual check, so the
-        // second match's compare is equal call 4; the decrypted garbage seed then fails
+        // via its CMAC compare — equal calls 1-2 are the session tag dual check, 3-4 the K.3
+        // frame compares of the T-FAIL commit, so the second match's compare is equal call 6;
+        // the decrypted garbage seed then fails
         // the fingerprint check
         loaded();
         Fault.countCalls();
         Fault.arm("Wallet.match", 1, Const.CHECK_OK);
-        Fault.arm("Bytes.equal", 4, Const.CHECK_OK);
+        Fault.arm("Bytes.equal", 6, Const.CHECK_OK);
         assertEquals(0x6F00, verify(Vecs.accessHashWrong()).sw());
         assertEquals(1, fails(), "the failure was committed before the comparison");
 
         // even one forced fingerprint evaluation leaves the second one to catch it
         loaded();
         Fault.arm("Wallet.match", 1, Const.CHECK_OK);
-        Fault.arm("Bytes.equal", 4, Const.CHECK_OK);
+        Fault.arm("Bytes.equal", 6, Const.CHECK_OK);
         Fault.arm("Wallet.seedFingerprint", 1, Const.CHECK_OK);
         assertEquals(0x6F00, verify(Vecs.accessHashWrong()).sw());
         assertEquals(1, fails());
@@ -998,7 +999,7 @@ final class FaultMutantTest {
         // walletInfo = pubkey(33) ‖ origin(1) ‖ c(1) ‖ ID(A)
         assertArrayEquals(Vecs.symbol("id.self", c, a), Arrays.copyOfRange(r.data(), 35, 51));
         assertEquals(
-                5,
+                11,
                 card.resets(javacard.security.MessageDigest.ALG_SHA_256),
                 "identity id + wrap fingerprints");
         assertEquals(
@@ -1017,9 +1018,9 @@ final class FaultMutantTest {
         Response r = verify(Vecs.accessHash());
         assertEquals(0x9000, r.sw());
         assertEquals(
-                3,
+                9,
                 card.resets(javacard.security.MessageDigest.ALG_SHA_256),
-                "unwrap + fingerprint");
+                "unwrap + fingerprint + K.3 frame digests");
     }
 
     @Test

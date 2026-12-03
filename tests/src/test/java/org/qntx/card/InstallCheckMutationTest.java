@@ -106,17 +106,20 @@ final class InstallCheckMutationTest {
     void blankImportForcedComparesAreCaught() throws Exception {
         int equals = calls("Bytes.equal");
         int zeros = calls("Bytes.isZero");
-        assertEquals(23, equals, "Bytes.equal calls per blank IMPORT P1=1");
-        assertEquals(4, zeros, "Bytes.isZero calls per blank IMPORT P1=1");
+        assertEquals(29, equals, "Bytes.equal calls per blank IMPORT P1=1");
+        // +1 since F15-3: the wrapBuffer post-pad zero check of §16.2 item 14
+        assertEquals(6, zeros, "Bytes.isZero calls per blank IMPORT P1=1");
         // the literal SW per armed occurrence: a removed or short-circuited guard shifts its
         // index's status, and every faulting refusal leaves the target BLANK while every
         // passing one installs — the compare the guard belongs to decides which (§16.2 item 4)
         int[] equalSw = {
             0, 0x6F00, 0x6F00, 0x6A80, 0x6F00, 0x6A80, 0x9000, 0x6A80, 0x6A80, 0x9000, 0x6F00,
             0x6F00, 0x6F00, 0x6F00, 0x6F00, 0x6F00, 0x6F00, 0x6F00, 0x6F00, 0x6F00, 0x6F00, 0x6F00,
-            0x6F00, 0x6F00
+            0x6F00, 0x6F00, 0x6F00, 0x6F00, 0x6F00, 0x6F00, 0x6F00, 0x6F00
         };
-        int[] zeroSw = {0, 0x9000, 0x6F00, 0x9000, 0x9000};
+        // position 6 is the wrapBuffer post-pad zero check of §16.2 item 14 — a corrupted
+        // (non-codeword) result fails its != CHECK_OK comparison like every other guard
+        int[] zeroSw = {0, 0x9000, 0x6F00, 0x6F00, 0x9000, 0x9000, 0x6F00};
         for (int i = 1; i <= equals; i++) {
             Object[] f = pendingImport();
             int status;
@@ -129,13 +132,15 @@ final class InstallCheckMutationTest {
             assertEquals(
                     equalSw[i], status, "Bytes.equal " + i + ": " + Integer.toHexString(status));
             boolean installed = lifeOf((Card) f[0]) != Const.LIFE_BLANK;
-            if (i <= 16) {
+            if (i <= 21) {
                 assertEquals(
                         status == 0x9000,
                         installed,
                         "Bytes.equal " + i + ": BLANK exactly when refused");
             } else {
-                // occurrences 17–23 are the K.2/WalletInfo instances after T-INSTALL commit:
+                // occurrence 17 is the pre-commit K.3 frameCheck (refuses before the commit); 18–25
+                // are the post-commit frame check and K.2/WalletInfo instances after T-INSTALL
+                // commit:
                 // they still refuse the response, but cannot undo the committed install
                 org.junit.jupiter.api.Assertions.assertTrue(
                         installed, "Bytes.equal " + i + ": post-commit install remains LOADED");
@@ -152,10 +157,19 @@ final class InstallCheckMutationTest {
             }
             assertEquals(
                     zeroSw[i], status, "Bytes.isZero " + i + ": " + Integer.toHexString(status));
-            assertEquals(
-                    status == 0x9000,
-                    lifeOf((Card) f[0]) != Const.LIFE_BLANK,
-                    "Bytes.isZero " + i + ": BLANK exactly when refused");
+            if (i <= 5) {
+                assertEquals(
+                        status == 0x9000,
+                        lifeOf((Card) f[0]) != Const.LIFE_BLANK,
+                        "Bytes.isZero " + i + ": BLANK exactly when refused");
+            } else {
+                // position 6 is the wrapBuffer post-pad zero check — it runs after T-INSTALL
+                // committed: the refusal cannot undo the install, like the post-commit frame
+                // and K.2 positions of the equal scan above
+                org.junit.jupiter.api.Assertions.assertTrue(
+                        lifeOf((Card) f[0]) != Const.LIFE_BLANK,
+                        "Bytes.isZero " + i + ": post-commit install remains LOADED");
+            }
         }
     }
 
@@ -274,7 +288,7 @@ final class InstallCheckMutationTest {
     void wrapCheckReSetEncCatchesStaleProductionKeys() throws Exception {
         byte[] create = createData();
         int kdfs = kdfCalls(create);
-        assertEquals(3, kdfs, "kdf108 calls per CREATE");
+        assertEquals(4, kdfs, "kdf108 calls per CREATE");
         Card card = Vecs.blankSelf();
         org.qntx.card.host.Session session = Vecs.open(card);
         byte[] before = Internals.stateArray(card.applet(Spec.WALLET_AID)).clone();

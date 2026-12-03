@@ -185,7 +185,7 @@ final class SignVectorTest {
     private Response feedStream(byte[] stream, int... sizes) throws Exception {
         int off = 0;
         int i = 0;
-        while (stream.length - off > 236 || i < sizes.length) {
+        while (stream.length - off > 172 || i < sizes.length) {
             int len = Math.min(i < sizes.length ? sizes[i++] : 236, stream.length - off - 1);
             if (len == 0) {
                 continue;
@@ -195,7 +195,12 @@ final class SignVectorTest {
             assertEquals(0, r.data().length);
             off += len;
         }
-        return inner(0x33, 2, Arrays.copyOfRange(stream, off, stream.length));
+        return inner(
+                0x33,
+                2,
+                Vecs.ed25519Finish(
+                        Arrays.copyOfRange(stream, 0, off),
+                        Arrays.copyOfRange(stream, off, stream.length)));
     }
 
     @Test
@@ -249,7 +254,13 @@ final class SignVectorTest {
                     inner(0x33, 1, Arrays.copyOfRange(stream, off, off + 1)).sw(),
                     "byte " + off);
         }
-        Response fin = inner(0x33, 2, Arrays.copyOfRange(stream, stream.length - 1, stream.length));
+        Response fin =
+                inner(
+                        0x33,
+                        2,
+                        Vecs.ed25519Finish(
+                                Arrays.copyOfRange(stream, 0, stream.length - 1),
+                                Arrays.copyOfRange(stream, stream.length - 1, stream.length)));
         assertEquals(0x9000, fin.sw());
         assertArrayEquals(Vecs.hex(c, "s"), fin.data());
     }

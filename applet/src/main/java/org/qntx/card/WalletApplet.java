@@ -39,6 +39,7 @@ public final class WalletApplet extends Applet {
         wei = new Wei25519(mem);
         identity = new Identity(mem, state, secp);
         session = new Session(mem, state, secp, identity);
+        identity.bind(session);
         derivation = new Derivation(mem, state, session, secp, wei, modArith);
         ecdsa = new Ecdsa(mem, session, derivation, secp);
         bip340 = new Bip340(mem, session, derivation, secp, modArith);
@@ -97,9 +98,16 @@ public final class WalletApplet extends Applet {
      */
     public void process(APDU apdu) {
         if (selectingApplet()) {
+            // §16.2 item 14: the selection path is a SELECT or a fault — a forced selectingApplet
+            // on any other APDU must not return the empty 9000 the JCRE answers a bare return
+            byte[] hdr = apdu.getBuffer();
+            if (hdr[ISO7816.OFFSET_CLA] != 0x00 || hdr[ISO7816.OFFSET_INS] != (byte) 0xA4) {
+                ISOException.throwIt(Const.SW_FAULT);
+            }
             return;
         }
         short len;
+        session.takeOuterLen();
         try {
             len = dispatch(apdu);
         } catch (ISOException e) {
@@ -118,6 +126,18 @@ public final class WalletApplet extends Applet {
             return;
         }
         mem.wipeScratch();
+        // §16.2 item 14: every outer handler commits its response length encoded with OUT_MARK
+        // from inside the handler — OPEN in Session.open, the response record in wrapBuffer,
+        // GET_IDENTITY and PERSONALIZE in theirs — independent of the dispatcher's return value;
+        // the response has overwritten the INS byte, so the header cannot be re-read here. A
+        // skipped dispatch or a skipped commit leaves the cleared or a stale word, neither of
+        // which matches len ^ OUT_MARK
+        short committed = session.takeOuterLen();
+        if (committed != (short) (len ^ Const.OUT_MARK)) {
+            wipeBuffer(apdu);
+            session.teardown();
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         apdu.setOutgoingAndSend((short) 0, len);
     }
 
@@ -238,6 +258,7 @@ public final class WalletApplet extends Applet {
         if (session.rxAuth() != Const.RECORD_OK || session.rxLen() != plain) {
             ISOException.throwIt(Const.SW_FAULT);
         }
+        session.armDispatch();
         try {
             if (plain < 3) {
                 ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
@@ -255,7 +276,30 @@ public final class WalletApplet extends Applet {
             sw = Const.SW_FAULT;
             dataLen = 0;
         }
-        short len = session.wrap(apdu, dataLen, sw);
+        // §16.2 item 10: a successful response is wrapped only when inner dispatch ran to its
+        // finally — a skipped or short-circuited invoke leaves the completion word non-member.
+        // Evaluated twice so one skipped comparison cannot wrap the stale plaintext as a success
+        if (sw == ISO7816.SW_NO_ERROR && session.dispatchState() != Const.DISPATCH_DONE) {
+            sw = Const.SW_FAULT;
+            dataLen = 0;
+        }
+        if (sw == ISO7816.SW_NO_ERROR && session.dispatchState() != Const.DISPATCH_DONE) {
+            sw = Const.SW_FAULT;
+            dataLen = 0;
+        }
+        // §16.2 item 10: the response-length check of the dispatcher is evaluated a second time
+        // at the point of use, from the dispatch record — a faulted dispatch return value cannot
+        // shorten or stretch the successful plaintext the wrap then encrypts
+        short expected = 0;
+        if (sw == ISO7816.SW_NO_ERROR) {
+            short recorded = session.dispatchCommand();
+            expected = expectedOutputLen((byte) (recorded >>> 8), (byte) recorded);
+            if (dataLen != expected) {
+                sw = Const.SW_FAULT;
+                dataLen = 0;
+            }
+        }
+        short len = session.wrap(apdu, dataLen, sw, expected);
         session.afterResponse(sw);
         return len;
     }
@@ -301,55 +345,82 @@ public final class WalletApplet extends Applet {
             short out = 0;
             switch (ins) {
                 case Const.INS_STATUS:
+                    expect(Const.INS_STATUS, (byte) -1);
                     out = wallet.status(buf, (short) 0);
                     break;
                 case Const.INS_CREATE:
+                    expect(Const.INS_CREATE, (byte) -1);
                     out = wallet.create(buf, p1, dataOff, dataLen);
                     break;
                 case Const.INS_VERIFY:
+                    expect(Const.INS_VERIFY, (byte) -1);
                     out = wallet.verify(buf, dataOff);
                     break;
                 case Const.INS_CHANGE:
+                    expect(Const.INS_CHANGE, (byte) -1);
                     wallet.change(buf, dataOff);
                     break;
                 case Const.INS_ERASE:
+                    expect(Const.INS_ERASE, (byte) -1);
                     wallet.erase();
                     break;
                 case Const.INS_WAIT:
+                    expect(Const.INS_WAIT, (byte) -1);
                     wallet.waitUnit();
                     break;
                 case Const.INS_PUBLIC_KEY:
+                    expect(Const.INS_PUBLIC_KEY, (byte) -1);
                     out = derivation.publicKey(buf, p1, dataOff, dataLen);
                     break;
                 case Const.INS_SIGN_ECDSA:
+                    expect(Const.INS_SIGN_ECDSA, (byte) -1);
                     out = ecdsa.sign(buf, dataOff);
                     break;
                 case Const.INS_SIGN_BIP340:
+                    expect(Const.INS_SIGN_BIP340, (byte) -1);
                     out = bip340.sign(buf, dataOff);
                     break;
                 case Const.INS_OFFER:
+                    expect(Const.INS_OFFER, (byte) -1);
                     out = transfer.offer(buf);
                     break;
                 case Const.INS_EXPORT:
-                    out = p1 == 0 ? transfer.export0(buf, dataOff) : transfer.export1(buf, dataOff);
+                    expect(Const.INS_EXPORT, (byte) -1);
+                    if (p1 == 0) {
+                        expect(Const.INS_EXPORT, (byte) 0);
+                        out = transfer.export0(buf, dataOff);
+                    } else {
+                        expect(Const.INS_EXPORT, (byte) 1);
+                        out = transfer.export1(buf, dataOff);
+                    }
                     break;
                 case Const.INS_IMPORT:
-                    out =
-                            p1 == 0
-                                    ? transfer.import0(buf, dataOff)
-                                    : transfer.import1(buf, dataOff, dataLen);
+                    expect(Const.INS_IMPORT, (byte) -1);
+                    if (p1 == 0) {
+                        expect(Const.INS_IMPORT, (byte) 0);
+                        out = transfer.import0(buf, dataOff);
+                    } else {
+                        expect(Const.INS_IMPORT, (byte) 1);
+                        out = transfer.import1(buf, dataOff, dataLen);
+                    }
                     break;
                 case Const.INS_SIGN_ED25519:
+                    expect(Const.INS_SIGN_ED25519, (byte) -1);
                     // §9.11 streams the message; checkLength already bounded dataLen per P1
                     if (p1 == 0) {
+                        expect(Const.INS_SIGN_ED25519, (byte) 0);
                         out = ed25519.begin(buf, dataOff);
                     } else if (p1 == 1) {
+                        expect(Const.INS_SIGN_ED25519, (byte) 1);
                         out = ed25519.update(buf, dataOff, dataLen);
                     } else {
+                        expect(Const.INS_SIGN_ED25519, (byte) 2);
                         out = ed25519.finish(buf, dataOff, dataLen);
                     }
                     break;
                 default:
+                    // a selector value matching no case is a detected fault, not an empty 9000
+                    ISOException.throwIt(Const.SW_FAULT);
                     break;
             }
             checkOutput(ins, p1, buf, out);
@@ -380,6 +451,12 @@ public final class WalletApplet extends Applet {
         }
         byte rins = (byte) (recorded >>> 8);
         byte rp1 = (byte) recorded;
+        // §16.2 item 14: the handler must have run to its last statement — a skipped or
+        // bypassed handler, a skipped completion write or a wrong branch leaves the armed or a
+        // stale value in the completion word
+        if (session.effect() != (short) (Const.EFFECT_DONE ^ (short) (rins & 0xFF))) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         if (len != expectedOutputLen(rins, rp1)) {
             ISOException.throwIt(Const.SW_FAULT);
         }
@@ -392,6 +469,22 @@ public final class WalletApplet extends Applet {
                 return;
             default:
                 return;
+        }
+    }
+
+    /**
+     * The handler a dispatch branch is about to run must be the command the dispatch record names
+     * (§16.2 item 14): a single fault on the switch selector or a {@code P1} branch otherwise runs
+     * another handler whose response has the same length — OFFER for EXPORT {@code P1 = 0x00}.
+     * {@code p1} is {@code -1} where the branch does not depend on it.
+     */
+    private void expect(byte ins, byte p1) {
+        short recorded = session.dispatchCommand();
+        if ((byte) (recorded >>> 8) != ins) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        if (p1 != (byte) -1 && (byte) recorded != p1) {
+            ISOException.throwIt(Const.SW_FAULT);
         }
     }
 
@@ -526,7 +619,12 @@ public final class WalletApplet extends Applet {
                     if (dataLen != (short) (1 + (buf[dataOff] & 0xFF) * 4)) {
                         ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
                     }
-                } else if (dataLen < 1) {
+                } else if (p1 == 1) {
+                    if (dataLen < 1) {
+                        ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+                    }
+                } else if (dataLen < 65) {
+                    // finish carries chunk(1..172) ‖ d(64), so Lc is 65..236 (design §16)
                     ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
                 }
                 // no upper bound to check: §8.3 (Lc ≤ 248) bounds a record's data at

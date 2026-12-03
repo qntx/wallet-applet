@@ -401,6 +401,8 @@ return the outer status in clear with no data.
 3. `Lc < 24`, or `Lc − 8` not a multiple of 16: `6982`.
 4. Recompute `tag` with the current `ctr` and compare in constant time; mismatch: `6982`.
 5. Decrypt; `unM2` fails: `6982`.
+   The IV and the first-block correction are recomputed independently and checked against the
+   first ciphertext block before `unM2` and before the command is used.
 6. `|plain| < 3`: inner status `6700`.
 7. Dispatch the inner command (§9.2).
 
@@ -416,8 +418,9 @@ tag   = CMAC(K_rm, u16(ctr) ‖ ct)[0..8)
 R-APDU = ct ‖ tag ‖ 90 00
 ```
 
-After sending the response both sides set `ctr ← ctr + 1`. When the response just sent carried
-`ctr = 0xFFFF`, the card tears the session down. The host MUST check the outer status, verify
+The IV and the first-block correction are recomputed independently and checked against the first
+ciphertext block before any response byte is output. After sending the response both sides set
+`ctr ← ctr + 1`. When the response just sent carried `ctr = 0xFFFF`, the card tears the session down. The host MUST check the outer status, verify
 `tag` in constant time before decrypting, check `unM2`, and abandon the session on any failure.
 The inner status word is the result of the command.
 
@@ -528,7 +531,7 @@ check at that position). The command sections give the effects.
 | `SIGN_BIP340` | `LOADED` | `00 00` | `65 + 4d` | required | — | `d ∈ [1, 5]`; every index before the last two hardened; every child valid; `int(tweak) < n`; tweaked key ≠ 0 |
 | `SIGN_ED25519` begin | `LOADED` | `P1 ∈ {00, 01, 02}`, `P2 = 00` | `1 + 4d` | required | `edCounter ≠ 0xFFFFFFFF` | `d ∈ [1, 5]`; every index before the last two hardened; all indices hardened |
 | `SIGN_ED25519` update | `LOADED` | as above | 1–236 | required | active stream | — |
-| `SIGN_ED25519` finish | `LOADED` | as above | 1–236 | required | active stream | — |
+| `SIGN_ED25519` finish | `LOADED` | as above | 65–236 | required | active stream | — |
 | `OFFER` | `BLANK`, `LOADED` | `00 00` | 0 | — | — | — |
 | `EXPORT` `P1 = 00` | `LOADED` | `P1 ∈ {00, 01}`, `P2 = 00` | 226 | required | — | `cert_T` under `caKey`; `A_T ≠ A`; `ID(A_T)` in `members`; `A_T` decompresses; `LK_T[0] = 04` and `sig_T`; `LK_T` a valid point |
 | `EXPORT` `P1 = 01` | `LOADED` | as above | 32 | required | pending export | — |
@@ -657,11 +660,18 @@ tweaked key returns `6A80`. Response: `R_x(32) ‖ s(32)` (§12.2).
 | --- | --- | --- | --- |
 | `0x00` | begin | `path` (ed25519) | `W(R)(64)` |
 | `0x01` | update | `chunk`, 1–236 bytes | empty |
-| `0x02` | finish | `chunk`, 1–236 bytes | `le32(S)(32)` |
+| `0x02` | finish | `chunk(1–172) ‖ d(64)` | `le32(S)(32)` |
 
 Requires verified. `P1 ∉ {0x00, 0x01, 0x02}` returns `6A86`. `update` and `finish` without an
-active stream return `6985`. An empty `update` or `finish` returns `6700`; the stream is at
-least 64 bytes long, so its last chunk is always sent with `finish`. `begin` with
+active stream return `6985`. An empty `update` or a `finish` shorter than 65 bytes returns
+`6700`; the stream is at
+least 64 bytes long, so its last chunk is always sent with `finish`. The finish data ends with
+`d = SHA-512(stream)` (64 bytes) over exactly the bytes the host streamed for this signature;
+the card finishes its stream hash over `chunk` alone and compares the raw digest with `d` in
+constant time twice, answering `6F00` on any mismatch, before the challenge scalar is reduced
+(§16.2 item 10): a fault in the streamed absorption can no longer produce a signature for a
+message the host never sent. A wrong `d` from a buggy host is a refusal, never a signature.
+`begin` with
 `edCounter = 0xFFFFFFFF` returns `6985`. `begin` with
 an active stream ends it and starts a new one. The chunks form the *stream*, the input of the
 RFC 8032 challenge hash; hosts MUST send `encode(R) ‖ encode(A) ‖ M`, where `encode(R)` is the host's
@@ -956,7 +966,10 @@ H   = empty SHA-512 context
 `N` still derive different `r`. The hash input is 110 bytes, one SHA-512 block, with the random
 `Zr` ahead of the secret `prefix`.
 
-`update(chunk)`: `H.update(chunk)`. `finish(chunk)`: `H.update(chunk)`;
+`update(chunk)`: `H.update(chunk)`. `finish(chunk ‖ d)`: `H.update(chunk)`; compare
+`H.final()` with `d` in constant time twice, `6F00` on mismatch — the digest the host computed
+over the whole stream is an independent operand for the absorption the card cannot re-hash
+(§16.2 item 10);
 `k = int_le(H.final()) mod ℓ`; `S = (r + k·a) mod ℓ` computed per §16.2 item 7; check
 `S·G_W = R + k·A`; output `le32(S)`; wipe `sk`, `h`, `a`, `prefix`, `r`, `k`, `S` and the stream.
 
@@ -1242,7 +1255,8 @@ this section (`docs/threat-model.md` §7).
     non-zero patterns, each computation loading its own inputs, and each compared with the received
     or stored value. The session counter is incremented from two reads, the results compared,
     written, and read back twice. The response plaintext length is computed twice and bounded by 192
-    bytes. A new storage wrap (`CREATE`, `CHANGE`, T-INSTALL) is opened again by the `VERIFY`
+    bytes. For each command and response record the IV and first-block correction are recomputed
+    independently and checked against the first ciphertext block. A new storage wrap (`CREATE`, `CHANGE`, T-INSTALL) is opened again by the `VERIFY`
     engines before the transaction that stores it: the keys are re-derived, the tag recomputed,
     the ciphertext decrypted and the fingerprint recomputed into pre-filled buffers, each
     compared with the wrap and with the seed, so a wrong engine, key or buffer in the storage
@@ -1255,7 +1269,11 @@ this section (`docs/threat-model.md` §7).
     dispatcher compares them with the coded value and with the length `unwrap` returned — before the
     inner command is read and again before it is dispatched — and on a mismatch tears the session
     down and returns `6F00` without a response record, so a skipped or short-circuited `unwrap`
-    cannot hand the raw record bytes to the dispatcher as a command.
+    cannot hand the raw record bytes to the dispatcher as a command. The dispatcher clears a coded
+    dispatch-completion word before the dispatch invoke; the dispatch's `finally` writes the
+    completion code, and a `9000` response is wrapped only after the word is read back as the
+    completion code twice — a skipped or short-circuited dispatch returns `6F00` instead of
+    wrapping response bytes the handler never produced.
 11. Nonces. The BIP-340 nonce `k'` and the Ed25519 nonce `r` are derived twice, each derivation
     loading its inputs itself into its own buffer, and the two raw hash outputs are compared in
     constant time before use. The random input (`aux`, `Zr`) is drawn into a cleared buffer and
@@ -1320,7 +1338,17 @@ this section (`docs/threat-model.md` §7).
     seal the same way under the hash they staged and read back `life`, `origin`, `members`,
     `fails` and `offer`; `VERIFY` reads back `fails = 0` twice and both `verified` words; `ERASE`
     reads back `life = BLANK` twice and the cleared fields; `WAIT` reads back `waited`;
-    `PERSONALIZE` reads back `life`, `cert` and `caKey`. A failed read-back returns `6F00`.
+    `PERSONALIZE` reads back `life`, `cert` and `caKey`. Every named transaction of §4.3 is
+    also framed: a SHA-256 over the persistent bytes outside the transaction's write set is
+    computed into a pre-filled buffer before `beginTransaction`, again before
+    `commitTransaction` (compared inside the transaction, so a mismatch aborts it) and again
+    after the commit (compared before the response), so a write that spills beyond its field —
+    a lengthened copy into `cert`, `members` or `init` — cannot leave the card with a `9000`. The
+    write sets are those of §4.3 (T-FAIL and T-OK `fails`; T-CHANGE `ct`, `tag`; T-CREATE and
+    T-INSTALL `ct`, `tag`, `fp`, `origin`, `members`, `fails`, `offer`, `life`; T-ERASE `life`,
+    `origin`, `members` … `tag`, `fails`, `offer`; T-OFFER `offer`; T-EDCTR `edCounter`; T-PERSO
+    `cert`, `life`), plus the key objects each names. A failed read-back or frame check returns
+    `6F00`.
 
 ### 16.3 Secrets and wiping
 

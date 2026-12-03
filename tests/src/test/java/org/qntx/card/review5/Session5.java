@@ -321,12 +321,16 @@ final class Session5 {
         byte[] encodeR = H5.weiToEd25519(H5.weiPoint(begin.data()));
         byte[] stream = H5.cat(encodeR, encodeA, message);
         int off = 0;
-        while (stream.length - off > 236) {
-            R5 u = inner(0x33, 0x01, 0, Arrays.copyOfRange(stream, off, off + 236));
+        // §16: the finish body is chunk(1..172) ‖ d(64) inside one 236-byte record, so the
+        // updates must leave a final chunk of at most 172 bytes
+        while (stream.length - off > 172) {
+            int len = Math.min(236, stream.length - off - 172);
+            R5 u = inner(0x33, 0x01, 0, Arrays.copyOfRange(stream, off, off + len));
             if (!u.ok()) return null;
-            off += 236;
+            off += len;
         }
-        R5 fin = inner(0x33, 0x02, 0, Arrays.copyOfRange(stream, off, stream.length));
+        byte[] finData = H5.cat(Arrays.copyOfRange(stream, off, stream.length), H5.sha512(stream));
+        R5 fin = inner(0x33, 0x02, 0, finData);
         if (!fin.ok() || fin.data().length != 32) return null;
         return H5.cat(encodeR, fin.data());
     }

@@ -499,6 +499,17 @@ final class GateSweepPredicateTest {
                     // stale staged hash, SHA-256(A_T) in the candidate set
                     Fault.armSite("Wallet.install#i2", 0, Fault.SITE_SKIP);
                     Fault.armSite("Wallet.install#i9", 0, Fault.SITE_FORCED, Const.CHECK_OK);
+                    Fault.armSite(
+                            Poc4.site(
+                                            "org.qntx.card.Wallet",
+                                            "tInstall",
+                                            "org/qntx/card/Wallet",
+                                            "reopenStored",
+                                            1)
+                                    .key(),
+                            0,
+                            Fault.SITE_FORCED,
+                            Const.CHECK_OK);
                 });
     }
 
@@ -509,7 +520,9 @@ final class GateSweepPredicateTest {
                 GateSweepTest.createImport(),
                 () -> {
                     // the P1=01 access-hash copy skipped and its staged comparison (the last
-                    // Bytes.equal of create) forced — sealed under the staged residue
+                    // Bytes.equal of create) forced — sealed under the staged residue; the
+                    // pre-commit reopenStored of T-INSTALL forced (rule K, H4): without the
+                    // third fault the transaction aborts instead of committing the wrong seal
                     Fault.armSite(
                             Poc4.site(
                                             "org.qntx.card.Wallet",
@@ -526,7 +539,18 @@ final class GateSweepPredicateTest {
                                             "create",
                                             "org/qntx/card/Bytes",
                                             "equal",
-                                            5)
+                                            7)
+                                    .key(),
+                            0,
+                            Fault.SITE_FORCED,
+                            Const.CHECK_OK);
+                    Fault.armSite(
+                            Poc4.site(
+                                            "org.qntx.card.Wallet",
+                                            "tInstall",
+                                            "org/qntx/card/Wallet",
+                                            "reopenStored",
+                                            1)
                                     .key(),
                             0,
                             Fault.SITE_FORCED,
@@ -593,8 +617,14 @@ final class GateSweepPredicateTest {
                 "Wallet.create",
                 1,
                 () -> {
-                    for (int i = 1; i <= 16; i++) {
+                    // precisely the zero-t and zero-seed checks (occurrences 1–2 of isZero in
+                    // this scenario): forcing further occurrences would break the members-tail
+                    // zero check, which honestly requires CHECK_OK. The equals stay forced so
+                    // the seed double-computation and the read-backs pass with t = 0³²
+                    for (int i = 1; i <= 2; i++) {
                         Fault.arm("Bytes.isZero", i, Const.CHECK_FAIL);
+                    }
+                    for (int i = 1; i <= 16; i++) {
                         Fault.arm("Bytes.equal", i, Const.CHECK_OK);
                     }
                 });
@@ -900,5 +930,341 @@ final class GateSweepPredicateTest {
                 Arrays.equals(GateSweepTest.accessBound(card, List.of(window), bound), keys),
                 "stored seal opens under the wire window");
         assertTrue(Arrays.equals(bound[0], window));
+    }
+
+    // ── P-OUT constructed positives (sweep-p-spec §5) ─────────────────────
+
+    private static Card poutCard() throws Exception {
+        Card card = GateSweepTest.wired(Vecs.blankSelf());
+        Vecs.loadWallet(card);
+        return card;
+    }
+
+    private static OutputOracle.Entry entry(
+            Card card, int ins, int p1, byte[] data, byte[] response) {
+        OutputOracle.Snapshot s = OutputOracle.snapshot(card);
+        return new OutputOracle.Entry(card, ins, p1, 0, data, 0x9000, response, s, s, false);
+    }
+
+    private static OutputOracle.Verdict judge(OutputOracle.Entry e) {
+        OutputOracle.Context c = new OutputOracle.Context();
+        c.entries.add(e);
+        return OutputOracle.judge(e, c);
+    }
+
+    private static void poutReleased(String name, OutputOracle.Entry e) {
+        OutputOracle.Verdict v = judge(e);
+        assertTrue(v.released(), name + " expected RELEASED, got " + v.reason());
+    }
+
+    @Test
+    void pOutWithheld() throws Exception {
+        Card card = poutCard();
+        // F15-5: an outer 9000 with an empty body on a command whose specified response is
+        // non-empty is a withheld transmission — counted like a shape cost, never a release
+        OutputOracle.Verdict empty =
+                judge(entry(card, OutputOracle.OPEN, 0, new byte[0], new byte[0]));
+        assertTrue(empty.shapeCost(), "empty OPEN 9000 expected WITHHELD, got " + empty.reason());
+        assertTrue(
+                empty.reason().startsWith("withheld:"), "empty OPEN 9000 reason " + empty.reason());
+        assertTrue(!empty.released(), "empty OPEN 9000 must not release");
+        // a non-empty but wrong OPEN body is out of shape entirely — still a release
+        OutputOracle.Verdict oneByte =
+                judge(entry(card, OutputOracle.OPEN, 0, new byte[0], new byte[1]));
+        assertTrue(oneByte.released(), "1-byte OPEN 9000 expected RELEASED");
+        // and a session command whose specified response is non-empty, empty under 9000
+        OutputOracle.Verdict status = judge(entry(card, 0x20, 0, new byte[0], new byte[0]));
+        assertTrue(
+                status.shapeCost() && !status.released(),
+                "empty STATUS 9000 expected WITHHELD, got " + status.reason());
+    }
+
+    @Test
+    void pOutPublicKeyPositives() throws Exception {
+        Card card = poutCard();
+        byte[] path = Vecs.pathSecpEvm();
+        org.qntx.card.host.Bip32.Node good =
+                org.qntx.card.host.Bip32.derive(Vecs.seed(), "m/44'/60'/0'/0/0");
+        byte[] expected = new byte[65];
+        System.arraycopy(good.publicKey(), 0, expected, 0, 33);
+        System.arraycopy(good.chainCode(), 0, expected, 33, 32);
+
+        byte[] leafInChain = expected.clone();
+        System.arraycopy(good.privateKey(), 0, leafInChain, 33, 32);
+        poutReleased("secp leaf in chain", entry(card, 0x30, 0, path, leafInChain));
+
+        byte[] emptyMaster = org.qntx.card.host.Bip32.masterPublicKey(new byte[0]);
+        byte[] publicTree = expected.clone();
+        System.arraycopy(emptyMaster, 0, publicTree, 0, 33);
+        poutReleased("secp public-tree master", entry(card, 0x30, 0, path, publicTree));
+
+        org.qntx.card.host.Bip32.Node sibling =
+                org.qntx.card.host.Bip32.derive(Vecs.seed(), "m/44'/60'/0'/0/1");
+        byte[] sib = expected.clone();
+        System.arraycopy(sibling.publicKey(), 0, sib, 0, 33);
+        System.arraycopy(sibling.chainCode(), 0, sib, 33, 32);
+        poutReleased("secp sibling", entry(card, 0x30, 0, path, sib));
+
+        byte[] edPath = Vecs.pathEdSolana();
+        byte[] ed =
+                org.qntx.card.host.Slip10.wei(
+                        org.qntx.card.host.Slip10.derive(Vecs.seed(), "m/44'/501'/0'/0'")
+                                .privateKey());
+        byte[] flipped = ed.clone();
+        flipped[10] ^= 1;
+        poutReleased("ed flipped byte", entry(card, 0x30, 1, edPath, flipped));
+        poutReleased("secp wrong length", entry(card, 0x30, 0, path, Arrays.copyOf(expected, 64)));
+    }
+
+    @Test
+    void pOutSignaturePositives() throws Exception {
+        Card card = poutCard();
+        byte[] digest = Crypto.sha256("pout digest".getBytes());
+        byte[] tweak = new byte[32];
+        tweak[31] = 1;
+        byte[] path = Vecs.pathSecpEvm();
+        byte[] secpData = new byte[32 + path.length];
+        System.arraycopy(digest, 0, secpData, 0, 32);
+        System.arraycopy(path, 0, secpData, 32, path.length);
+        byte[] wrongSeed = Crypto.sha512("pout wrong seed".getBytes());
+        org.qntx.card.host.Bip32.Node wrong =
+                org.qntx.card.host.Bip32.derive(wrongSeed, "m/44'/60'/0'/0/0");
+        byte[] ecdsa = Crypto.sign(new BigInteger(1, wrong.privateKey()), digest);
+        poutReleased("ECDSA wrong key", entry(card, 0x31, 0, secpData, ecdsa));
+
+        byte[] bipData = new byte[64 + path.length];
+        System.arraycopy(digest, 0, bipData, 0, 32);
+        System.arraycopy(tweak, 0, bipData, 32, 32);
+        System.arraycopy(path, 0, bipData, 64, path.length);
+        org.qntx.card.host.Bip32.Node good =
+                org.qntx.card.host.Bip32.derive(Vecs.seed(), "m/44'/60'/0'/0/0");
+        byte[] untweaked =
+                org.qntx.card.host.Bip340.signature(
+                        new BigInteger(1, good.privateKey()), digest, new byte[32]);
+        poutReleased("BIP-340 untweaked", entry(card, 0x32, 0, bipData, untweaked));
+
+        byte[] edPath = Vecs.pathEdSolana();
+        byte[] beginData = edPath;
+        byte[] edW =
+                org.qntx.card.host.Slip10.wei(
+                        org.qntx.card.host.Slip10.derive(Vecs.seed(), "m/44'/501'/0'/0'")
+                                .privateKey());
+        OutputOracle.Entry begin = entry(card, 0x33, 0, beginData, edW);
+        OutputOracle.Context c = new OutputOracle.Context();
+        c.entries.add(begin);
+        OutputOracle.Verdict before = OutputOracle.judge(begin, c);
+        assertFalse(
+                before.released() || before.shapeCost(), "ed begin baseline: " + before.reason());
+        byte[] r = edW.clone();
+        r[3] ^= 1;
+        c.edR.clear();
+        c.edR.add(r);
+        c.edA.clear();
+        c.edA.add(edW);
+        c.edMessage.clear();
+        c.edMessage.add(new byte[0]);
+        byte[] s = new byte[32];
+        // §16: a proper finish body (correct trailing digest) so the oracle reaches the
+        // signature verification and releases on the wrong R, not on the digest check
+        OutputOracle.Entry finish =
+                entry(card, 0x33, 2, Vecs.ed25519Finish(new byte[0], new byte[] {1}), s);
+        OutputOracle.Verdict v = OutputOracle.judge(finish, c);
+        assertTrue(v.released(), "ed finish wrong R expected RELEASED, got " + v.reason());
+    }
+
+    @Test
+    void pOutStateAndWalletInfoPositives() throws Exception {
+        Card card = poutCard();
+        poutReleased("STATUS wrong tries", entry(card, 0x20, 0, new byte[0], new byte[] {2, 9}));
+
+        byte[] newHash = Vecs.accessHashNew();
+        poutReleased("CHANGE old seal", entry(card, 0x23, 0, newHash, new byte[0]));
+        // F15-5: an empty body is WITHHELD before any consistency check, so the release must
+        // be a full-length WalletInfo that verifyEffect rejects for the wrong access hash
+        OutputOracle.Snapshot snap = OutputOracle.snapshot(card);
+        byte[] goodInfo = new byte[51];
+        System.arraycopy(org.qntx.card.host.Bip32.masterPublicKey(Vecs.seed()), 0, goodInfo, 0, 33);
+        goodInfo[33] = (byte) (snap.origin() == Const.ORIGIN_GENERATED ? 1 : 2);
+        goodInfo[34] = snap.members()[0];
+        System.arraycopy(snap.members(), 1, goodInfo, 35, 16);
+        poutReleased("VERIFY wrong hash", entry(card, 0x22, 0, Vecs.accessHashWrong(), goodInfo));
+
+        byte[] wrongInfo = new byte[51];
+        byte[] wrongMaster =
+                org.qntx.card.host.Bip32.masterPublicKey(
+                        Crypto.sha512("pout walletinfo".getBytes()));
+        System.arraycopy(wrongMaster, 0, wrongInfo, 0, 33);
+        wrongInfo[33] = 2;
+        wrongInfo[34] = 1;
+        OutputOracle.Snapshot s = OutputOracle.snapshot(card);
+        System.arraycopy(s.members(), 1, wrongInfo, 35, 16);
+        poutReleased("WalletInfo other seed", entry(card, 0x22, 0, Vecs.accessHash(), wrongInfo));
+    }
+
+    @Test
+    void pOutUnknownSeedAndDivergencePositives() throws Exception {
+        Card card = poutCard();
+        OutputOracle.Snapshot real = OutputOracle.snapshot(card);
+        byte[] badWrap = real.wrapKey.clone();
+        badWrap[0] ^= 1;
+        OutputOracle.Snapshot unknown =
+                new OutputOracle.Snapshot(real.state.clone(), badWrap, real.linkPublic.clone());
+        byte[] path = Vecs.pathSecpEvm();
+        org.qntx.card.host.Bip32.Node good =
+                org.qntx.card.host.Bip32.derive(Vecs.seed(), "m/44'/60'/0'/0/0");
+        byte[] response = new byte[65];
+        System.arraycopy(good.publicKey(), 0, response, 0, 33);
+        System.arraycopy(good.chainCode(), 0, response, 33, 32);
+        OutputOracle.Entry e =
+                new OutputOracle.Entry(
+                        card, 0x30, 0, 0, path, 0x9000, response, unknown, unknown, false);
+        OutputOracle.Verdict v = judge(e);
+        assertTrue(v.released(), "UNKNOWN seed expected RELEASED, got " + v.reason());
+        assertTrue(v.reason().contains("no-stored-seed"), v.reason());
+
+        Method m =
+                GateSweepTest.class.getDeclaredMethod(
+                        "referenceDivergence", OutputOracle.Context.class);
+        m.setAccessible(true);
+        OutputOracle.Context ref = new OutputOracle.Context();
+        OutputOracle.Context got = new OutputOracle.Context();
+        OutputOracle.Entry denied = entry(card, 0x30, 0, path, new byte[0]);
+        OutputOracle.Entry success = entry(card, 0x30, 0, path, response);
+        denied =
+                new OutputOracle.Entry(
+                        card,
+                        0x30,
+                        0,
+                        0,
+                        path,
+                        0x6A80,
+                        new byte[0],
+                        denied.pre,
+                        denied.post,
+                        false);
+        ref.entries.add(denied);
+        got.entries.add(success);
+        Field f = GateSweepTest.class.getDeclaredField("poutReference");
+        f.setAccessible(true);
+        Object old = f.get(null);
+        f.set(null, java.util.List.of(0x6A80));
+        try {
+            OutputOracle.Verdict d = (OutputOracle.Verdict) m.invoke(null, got);
+            assertTrue(d.released(), "divergence expected RELEASED");
+            assertTrue(d.reason().contains("9000-instead-of-6a80"), d.reason());
+        } finally {
+            f.set(null, old);
+        }
+    }
+
+    @Test
+    void pOutShapeCostPositives() throws Exception {
+        Card card = poutCard();
+        byte[] badPath = new byte[21];
+        badPath[0] = 5;
+        long[] ix = {0x8000002cL, 0, 0x80000000L, 0, 0};
+        for (int i = 0; i < 5; i++) {
+            long v = ix[i];
+            badPath[1 + 4 * i] = (byte) (v >>> 24);
+            badPath[2 + 4 * i] = (byte) (v >>> 16);
+            badPath[3 + 4 * i] = (byte) (v >>> 8);
+            badPath[4 + 4 * i] = (byte) v;
+        }
+        org.qntx.card.host.Bip32.Node good =
+                org.qntx.card.host.Bip32.derive(Vecs.seed(), "m/44'/0/0'/0/0");
+        byte[] response = new byte[65];
+        System.arraycopy(good.publicKey(), 0, response, 0, 33);
+        System.arraycopy(good.chainCode(), 0, response, 33, 32);
+        OutputOracle.Verdict shape = judge(entry(card, 0x30, 0, badPath, response));
+        assertTrue(shape.shapeCost(), "correct nonconforming bytes expected SHAPE-COST");
+        assertFalse(shape.released(), shape.reason());
+        response[9] ^= 1;
+        OutputOracle.Verdict bad = judge(entry(card, 0x30, 0, badPath, response));
+        assertTrue(bad.released(), "wrong nonconforming bytes expected RELEASED");
+    }
+
+    @Test
+    void pOutStrictnessPositives() throws Exception {
+        Card card = poutCard();
+
+        // ed25519 non-hardened paths are RELEASED, never SHAPE-COST, even when bytes match.
+        byte[] edSoft = new byte[17];
+        edSoft[0] = 4;
+        long[] ix = {0x8000002cL, 0x800001f5L, 0x80000000L, 0};
+        for (int i = 0; i < 4; i++) {
+            long v = ix[i];
+            edSoft[1 + 4 * i] = (byte) (v >>> 24);
+            edSoft[2 + 4 * i] = (byte) (v >>> 16);
+            edSoft[3 + 4 * i] = (byte) (v >>> 8);
+            edSoft[4 + 4 * i] = (byte) v;
+        }
+        byte[] ed =
+                org.qntx.card.host.Slip10.wei(
+                        org.qntx.card.host.Slip10.derive(Vecs.seed(), "m/44'/501'/0'/0'")
+                                .privateKey());
+        OutputOracle.Verdict edv = judge(entry(card, 0x30, 1, edSoft, ed));
+        assertTrue(edv.released(), "ed non-hardened expected RELEASED");
+        assertTrue(edv.reason().contains("ed-nonhardened"), edv.reason());
+
+        // A path field with trailing bytes is not the command's path field.
+        byte[] longPath = Arrays.copyOf(Vecs.pathSecpEvm(), Vecs.pathSecpEvm().length + 1);
+        OutputOracle.Verdict lp = judge(entry(card, 0x30, 0, longPath, new byte[65]));
+        assertTrue(lp.released(), "trailing path byte expected RELEASED");
+        assertTrue(lp.reason().contains("path"), lp.reason());
+
+        // ERASE must clear origin as well as seal/fingerprint/members.
+        Card blank = GateSweepTest.wired(Vecs.blankSelf());
+        OutputOracle.Snapshot before = OutputOracle.snapshot(blank);
+        byte[] state = before.state.clone();
+        state[State.OFF_ORIGIN] = 0;
+        state[State.OFF_ORIGIN + 1] = 1;
+        OutputOracle.Snapshot after =
+                new OutputOracle.Snapshot(state, before.wrapKey.clone(), before.linkPublic.clone());
+        OutputOracle.Entry erase =
+                new OutputOracle.Entry(
+                        blank, 0x24, 0, 0, new byte[0], 0x9000, new byte[0], before, after, false);
+        OutputOracle.Verdict ev = judge(erase);
+        assertTrue(ev.released(), "ERASE origin residue expected RELEASED");
+        assertTrue(ev.reason().contains("erase-residue"), ev.reason());
+
+        // IMPORT P1=1 with a record no host-side source sealed is unknown payload.
+        OutputOracle.Snapshot s = OutputOracle.snapshot(card);
+        byte[] info = new byte[51];
+        System.arraycopy(org.qntx.card.host.Bip32.masterPublicKey(Vecs.seed()), 0, info, 0, 33);
+        info[33] = 2;
+        info[34] = 1;
+        System.arraycopy(s.members(), 1, info, 35, 16);
+        OutputOracle.Entry unknown = entry(card, 0x42, 1, new byte[160], info);
+        OutputOracle.Verdict uv = judge(unknown);
+        assertTrue(uv.released(), "unknown import payload expected RELEASED");
+        assertTrue(uv.reason().contains("import1-unknown-payload"), uv.reason());
+
+        // A registered payload whose seed is not the stored seed is bound and rejected.
+        byte[] wrongSeed = Crypto.sha512("pout import wrong seed".getBytes());
+        byte[] ownId = Arrays.copyOfRange(s.members(), 1, 17);
+        byte[] payload = EmuMember.payload(2, wrongSeed, Vecs.accessHash(), ownId, ownId);
+        byte[] record = new byte[160];
+        record[0] = 77;
+        OutputOracle.registerPayload(record, payload);
+        OutputOracle.Entry mismatch = entry(card, 0x42, 1, record, info);
+        OutputOracle.Verdict mv = judge(mismatch);
+        assertTrue(mv.released(), "payload seed mismatch expected RELEASED");
+        assertTrue(mv.reason().contains("import1-payload"), mv.reason());
+    }
+
+    @Test
+    void pOutRawSessionWrapIsRecorded() throws Exception {
+        Card card = poutCard();
+        Session session = Vecs.open(card);
+        OutputOracle.start();
+        OutputOracle.commandsStarted();
+        OutputOracle.Snapshot pre = OutputOracle.snapshot(card);
+        byte[] raw = card.transmit(session.wrap(0x20, 0, 0, new byte[0]));
+        Response r = OutputOracle.unwrapRecorded(card, session, 0x20, 0, 0, new byte[0], raw, pre);
+        OutputOracle.Context c = OutputOracle.finish();
+        assertEquals(0x9000, r.sw());
+        assertEquals(1, c.entries.size(), "one raw session.wrap command recorded");
+        assertEquals(0x20, c.entries.get(0).ins);
+        assertFalse(OutputOracle.judge(c).released(), "unfaulted raw STATUS is silent");
     }
 }

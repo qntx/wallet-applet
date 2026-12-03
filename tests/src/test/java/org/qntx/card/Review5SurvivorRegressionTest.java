@@ -320,7 +320,14 @@ final class Review5SurvivorRegressionTest {
                     "counter warm-up begin");
             assertEquals(
                     0x9000,
-                    Vecs.roundtrip(card, session, INS_SIGN_ED25519, 2, 0, new byte[] {0}).sw(),
+                    Vecs.roundtrip(
+                                    card,
+                                    session,
+                                    INS_SIGN_ED25519,
+                                    2,
+                                    0,
+                                    Vecs.ed25519Finish(new byte[0], new byte[] {0}))
+                            .sw(),
                     "counter warm-up finish");
         }
         Fault.armSite(site.key(), 1, Fault.SITE_SKIP);

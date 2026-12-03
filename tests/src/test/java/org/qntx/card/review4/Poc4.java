@@ -112,6 +112,8 @@ public final class Poc4 {
                         .orElseThrow(() -> new IllegalStateException("no java command"));
         List<String> cmd = new ArrayList<>();
         cmd.add(java);
+        cmd.add("--add-opens=java.base/java.lang=ALL-UNNAMED");
+        cmd.add("--add-opens=java.base/java.lang.invoke=ALL-UNNAMED");
         cmd.add("-javaagent:" + agentJar() + "=org/qntx/card;sites" + extraAgentTokens);
         cmd.add("-cp");
         cmd.add(System.getProperty("java.class.path"));

@@ -27,7 +27,7 @@ final class TeardownTest {
 
     private static void assertDead(Card card) {
         Applet applet = card.applet(Spec.WALLET_AID);
-        assertArrayEquals(new byte[20], Internals.words(applet), "session words not cleared");
+        assertArrayEquals(new byte[26], Internals.words(applet), "session words not cleared");
         for (String name : KEYS) {
             AESKey k = Internals.sessionKey(applet, name);
             assertFalse(k.isInitialized(), name + " not clearKey()ed");

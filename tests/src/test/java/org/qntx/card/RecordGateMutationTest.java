@@ -182,10 +182,11 @@ final class RecordGateMutationTest {
                 "stale pair authentic after the skipped wipe");
         int status;
         try {
-            // occurrences 3 and 4 of setWord in the second command are unwrap's rxLen/rxAuth
-            // writes (1-2 are the entry clearRx's): skipped, nothing rewrites the stale pair
-            Fault.armSkip("Session.setWord", 3);
-            Fault.armSkip("Session.setWord", 4);
+            // occurrences 4 and 5 of setWord in the second command are unwrap's rxLen/rxAuth
+            // writes (1 is process()'s O_OUTLEN clear, 2-3 the entry clearRx's): skipped,
+            // nothing rewrites the stale pair
+            Fault.armSkip("Session.setWord", 5);
+            Fault.armSkip("Session.setWord", 5);
             status = sw(card, session, new byte[0]);
         } finally {
             Fault.reset();

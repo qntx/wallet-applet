@@ -4,6 +4,7 @@ package org.qntx.card;
 
 import javacard.framework.ISOException;
 import javacard.framework.Util;
+import javacard.security.MessageDigest;
 
 /**
  * The one persistent {@code byte[274]} holding every non-key field of protocol.md §4.2
@@ -24,6 +25,15 @@ final class State {
     static final short OFF_TAG = 159;
     static final short OFF_CERT = 175;
     static final short OFF_INIT = 272;
+
+    /** Rule-K.3 frame transaction ids of §16.2: the write sets of spec §4.3 as digested ranges. */
+    static final short TX_FAILS = 0;
+
+    static final short TX_CHANGE = 1;
+    static final short TX_INSTALL = 2;
+    static final short TX_OFFER = 3;
+    static final short TX_EDCTR = 4;
+    static final short TX_PERSO = 5;
 
     private final byte[] state = new byte[Const.STATE_LEN];
 
@@ -127,6 +137,14 @@ final class State {
         return Bytes.equal(state, off, b, bOff, len);
     }
 
+    /**
+     * Constant-time all-zero test of a persistent range; reads inside a transaction see the new
+     * values.
+     */
+    short zeroRange(short off, short len) {
+        return Bytes.isZero(state, off, len);
+    }
+
     /** Atomic write of a coded life value; only inside the transaction that owns it. */
     void setLife(short life) {
         Util.setShort(state, OFF_LIFE, life);
@@ -146,13 +164,95 @@ final class State {
         Util.setShort(state, OFF_INIT, v);
     }
 
-    /** Atomic copy into the array; only inside the transaction that owns the field. */
+    /**
+     * Atomic copy into the array; only inside the transaction that owns the field. The write is
+     * read back byte-wise (§16.2 item 4): a copy faulted to another offset or truncated leaves the
+     * intended field inconsistent with the source, and the loop's operands are reloaded
+     * independently of the copy's.
+     */
     void write(short off, byte[] src, short srcOff, short len) {
         Util.arrayCopy(src, srcOff, state, off, len);
+        for (short i = 0; i != len; i++) {
+            if (state[(short) (off + i)] != src[(short) (srcOff + i)]) {
+                ISOException.throwIt(Const.SW_FAULT);
+            }
+        }
     }
 
     /** The stored certificate at {@code cert(97)} (§5.2). */
     void cert(byte[] dst, short dstOff) {
         Util.arrayCopy(state, OFF_CERT, dst, dstOff, Const.CERT_LEN);
+    }
+
+    /**
+     * Rule K.3 (§16.2): one frame digest computation — SHA-256 over the persistent bytes
+     * <em>outside</em> transaction {@code txId}'s write set (spec §4.3), into {@code
+     * mem.frame[slotOff..slotOff+32)}. The slot is filled with {@code fill} first, so a skipped
+     * digest leaves the fill, never a value the other slot could equal (the two slots use different
+     * fills). Every computation loads the engine, the array and the ranges itself; the
+     * pre-transaction and post-commit instances share no local. Write sets as excluded ranges:
+     * T-FAIL/T-OK {@code fails(2..6)}; T-CHANGE {@code ct ‖ tag(95..175)}; T-INSTALL/T-CREATE and
+     * T-ERASE everything except {@code edCounter(10..14)}, {@code cert(175..272)} and {@code
+     * init(272..274)}; T-OFFER {@code offer(8..10)}; T-EDCTR {@code edCounter(10..14)}; T-PERSO
+     * {@code life(0..2)} and {@code cert(175..272)}.
+     */
+    void frameDigest(short txId, Mem mem, short slotOff, byte fill) {
+        byte[] out = mem.frame;
+        Util.arrayFillNonAtomic(out, slotOff, Const.HASH_LEN, fill);
+        short r1off;
+        short r1len;
+        short r2off;
+        short r2len;
+        if (txId == TX_FAILS) {
+            r1off = 0;
+            r1len = 2;
+            r2off = 6;
+            r2len = (short) (Const.STATE_LEN - 6);
+        } else if (txId == TX_CHANGE) {
+            r1off = 0;
+            r1len = OFF_CT;
+            r2off = OFF_CERT;
+            r2len = (short) (Const.STATE_LEN - OFF_CERT);
+        } else if (txId == TX_INSTALL) {
+            r1off = OFF_EDCOUNTER;
+            r1len = (short) (OFF_MEMBERS - OFF_EDCOUNTER);
+            r2off = OFF_CERT;
+            r2len = (short) (Const.STATE_LEN - OFF_CERT);
+        } else if (txId == TX_OFFER) {
+            r1off = 0;
+            r1len = OFF_OFFER;
+            r2off = OFF_EDCOUNTER;
+            r2len = (short) (Const.STATE_LEN - OFF_EDCOUNTER);
+        } else if (txId == TX_EDCTR) {
+            r1off = 0;
+            r1len = OFF_EDCOUNTER;
+            r2off = OFF_MEMBERS;
+            r2len = (short) (Const.STATE_LEN - OFF_MEMBERS);
+        } else {
+            // TX_PERSO: life(0..2) and cert(175..272) are written
+            r1off = 2;
+            r1len = (short) (OFF_CERT - 2);
+            r2off = OFF_INIT;
+            r2len = (short) (Const.STATE_LEN - OFF_INIT);
+        }
+        MessageDigest sha = mem.sha256;
+        // engine hygiene like every other sha256 user: a digest aborted mid-stream by a fault
+        // leaves the engine dirty; without the reset the pre-frame would absorb the dirt and the
+        // post-frame would not, refusing a legitimate transaction
+        sha.reset();
+        sha.update(state, r1off, r1len);
+        sha.doFinal(state, r2off, r2len, out, slotOff);
+    }
+
+    /**
+     * Rule K.3 (§16.2): the post-commit comparison of the two frame digests — constant-time, coded,
+     * {@code 6F00} on mismatch. A committed transaction whose refusal follows is a refusal under P:
+     * the host sees the state change, never a silent {@code 9000}.
+     */
+    void frameCheck(Mem mem) {
+        if (Bytes.equal(mem.frame, (short) 0, mem.frame, Const.HASH_LEN, Const.HASH_LEN)
+                != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
     }
 }

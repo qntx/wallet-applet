@@ -199,21 +199,24 @@ final class Ed25519SharedNonceTest {
         byte[] encodeR = H4.weiToEd25519(H4.weiPoint(begin.data()));
         byte[] stream = H4.cat(encodeR, w.encA, msg);
         int off = 0;
-        while (stream.length - off > 236) {
+        while (stream.length - off > 172) {
+            int len = Math.min(236, stream.length - off - 172);
             Session4.R4 u =
                     w.session.raw(
                             H4.cat(
                                     new byte[] {0x33, 0x01, 0x00},
-                                    Arrays.copyOfRange(stream, off, off + 236)));
+                                    Arrays.copyOfRange(stream, off, off + len)));
             System.out.println("UPDATE_SW=" + String.format("%04x", u.sw()));
             if (!u.ok()) return null;
-            off += 236;
+            off += len;
         }
         Session4.R4 fin =
                 w.session.raw(
                         H4.cat(
                                 new byte[] {0x33, 0x02, 0x00},
-                                Arrays.copyOfRange(stream, off, stream.length)));
+                                H4.cat(
+                                        Arrays.copyOfRange(stream, off, stream.length),
+                                        H4.sha512(stream))));
         System.out.println("FIN_SW=" + String.format("%04x", fin.sw()));
         if (fin.data() == null || fin.data().length != 32) return null;
         return H4.cat(encodeR, fin.data());

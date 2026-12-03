@@ -62,7 +62,11 @@ final class UnverifiedWriteTest {
         assertEquals(0x6982, run(0x33, 0, Vecs.pathEdSolana()), "SIGN_ED25519 begin rejected");
         assertEquals(0, card.writes(), "begin writes nothing unverified");
         assertEquals(0x6982, run(0x33, 1, new byte[] {1}), "update rejected");
-        assertEquals(0x6982, run(0x33, 2, new byte[] {1}), "finish rejected");
+        // the finish body must pass the 65-byte length gate before the verified check fires
+        assertEquals(
+                0x6982,
+                run(0x33, 2, Vecs.ed25519Finish(new byte[0], new byte[] {1})),
+                "finish rejected");
         assertEquals(0, card.writes());
 
         byte[] create = new byte[96];

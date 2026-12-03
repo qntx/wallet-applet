@@ -552,11 +552,13 @@ final class TransferFaultTest {
         int equalCalls = measure(target, INS_IMPORT, 1, e[1], "State.equal");
         e = armImport(target, source);
         int originCalls = measure(target, INS_IMPORT, 1, e[1], "State.origin");
-        // reseal's single evals (members, fp) + the guard block's doubles (members, fp)
-        assertEquals(7, equalCalls, "State.equal evaluations");
-        // reseal's origin, the guard block's double, K.2's installed-state double and
-        // WalletInfo's two output reads; the post-install successes are not checks
-        assertEquals(7, originCalls, "State.origin evaluations");
+        // reseal's single evals (members, fp) + the guard block's doubles (members, fp) + the
+        // pre-commit comparison of the written members with the payload (rule K, design §14)
+        assertEquals(8, equalCalls, "State.equal evaluations");
+        // reseal's origin, the guard block's double, the pre-commit comparison with the payload
+        // byte (rule K, design §14), K.2's installed-state double and WalletInfo's two output
+        // reads; the post-install successes are not checks
+        assertEquals(8, originCalls, "State.origin evaluations");
         for (int i = 1; i <= equalCalls; i++) {
             target.reopen();
             e = armImport(target, source);
@@ -790,8 +792,9 @@ final class TransferFaultTest {
         int depthCalls = measure(new Side(), INS_OFFER, 0, new byte[0], "Session.txDepth");
         int offerCalls = measure(new Side(), INS_OFFER, 0, new byte[0], "State.offer");
         // the committed read-back (R7): txDepth twice, offer word twice after the entry check
+        // plus the unconditional second-instance pair before response assembly
         assertEquals(2, depthCalls, "txDepth evaluations");
-        assertEquals(3, offerCalls, "offer evaluations");
+        assertEquals(5, offerCalls, "offer evaluations");
         for (int i = 1; i <= depthCalls; i++) {
             Side t = new Side();
             try {
@@ -809,6 +812,24 @@ final class TransferFaultTest {
             } finally {
                 Fault.reset();
             }
+        }
+    }
+
+    @Test
+    void offerEntryReadForcedValidIsCaughtByTheUnconditionalReRead() throws Exception {
+        // the offer-state cluster of the H4 sweep (State.offer occurrence 1 forced VALID,
+        // Transfer.offer#b1): the entry read forced VALID skips T-OFFER — without the
+        // unconditional second-instance pair the card would output a signed stale offer
+        // while the state stayed NONE; with it the true NONE state faults the command
+        Side t = new Side();
+        try {
+            Fault.arm("State.offer", 1, Const.OFFER_VALID);
+            assertEquals(
+                    0x6F00,
+                    t.inner(INS_OFFER, 0, new byte[0]).sw(),
+                    "entry read forced VALID must fault");
+        } finally {
+            Fault.reset();
         }
     }
 

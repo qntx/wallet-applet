@@ -127,6 +127,7 @@ final class Wallet {
         if (life == Const.LIFE_BLANK) {
             out[off] = 0x01;
             out[(short) (off + 1)] = 0;
+            session.markEffect(Const.INS_STATUS);
             return 2;
         }
         if (life == Const.LIFE_LOADED) {
@@ -134,6 +135,7 @@ final class Wallet {
             // tries = max(L − f, 0) read unsigned: f < 0 or f ≥ L shows 0
             short t = (short) (Const.FAIL_LIMIT - f);
             out[(short) (off + 1)] = (byte) (t < 1 || t > Const.FAIL_LIMIT ? 0 : t);
+            session.markEffect(Const.INS_STATUS);
             return 2;
         }
         // a life the §9.2 table would have denied is a detected fault: the gate
@@ -265,6 +267,36 @@ final class Wallet {
         Util.arrayCopy(p, P_IDA, h, (short) (H_MEMBERS + 1), (short) 16);
         Util.arrayFillNonAtomic(h, (short) (H_MEMBERS + 17), (short) 32, (byte) 0);
         Util.arrayCopy(buf, others, h, (short) (H_MEMBERS + 17), (short) (m * 16));
+        // the staged members block is verified against independent recomputation before
+        // T-CREATE (§16.2 item 4): ID(A) is compressed and hashed again — P[P_FP2) is
+        // VERIFY-only scratch, dead here, and P_IDA is dead past the copy — the others
+        // region is compared with its source in buf, and the count byte and the zero
+        // padding are re-derived; a single fault in the first computation, the copies
+        // or the fill leaves a mismatch
+        identity.id(p, P_FP2);
+        if (Bytes.equal(p, P_FP2, h, (short) (H_MEMBERS + 1), (short) 16) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        // the count and copy bounds are recomputed from the command parameters, not read
+        // back from the locals the assembly used: a fault in the first computation of m,
+        // base or the offsets then mismatches the recomputation (§16.2 item 4)
+        short base2 = (short) (p1 == 0 ? 64 : 96);
+        short m2 = (short) ((short) (dataLen - base2) / 16);
+        short others2 = (short) (dataOff + base2);
+        if (m2 != m || others2 != others) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        if (Bytes.equal(h, (short) (H_MEMBERS + 17), buf, others2, (short) (m2 * 16))
+                != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        if ((short) (h[H_MEMBERS] & 0xFF) != (short) (m2 + 1)) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        if (Bytes.isZero(h, (short) (H_MEMBERS + 17 + m2 * 16), (short) (32 - m2 * 16))
+                != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         mem.random.nextBytes(w, W_NEWKEY, Const.AES_KEY_LEN);
         // the access hash is staged only now: ModArith owns W[0..96) and W[128..256),
         // so the master check above would have clobbered an earlier copy (§5.1)
@@ -285,12 +317,13 @@ final class Wallet {
         if (state.life() != Const.LIFE_BLANK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        tInstall(h, origin);
+        tInstall(h, origin, buf, (short) (m + 1), false);
         if (reopenStored(buf, (short) (ISO7816.OFFSET_CDATA + 3)) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         checkInstalledState(origin, h);
         session.setVerified();
+        session.markEffect(Const.INS_CREATE);
         return walletInfo(buf);
     }
 
@@ -377,6 +410,7 @@ final class Wallet {
                 || session.verifiedShadow() != Const.VERIFIED_YES) {
             ISOException.throwIt(Const.SW_FAULT);
         }
+        session.markEffect(Const.INS_VERIFY);
         return walletInfo(buf);
     }
 
@@ -420,7 +454,7 @@ final class Wallet {
         // K.1: keep the pre-commit seal outside the transaction scratch, then open the
         // committed seal again with the VERIFY engines before the empty response leaves
         state.read(State.OFF_CT, mem.N, (short) 0, (short) 80);
-        tChange();
+        tChange(buf);
         if (reopenStored(buf, (short) (ISO7816.OFFSET_CDATA + 3)) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
@@ -428,6 +462,7 @@ final class Wallet {
         if (Bytes.equal(mem.W, W_CT, mem.N, (short) 0, (short) 80) != Const.CHECK_FAIL) {
             ISOException.throwIt(Const.SW_FAULT);
         }
+        session.markEffect(Const.INS_CHANGE);
     }
 
     /**
@@ -484,9 +519,26 @@ final class Wallet {
                         != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
+        // F15-2: the ERASE write-set read-back also covers origin and fails — the bytes
+        // T-ERASE clears — each read twice, so spill or skipped clears cannot survive as a
+        // non-zero residue under 9000
+        if (state.equal(State.OFF_ORIGIN, Const.ZEROS, (short) 0, (short) 2) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        if (state.equal(State.OFF_ORIGIN, Const.ZEROS, (short) 0, (short) 2) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        // fails = 0 is stored as 0x0000 with its complement 0xFFFF (§16.2 item 2): readFails
+        // checks the pair and returns -1 on a disagreement
+        short ef1 = state.readFails();
+        short ef2 = state.readFails();
+        if (ef1 != 0 || ef2 != 0) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         session.clearVerified();
         Bytes.wipe(mem.seed, (short) 0, (short) mem.seed.length);
         derivation.wipeCaches();
+        session.markEffect(Const.INS_ERASE);
     }
 
     /** WAIT (§9.15): {@code I = 400} iterated SHA-256 of a zero block; {@code waited += 1}. */
@@ -512,6 +564,7 @@ final class Wallet {
         if (session.waited() != expected) {
             ISOException.throwIt(Const.SW_FAULT);
         }
+        session.markEffect(Const.INS_WAIT);
     }
 
     /**
@@ -595,8 +648,9 @@ final class Wallet {
      * tag}/{@code fp} at their slots, {@code members} in {@code mem.H}, the fresh link scalar at
      * {@code W_T}) is written inside one transaction.
      */
-    private void tInstall(byte[] members, short origin) {
+    private void tInstall(byte[] members, short origin, byte[] buf, short c, boolean imp) {
         byte[] w = mem.W;
+        state.frameDigest(State.TX_INSTALL, mem, (short) 0, (byte) 0x3C);
         JCSystem.beginTransaction();
         wrapKey.setKey(w, W_NEWKEY);
         state.write(State.OFF_CT, w, W_CT, (short) 64);
@@ -608,31 +662,100 @@ final class Wallet {
         linkPrivate.setS(w, W_T, Const.HASH_LEN);
         state.setCoded(State.OFF_OFFER, Const.OFFER_NONE);
         state.setLife(Const.LIFE_LOADED);
+        state.frameDigest(State.TX_INSTALL, mem, Const.HASH_LEN, (byte) 0xC3);
+        state.frameCheck(mem);
+        // rule K pre-commit source comparison (§16.2 item 4): reads inside the transaction see
+        // the new values, so a staging reference substituted or clobbered after the staged
+        // compares — the frame digests above write mem.frame, a substitution target — surfaces
+        // here, and the throw aborts the transaction instead of committing a member list or
+        // seal nobody sent. The sources are the decrypted payload bytes at their literal
+        // offsets, never the staged copies and never the faultable dispatcher parameter
+        short lit = (short) (ISO7816.OFFSET_CDATA + 3);
+        short idsLen = (short) (c * 16);
+        if (imp) {
+            // IMPORT P1=1: the decrypted payload carries o(1) ‖ seed(64) ‖ hash(32) ‖ c(1) ‖ IDs
+            if (state.equal(State.OFF_MEMBERS, buf, (short) (lit + 97), (short) (1 + idsLen))
+                    != Const.CHECK_OK) {
+                ISOException.throwIt(Const.SW_FAULT);
+            }
+            short po = buf[lit] == 0x01 ? Const.ORIGIN_GENERATED : Const.ORIGIN_IMPORTED;
+            if (state.origin() != po) {
+                ISOException.throwIt(Const.SW_FAULT);
+            }
+        } else {
+            // CREATE: members is c ‖ ID(A) ‖ others ‖ 0*; ID(A) is recomputed into VERIFY-dead
+            // scratch and the others compared with the command bytes at their literal offsets
+            identity.id(mem.P, P_FP2);
+            if (state.equal((short) (State.OFF_MEMBERS + 1), mem.P, P_FP2, (short) 16)
+                    != Const.CHECK_OK) {
+                ISOException.throwIt(Const.SW_FAULT);
+            }
+            short m = (short) (c - 1);
+            short litOthers = (short) (lit + (origin == Const.ORIGIN_GENERATED ? 64 : 96));
+            if (state.equal((short) (State.OFF_MEMBERS + 17), buf, litOthers, (short) (m * 16))
+                    != Const.CHECK_OK) {
+                ISOException.throwIt(Const.SW_FAULT);
+            }
+            state.read(State.OFF_MEMBERS, mem.P, P_FP2, (short) 1);
+            if ((short) (mem.P[P_FP2] & 0xFF) != c) {
+                ISOException.throwIt(Const.SW_FAULT);
+            }
+        }
+        if (state.zeroRange((short) (State.OFF_MEMBERS + 1 + idsLen), (short) (48 - idsLen))
+                != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        if (reopenStored(buf, (short) (lit + (imp ? 65 : 0))) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         JCSystem.commitTransaction();
+        state.frameDigest(State.TX_INSTALL, mem, Const.HASH_LEN, (byte) 0x5A);
+        state.frameCheck(mem);
     }
 
     /** T-FAIL (§4.3): {@code fails ← f} with its complement. */
     private void tFail(short f) {
+        state.frameDigest(State.TX_FAILS, mem, (short) 0, (byte) 0x3C);
         JCSystem.beginTransaction();
         state.writeFails(f);
+        state.frameDigest(State.TX_FAILS, mem, Const.HASH_LEN, (byte) 0xC3);
+        state.frameCheck(mem);
         JCSystem.commitTransaction();
+        state.frameDigest(State.TX_FAILS, mem, Const.HASH_LEN, (byte) 0x5A);
+        state.frameCheck(mem);
     }
 
     /** T-OK (§4.3): {@code fails ← 0}. */
     private void tOk() {
+        state.frameDigest(State.TX_FAILS, mem, (short) 0, (byte) 0x3C);
         JCSystem.beginTransaction();
         state.writeFails((short) 0);
+        state.frameDigest(State.TX_FAILS, mem, Const.HASH_LEN, (byte) 0xC3);
+        state.frameCheck(mem);
         JCSystem.commitTransaction();
+        state.frameDigest(State.TX_FAILS, mem, Const.HASH_LEN, (byte) 0x5A);
+        state.frameCheck(mem);
     }
 
     /** T-CHANGE (§4.3): fresh {@code wrapKey}, {@code ct} and {@code tag}. */
-    private void tChange() {
+    private void tChange(byte[] buf) {
         byte[] w = mem.W;
+        state.frameDigest(State.TX_CHANGE, mem, (short) 0, (byte) 0x3C);
         JCSystem.beginTransaction();
         wrapKey.setKey(w, W_NEWKEY);
         state.write(State.OFF_CT, w, W_CT, (short) 64);
         state.write(State.OFF_TAG, w, W_TAG, (short) 16);
+        state.frameDigest(State.TX_CHANGE, mem, Const.HASH_LEN, (byte) 0xC3);
+        state.frameCheck(mem);
+        // rule K pre-commit source comparison, same shape as T-INSTALL: the seal opens under
+        // the new access hash re-read from the command data at its literal offset while the
+        // reads still see the uncommitted values
+        if (reopenStored(buf, (short) (ISO7816.OFFSET_CDATA + 3)) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         JCSystem.commitTransaction();
+        state.frameDigest(State.TX_CHANGE, mem, Const.HASH_LEN, (byte) 0x5A);
+        state.frameCheck(mem);
     }
 
     /**
@@ -645,6 +768,7 @@ final class Wallet {
         byte[] w = mem.W;
         mem.random.nextBytes(w, W_NEWKEY, Const.AES_KEY_LEN);
         secp.randomScalar(w, W_T);
+        state.frameDigest(State.TX_INSTALL, mem, (short) 0, (byte) 0x3C);
         JCSystem.beginTransaction();
         state.setLife(Const.LIFE_BLANK);
         wrapKey.setKey(w, W_NEWKEY);
@@ -653,7 +777,11 @@ final class Wallet {
         state.writeFails((short) 0);
         linkPrivate.setS(w, W_T, Const.HASH_LEN);
         state.setCoded(State.OFF_OFFER, Const.OFFER_NONE);
+        state.frameDigest(State.TX_INSTALL, mem, Const.HASH_LEN, (byte) 0xC3);
+        state.frameCheck(mem);
         JCSystem.commitTransaction();
+        state.frameDigest(State.TX_INSTALL, mem, Const.HASH_LEN, (byte) 0x5A);
+        state.frameCheck(mem);
     }
 
     /**
@@ -889,7 +1017,7 @@ final class Wallet {
         if (state.life() != life || state.life() != life) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        tInstall(h, origin);
+        tInstall(h, origin, buf, c, true);
         // K.2 reopens under the access hash reloaded from the payload at its literal offset;
         // this must complete before the payload wipe below erases that source (§9.14)
         if (reopenStored(buf, (short) (ISO7816.OFFSET_CDATA + 3 + 65)) != Const.CHECK_OK) {
@@ -902,6 +1030,7 @@ final class Wallet {
         short len = walletInfo(buf);
         Bytes.wipe(mem.seed, (short) 0, (short) mem.seed.length);
         derivation.wipeCaches();
+        session.markEffect(Const.INS_IMPORT);
         return len;
     }
 

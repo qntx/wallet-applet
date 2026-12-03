@@ -308,12 +308,21 @@ final class ServerTest {
             Vecs.RND.nextBytes(message);
             byte[] stream = Ed25519.stream(encodedR, encodedA, message);
             int off = 0;
-            while (stream.length - off > 236) {
-                byte[] chunk = Arrays.copyOfRange(stream, off, off + 236);
+            while (stream.length - off > 172) {
+                int len = Math.min(236, stream.length - off - 172);
+                byte[] chunk = Arrays.copyOfRange(stream, off, off + len);
                 assertEquals(0x9000, inner(l2, s2, 0x33, 1, chunk).sw(), "update");
-                off += 236;
+                off += len;
             }
-            Response fin = inner(l2, s2, 0x33, 2, Arrays.copyOfRange(stream, off, stream.length));
+            Response fin =
+                    inner(
+                            l2,
+                            s2,
+                            0x33,
+                            2,
+                            Vecs.ed25519Finish(
+                                    Arrays.copyOfRange(stream, 0, off),
+                                    Arrays.copyOfRange(stream, off, stream.length)));
             assertEquals(0x9000, fin.sw(), "finish");
             byte[] signature = Ed25519.signature(encodedR, fin.data());
             // the independent oracle: BouncyCastle Ed25519Signer over the RFC 8032 key

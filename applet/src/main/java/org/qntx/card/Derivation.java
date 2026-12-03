@@ -285,6 +285,7 @@ final class Derivation {
                 ISOException.throwIt(Const.SW_FAULT);
             }
             Bytes.wipe(p, (short) 0, (short) p.length);
+            session.markEffect(Const.INS_PUBLIC_KEY);
             return (short) (Const.COMPRESSED_LEN + Const.HASH_LEN);
         }
         // §10.4: a = clamped scalar of the leaf, reduced mod ℓ; A = a·G_W → W(A) = X ‖ Y
@@ -300,6 +301,7 @@ final class Derivation {
         }
         Bytes.wipe(h, (short) 0, (short) 128);
         Bytes.wipe(p, (short) 0, (short) p.length);
+        session.markEffect(Const.INS_PUBLIC_KEY);
         return (short) 64;
     }
 
@@ -407,6 +409,14 @@ final class Derivation {
         short depth = (short) (buf[pathOff] & 0xFF);
         if (depth < 1 || depth > Const.MAX_DEPTH) {
             ISOException.throwIt(Const.SW_FAULT);
+        }
+        // the second evaluation of the §9.2 point-bearing-levels bound of derive: a single
+        // faulted comparison in the first derivation's shape check cannot then produce a
+        // key for a path the command must refuse (§16.2 item 4)
+        for (short i = 0; i < (short) (depth - 2); i++) {
+            if ((buf[(short) (pathOff + 1 + i * 4)] & 0x80) == 0) {
+                ISOException.throwIt(Const.SW_FAULT);
+            }
         }
         if (curve == CURVE_ED) {
             for (short i = 0; i != depth; i++) {

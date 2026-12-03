@@ -200,6 +200,7 @@ final class Ed25519 {
             ISOException.throwIt(Const.SW_FAULT);
         }
         session.setPending(Const.PENDING_STREAM); // armed last (§9.2)
+        session.markEffect(Const.INS_SIGN_ED25519);
         return (short) 64;
     }
 
@@ -212,6 +213,7 @@ final class Ed25519 {
             ISOException.throwIt(ISO7816.SW_CONDITIONS_NOT_SATISFIED);
         }
         mem.sha512.update(buf, dataOff, dataLen);
+        session.markEffect(Const.INS_SIGN_ED25519);
         return 0;
     }
 
@@ -228,10 +230,31 @@ final class Ed25519 {
         byte[] n = mem.N;
         byte[] p = mem.P;
         byte[] ed = mem.edStream;
-        // k = int_le(H.final()) mod ℓ
-        mem.sha512.doFinal(buf, dataOff, dataLen, n, (short) 0);
+        // design §16: finish data is chunk(1..172) ‖ d(64) with d = SHA-512(stream) from the
+        // host; the stream is finished over chunk only, and the raw digest is compared with d
+        // in constant time twice before k is reduced — a skipped or mis-offset update can no
+        // longer sign for a message the host never sent (I.2: the independent operand comes
+        // from the host, the one re-hash the single engine cannot provide)
+        short chunkLen = (short) (dataLen - 64);
+        mem.sha512.doFinal(buf, dataOff, chunkLen, n, (short) 0);
+        short dOff = (short) (dataOff + chunkLen);
+        if (Bytes.equal(n, (short) 0, buf, dOff, (short) 64) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        if (Bytes.equal(n, (short) 0, buf, dOff, (short) 64) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        // the public challenge reduction is computed twice from separated copies of the raw
+        // digest: one faulted reverse/reduction must not sign for a challenge the host did not
+        // measure (§16.2 item 10); the point equation alone cannot detect that shared-input fault
+        Util.arrayCopyNonAtomic(n, (short) 0, p, (short) 0, (short) 64);
         Bytes.reverse(n, (short) 0, h, (short) 0, (short) 64);
         modArith.reduce512(h, (short) 0, h, F_K);
+        Bytes.reverse(p, (short) 0, h, (short) 0, (short) 64);
+        modArith.reduce512(h, (short) 0, h, F_TMP);
+        if (Bytes.equal(h, F_K, h, F_TMP, (short) 32) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         Util.arrayCopy(ed, ED_R, h, F_R, (short) 32);
         // S = ((r + k·a₁) + k·a₂) mod ℓ, shares re-drawn per signature (§16.2 item 7)
         modArith.share(ModArith.MOD_L, ed, ED_A, h, (short) 0, h, (short) 32);
@@ -252,19 +275,33 @@ final class Ed25519 {
         // I.3: re-read the bytes that leave, reverse them into their own slot and repeat the
         // stream verification. k is public (the message transcript is not secret), so the
         // verification negates the retained reduction instead of reducing the raw digest again.
-        modArith.negate(ModArith.MOD_L, h, F_K);
-        Bytes.reverse(buf, (short) 0, h, F_R, (short) 32);
-        wei.mul(h, F_K, ed, ED_PT_A, p, (short) 0);
-        wei.mulAdd(h, F_R, p, (short) 0, p, (short) 65);
-        if (Bytes.equal(p, (short) 65, ed, ED_PT_R, Const.POINT_LEN) != Const.CHECK_OK) {
+        // Every mem.* reference of the second instance is a fresh load at the point of use
+        // (design rule I.2): a handle fault on the first instance's captured local cannot move
+        // the stream, the scalar slots and the verification to the same substituted array.
+        modArith.negate(ModArith.MOD_L, mem.H, F_K);
+        Bytes.reverse(buf, (short) 0, mem.H, F_R, (short) 32);
+        // the scalar multiplication is blind to a residue plus one group order; the bytes that
+        // leave must be the canonical le32(S), so the output scalar is range-checked twice
+        if (modArith.below(ModArith.MOD_L, mem.H, F_R) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        if (Bytes.equal(p, (short) 65, ed, ED_PT_R, Const.POINT_LEN) != Const.CHECK_OK) {
+        if (modArith.below(ModArith.MOD_L, mem.H, F_R) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        wei.mul(mem.H, F_K, mem.edStream, ED_PT_A, mem.P, (short) 0);
+        wei.mulAdd(mem.H, F_R, mem.P, (short) 0, mem.P, (short) 65);
+        if (Bytes.equal(mem.P, (short) 65, mem.edStream, ED_PT_R, Const.POINT_LEN)
+                != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        if (Bytes.equal(mem.P, (short) 65, mem.edStream, ED_PT_R, Const.POINT_LEN)
+                != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         // §12.3: wipe the stream here as well — endDispatch ends it again on any outcome
         Bytes.wipe(ed, (short) 0, (short) ed.length);
         Bytes.wipe(h, (short) 0, (short) h.length);
+        session.markEffect(Const.INS_SIGN_ED25519);
         return (short) 32;
     }
 
@@ -283,8 +320,13 @@ final class Ed25519 {
      * r} exists. Kept narrow so the commit's work is exactly what the spec names.
      */
     private void tEdctr(byte[] n32, short off) {
+        state.frameDigest(State.TX_EDCTR, mem, (short) 0, (byte) 0x3C);
         JCSystem.beginTransaction();
         state.write(State.OFF_EDCOUNTER, n32, off, (short) 4);
+        state.frameDigest(State.TX_EDCTR, mem, Const.HASH_LEN, (byte) 0xC3);
+        state.frameCheck(mem);
         JCSystem.commitTransaction();
+        state.frameDigest(State.TX_EDCTR, mem, Const.HASH_LEN, (byte) 0x5A);
+        state.frameCheck(mem);
     }
 }

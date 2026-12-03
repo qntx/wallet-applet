@@ -48,14 +48,15 @@ final class RecordWrapPlaintextTest {
     }
 
     public static void main(String[] args) {
-        // the second Cipher.doFinal of Session.wrap — the one encrypting buf[0..plen) (§8.4)
+        // the first full-message Cipher.doFinal of Session.wrap — the reEnc encryption of
+        // buf[0..plen) after the two single-block IV computations (§8.4)
         Poc4.Site site =
                 Poc4.site(
                         "org.qntx.card.Session",
                         "wrapBuffer",
                         "javacardx/crypto/Cipher",
                         "doFinal",
-                        2);
+                        3);
         System.out.println("SITE_WEAVING=" + Agent.siteWeaving());
         System.out.println("SITE=" + site.key());
         System.out.println("SITE_TARGET=" + site.target());

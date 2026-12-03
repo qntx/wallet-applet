@@ -45,4 +45,54 @@ public final class Wei25519Map {
         }
         return out;
     }
+
+    /**
+     * The card's exact Ed25519 stream equation on Wei25519: {@code S·G_W = R +
+     * int_le(H(stream))·A}. {@code wR}/{@code wA} are the protocol's 64-byte Wei points and {@code
+     * sLe32} the card's little-endian scalar output. This is the host oracle for streams that are
+     * not already a well-formed RFC 8032 {@code encode(R) ‖ encode(A) ‖ M} transcript.
+     */
+    public static boolean verifyWei(byte[] wR, byte[] wA, byte[] stream, byte[] sLe32) {
+        if (wR == null
+                || wA == null
+                || wR.length != 64
+                || wA.length != 64
+                || sLe32 == null
+                || sLe32.length != 32) {
+            return false;
+        }
+        try {
+            org.bouncycastle.math.ec.ECPoint r = point(wR);
+            org.bouncycastle.math.ec.ECPoint a = point(wA);
+            BigInteger s = littleEndian(sLe32);
+            if (s.compareTo(Wei25519.ORDER) >= 0) {
+                return false;
+            }
+            BigInteger k = littleEndian(Crypto.sha512(stream)).mod(Wei25519.ORDER);
+            org.bouncycastle.math.ec.ECPoint left = Wei25519.G.multiply(s).normalize();
+            org.bouncycastle.math.ec.ECPoint right = r.add(a.multiply(k)).normalize();
+            return left.equals(right);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    private static org.bouncycastle.math.ec.ECPoint point(byte[] w) {
+        BigInteger x = new BigInteger(1, Arrays.copyOfRange(w, 0, 32));
+        BigInteger y = new BigInteger(1, Arrays.copyOfRange(w, 32, 64));
+        if (!Wei25519.onCurve(x, y)) {
+            throw new IllegalArgumentException("not a Wei25519 point");
+        }
+        return Wei25519.CURVE.createPoint(x, y);
+    }
+
+    private static BigInteger littleEndian(byte[] in) {
+        byte[] be = in.clone();
+        for (int i = 0, j = be.length - 1; i < j; i++, j--) {
+            byte t = be[i];
+            be[i] = be[j];
+            be[j] = t;
+        }
+        return new BigInteger(1, be);
+    }
 }

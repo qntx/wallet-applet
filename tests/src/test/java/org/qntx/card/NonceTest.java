@@ -81,7 +81,7 @@ final class NonceTest {
                         Wei25519Map.encode(begin.data()),
                         Wei25519Map.encode(Vecs.pkEdSolana()),
                         message);
-        Response fin = inner(0x33, 2, stream);
+        Response fin = inner(0x33, 2, Vecs.ed25519Finish(new byte[0], stream));
         assertEquals(0x9000, fin.sw());
         return new Response[] {begin, fin};
     }

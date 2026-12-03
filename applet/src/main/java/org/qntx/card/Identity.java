@@ -28,6 +28,10 @@ final class Identity {
 
     private final Mem mem;
     private final State state;
+
+    /** Late-bound at construction — the session exists only after the identity it wraps. */
+    private Session session;
+
     private final Secp256k1 secp;
     private final KeyPair idKey;
     private final ECPublicKey idPublic;
@@ -58,6 +62,11 @@ final class Identity {
                 (ECPublicKey)
                         KeyBuilder.buildKey(
                                 KeyBuilder.TYPE_EC_FP_PUBLIC, KeyBuilder.LENGTH_EC_FP_256, false);
+    }
+
+    /** Binds the session once, at applet construction — the word writes are compile-time slots. */
+    void bind(Session s) {
+        session = s;
     }
 
     /**
@@ -136,6 +145,8 @@ final class Identity {
         }
         identity(buf, (short) 0);
         checkIdentity(buf);
+        // §16.2 item 14: the transmission boundary compares the length it sends with this word
+        session.setOuterLen(Const.COMPRESSED_LEN);
         return Const.COMPRESSED_LEN;
     }
 
@@ -170,6 +181,7 @@ final class Identity {
         if (c2 != Const.CHECK_OK) {
             ISOException.throwIt(ISO7816.SW_WRONG_DATA);
         }
+        state.frameDigest(State.TX_PERSO, mem, (short) 0, (byte) 0x3C);
         JCSystem.beginTransaction();
         caKey.setW(buf, caOff, Const.POINT_LEN);
         state.write(State.OFF_CERT, buf, ISO7816.OFFSET_CDATA, Const.CERT_LEN);
@@ -214,7 +226,11 @@ final class Identity {
             ISOException.throwIt(Const.SW_FAULT);
         }
         state.setLife(Const.LIFE_BLANK);
+        state.frameDigest(State.TX_PERSO, mem, Const.HASH_LEN, (byte) 0xC3);
+        state.frameCheck(mem);
         JCSystem.commitTransaction();
+        state.frameDigest(State.TX_PERSO, mem, Const.HASH_LEN, (byte) 0x5A);
+        state.frameCheck(mem);
         // A2: the persisted state is read back after the commit — life twice, the certificate
         // against the command bytes and the CA public key against its source (§14.2)
         short pl1 = state.life();
@@ -231,6 +247,8 @@ final class Identity {
         if (Bytes.equal(mem.W, (short) 0, buf, caOff, Const.POINT_LEN) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
+        // §16.2 item 14: an empty response is a committed length too — 0 ^ OUT_MARK is non-zero
+        session.setOuterLen((short) 0);
         return 0;
     }
 

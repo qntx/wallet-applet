@@ -55,6 +55,7 @@ public final class EmuMember {
     public byte[] newOffer() {
         link = randomScalar();
         lk = Crypto.publicKey(link);
+        org.qntx.card.OutputOracle.registerLink(lk, link);
         return concat(lk, Crypto.sign(id, Crypto.sha256(Transfer.LABEL_OFFER, lk)));
     }
 
@@ -108,7 +109,9 @@ public final class EmuMember {
     public static byte[] sealRecord(byte[] z, byte[] m, byte[] payload) {
         byte[][] keys = transferKeys(z, m);
         byte[] ct = Crypto.aesCbc(keys[0], new byte[16], Crypto.m2pad(payload), true);
-        return concat(ct, Crypto.cmac(keys[1], ct));
+        byte[] record = concat(ct, Crypto.cmac(keys[1], ct));
+        org.qntx.card.OutputOracle.registerPayload(record, payload);
+        return record;
     }
 
     /**
