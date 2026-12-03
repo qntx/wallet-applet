@@ -45,11 +45,14 @@ final class Ed25519FinishIndependenceTest {
         // sum exceed the group order, so skipping the conditional subtraction emits a noncanonical
         // but congruent scalar; only the exact-byte range check can refuse it. The §16 digest
         // comparison shifted the finish-path occurrence counts, and they differ by key semantics
-        // (occurrence scan over 222–250: in copy semantics arming 222–233 leaves a canonical
-        // accepted S and 234 is the first occurrence the exact-byte check refuses; in read
-        // semantics 232 already refuses) — arm by role per semantics.
-        boolean copy = !"read".equals(System.getProperty("qntx.sim.keySemantics"));
-        caseRun("CANONICAL", "ModArith.addMod#b3", copy ? 234 : 232, Fault.SITE_TAKE);
+        // the identity draw made it vary between runs, so it is fixed below.
+        // reproducible card identities: the nonce input ID(A) comes from genKeyPair, whose
+        // jcardsim generator is otherwise seeded from the host — and the occurrence count of the
+        // data-dependent reduction branch depends on r
+        System.setProperty("qntx.sim.keygenSeed", "qntx-ed25519-finish-independence");
+        // With the identity fixed the occurrence is stable and equal in both key semantics
+        // (scan 200–262: 231 is the accepted canonical execution, 232 the first refusal).
+        caseRun("CANONICAL", "ModArith.addMod#b3", 232, Fault.SITE_TAKE);
         caseRun("CONTROL", null, 0, 0);
         // The SD sweep row Bytes.reverse#b1 occurrence 199. The duplicated reduction is after
         // the original reverse, so this occurrence still names the first challenge reduction.

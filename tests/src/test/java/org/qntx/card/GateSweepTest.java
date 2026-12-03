@@ -1520,12 +1520,19 @@ final class GateSweepTest {
                                 rapdu.length >= 2
                                         ? Arrays.copyOf(rapdu, rapdu.length - 2)
                                         : new byte[0];
+                        // §17 G6: the TRANSMIT reference — the applet's APDU buffer truncated
+                        // to the committed OPEN length — is what the card assembled and checked
+                        byte[] openRef = cards[i].apduBufferCopy();
+                        if (openRef != null && openRef.length >= 226) {
+                            openRef = Arrays.copyOf(openRef, 226);
+                        }
                         OutputOracle.recordOpen(
                                 cards[i],
                                 Arrays.copyOfRange(req.apdu(), 5, req.apdu().length),
                                 Vecs.sw(rapdu),
                                 openData,
-                                preOpen);
+                                preOpen,
+                                openRef);
                         hostEph[i] = Arrays.copyOfRange(req.apdu(), 5, 70);
                         if (rapdu.length >= 67 && rapdu[rapdu.length - 2] == (byte) 0x90) {
                             cardEph[i] = Arrays.copyOf(rapdu, 65);

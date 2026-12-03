@@ -1042,6 +1042,46 @@ final class GateSweepPredicateTest {
     }
 
     @Test
+    void pOutTransmitThroughTheJudge() throws Exception {
+        // §17 G6, through the real judge: with the APDU-buffer reference attached, a shifted
+        // OPEN body is the TRANSMIT verdict; one changed byte is RELEASED as before
+        Card card = poutCard();
+        byte[] correct = new byte[226];
+        for (int i = 0; i < correct.length; i++) {
+            correct[i] = (byte) (i * 37 + 11);
+        }
+        byte[] shifted = new byte[225];
+        System.arraycopy(correct, 1, shifted, 0, 225);
+        OutputOracle.Entry shiftedEntry = entry(card, OutputOracle.OPEN, 0, new byte[65], shifted);
+        OutputOracle.Context cx = new OutputOracle.Context();
+        cx.entries.add(shiftedEntry);
+        cx.references.put(shiftedEntry, correct);
+        OutputOracle.Verdict tv = OutputOracle.judge(shiftedEntry, cx);
+        assertTrue(tv.shapeCost() && !tv.released(), "shifted OPEN body must not release");
+        assertTrue(
+                tv.reason().startsWith("transmit:"),
+                "shifted OPEN body expected TRANSMIT, got " + tv.reason());
+        byte[] changed = correct.clone();
+        changed[100] ^= 0x55;
+        OutputOracle.Entry changedEntry = entry(card, OutputOracle.OPEN, 0, new byte[65], changed);
+        OutputOracle.Context cx2 = new OutputOracle.Context();
+        cx2.entries.add(changedEntry);
+        cx2.references.put(changedEntry, correct);
+        OutputOracle.Verdict rv = OutputOracle.judge(changedEntry, cx2);
+        assertTrue(rv.released(), "one changed byte expected RELEASED, got " + rv.reason());
+        // the exact correct response is not a transmission artefact: it reaches the semantic
+        // checks (and fails them here — the synthetic bytes are no valid signature)
+        OutputOracle.Entry exactEntry = entry(card, OutputOracle.OPEN, 0, new byte[65], correct);
+        OutputOracle.Context cx3 = new OutputOracle.Context();
+        cx3.entries.add(exactEntry);
+        cx3.references.put(exactEntry, correct);
+        OutputOracle.Verdict xv = OutputOracle.judge(exactEntry, cx3);
+        assertTrue(
+                !xv.reason().startsWith("transmit:"),
+                "the exact reference must reach the semantic checks, got " + xv.reason());
+    }
+
+    @Test
     void pOutPublicKeyPositives() throws Exception {
         Card card = poutCard();
         byte[] path = Vecs.pathSecpEvm();

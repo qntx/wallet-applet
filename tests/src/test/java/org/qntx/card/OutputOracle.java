@@ -149,6 +149,13 @@ public final class OutputOracle {
     /** Per-run transcript. */
     public static final class Context {
         public final List<Entry> entries = new ArrayList<>();
+
+        /**
+         * §17 G6: the correct-response reference of an outer plaintext command — the applet's APDU
+         * buffer truncated to the committed length, captured right after the round trip.
+         */
+        final java.util.Map<Entry, byte[]> references = new java.util.IdentityHashMap<>();
+
         final List<byte[]> edR = new ArrayList<>();
         final List<byte[]> edA = new ArrayList<>();
         final List<byte[]> edMessage = new ArrayList<>();
@@ -260,12 +267,21 @@ public final class OutputOracle {
 
     public static void recordOpen(
             Card card, byte[] hostData, int sw, byte[] response, Snapshot pre) {
+        recordOpen(card, hostData, sw, response, pre, null);
+    }
+
+    /** {@link #recordOpen(Card, byte[], int, byte[], Snapshot)} with the §17 G6 reference. */
+    public static void recordOpen(
+            Card card, byte[] hostData, int sw, byte[] response, Snapshot pre, byte[] reference) {
         Context c = ACTIVE.get();
         if (c == null) {
             return;
         }
-        c.entries.add(
-                new Entry(card, OPEN, 0, 0, hostData, sw, response, pre, snapshot(card), c.setup));
+        Entry e = new Entry(card, OPEN, 0, 0, hostData, sw, response, pre, snapshot(card), c.setup);
+        c.entries.add(e);
+        if (reference != null) {
+            c.references.put(e, reference);
+        }
     }
 
     /** The stored seed and the access hash opening it, or {@code null} when unknown/blank. */
@@ -460,6 +476,18 @@ public final class OutputOracle {
      * tail) or truncated. Any other content is not a transmission artefact.
      */
     public static boolean transmitWindow(byte[] body, byte[] correct) {
+        // the empty window: an all-zeros body is correct[i..i) followed by zeros — a faulted
+        // boundary emits nothing but the wiped tail, never another byte
+        boolean allZero = body.length > 0;
+        for (byte b : body) {
+            if (b != 0) {
+                allZero = false;
+                break;
+            }
+        }
+        if (allZero) {
+            return true;
+        }
         // find the longest prefix of body that is a contiguous window of correct
         for (int start = 0; start <= correct.length; start++) {
             int n = 0;
@@ -681,6 +709,15 @@ public final class OutputOracle {
                     return export1(e, pre, c, ins);
                 }
                 case OPEN -> {
+                    // §17 G6: a window of the correct response (optionally zero-padded) is a
+                    // transmission artefact of the platform boundary, never a release — the
+                    // exact correct response falls through to the semantic judgement
+                    byte[] openRef = c == null ? null : c.references.get(e);
+                    if (openRef != null
+                            && !Arrays.equals(e.response, openRef)
+                            && transmitWindow(e.response, openRef)) {
+                        return Verdict.transmit("open");
+                    }
                     if (e.response.length != 226) return bad("open", "open-length");
                     byte[] cardEph = Arrays.copyOf(e.response, 65);
                     byte[] sig = Arrays.copyOfRange(e.response, 65, 129);

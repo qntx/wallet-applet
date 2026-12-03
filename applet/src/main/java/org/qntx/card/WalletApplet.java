@@ -142,7 +142,15 @@ public final class WalletApplet extends Applet {
         // lengthened send then emits zeros and a shifted or shortened one a contiguous window
         // of the correct response, never another byte (the send itself is the platform's)
         byte[] outBuf = apdu.getBuffer();
+        short fWipe = Bytes.fletcher16(outBuf, (short) 0, len);
         Bytes.wipe(outBuf, len, (short) (outBuf.length - len));
+        if (Bytes.fletcher16(outBuf, (short) 0, len) != fWipe) {
+            // §17 G6: a faulted wipe argument must not carry response bytes away — the
+            // checksum is over the response the handler committed, recomputed after the wipe
+            wipeBuffer(apdu);
+            session.teardown();
+            ISOException.throwIt(Const.SW_FAULT);
+        }
         apdu.setOutgoingAndSend((short) 0, len);
     }
 

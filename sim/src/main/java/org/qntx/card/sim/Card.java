@@ -23,6 +23,7 @@ public final class Card {
 
     private final List<byte[]> wire = new ArrayList<>();
     private boolean wireEnabled;
+    private byte[] apduBufferCopy;
 
     public Card() {
         this(com.licel.jcardsim.crypto.KeySemantics.propertyDefault());
@@ -87,6 +88,7 @@ public final class Card {
         try {
             byte[] copy = wireEnabled ? Arrays.copyOf(apdu, apdu.length) : null;
             byte[] response = simulator.transmitCommand(apdu);
+            apduBufferCopy = captureApduBuffer();
             if (wireEnabled && wire.size() + 2 <= WIRE_FRAMES_MAX) {
                 wire.add(copy);
                 wire.add(Arrays.copyOf(response, response.length));
@@ -97,6 +99,33 @@ public final class Card {
             throw new TornException();
         } finally {
             runtime.unbind();
+        }
+    }
+
+    /**
+     * A copy of the applet's APDU buffer as the last command left it (§17 G6): the response the
+     * applet assembled and checked sits at {@code [0..len)} whatever the final send transmitted,
+     * and the bytes past it are the wiped zeros — the TRANSMIT predicate's correct-response
+     * reference. {@code null} when the buffer could not be read.
+     */
+    public byte[] apduBufferCopy() {
+        return apduBufferCopy == null ? null : Arrays.copyOf(apduBufferCopy, apduBufferCopy.length);
+    }
+
+    private byte[] captureApduBuffer() {
+        // the runtime's APDU instances — javacard.framework.APDU.getCurrentAPDU() is
+        // caller-restricted, so the buffer is reached through the simulator internals
+        try {
+            java.lang.reflect.Field f =
+                    com.licel.jcardsim.base.SimulatorRuntime.class.getDeclaredField("shortAPDU");
+            f.setAccessible(true);
+            Object apdu = f.get(runtime);
+            java.lang.reflect.Field b = apdu.getClass().getDeclaredField("buffer");
+            b.setAccessible(true);
+            byte[] buf = (byte[]) b.get(apdu);
+            return Arrays.copyOf(buf, buf.length);
+        } catch (Exception | Error e) {
+            return null;
         }
     }
 
