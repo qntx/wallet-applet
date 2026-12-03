@@ -205,13 +205,17 @@ final class SignFaultTest {
             }
         }
         // a fault that rewrites stored state after A was computed is caught: corrupt one
-        // byte of a, r and R in edStream between begin and finish
-        for (int off : new int[] {0, 32, 70}) {
+        // byte of a and r in edSecret and of R in edPoints between begin and finish
+        for (int off : new int[] {0, 32}) {
             verified();
             assertEquals(0x9000, inner(0x33, 0, Vecs.pathEdSolana()).sw());
-            Internals.edStreamBytes(applet())[off] ^= 1;
+            Internals.edSecretBytes(applet())[off] ^= 1;
             assertNoOutput(inner(0x33, 2, stream));
         }
+        verified();
+        assertEquals(0x9000, inner(0x33, 0, Vecs.pathEdSolana()).sw());
+        Internals.edPointsBytes(applet())[6] ^= 1; // old stream offset 70 inside R
+        assertNoOutput(inner(0x33, 2, stream));
     }
 
     @Test
@@ -484,9 +488,9 @@ final class SignFaultTest {
         Response r = inner(0x33, 2, new byte[] {9});
         assertEquals(0x9000, r.sw());
         assertEquals(
-                15,
+                18,
                 Fault.calls("Bytes.wipe"),
-                "3 finish + 2 endPending + 4 scratch + rule-B burn wipes");
+                "3 finish + 2 endPending + destination + 4 scratch + rule-B burn wipes");
     }
 
     @Test

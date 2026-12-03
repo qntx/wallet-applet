@@ -24,7 +24,7 @@ import org.qntx.card.tests.Vecs;
 
 /**
  * The two handle-substitution faults the harden4 sweep released: {@code Transfer.loadKeys} compared
- * one stale buffer with itself after its single {@code Mem.H} load became {@code Mem.edStream}, and
+ * one stale buffer with itself after its single {@code Mem.H} load became {@code Mem.edSecret}, and
  * {@code Wallet.wrap} signed the new seal with {@code Mem.verifyMac} instead of {@code
  * Mem.storeMac}. The sites are found through the agent's field-name metadata, never through the
  * bytecode ordinals of the vulnerable revision.
@@ -45,7 +45,7 @@ final class HandleFaultRegressionTest {
         Poc4.saveEvidence(getClass().getSimpleName() + "-" + semantics, r.out());
         Map<String, String> v = r.values();
         assertEquals(0, r.exit(), r.out());
-        assertEquals("edStream", v.get("TRANSFER_SUBSTITUTE"), r.out());
+        assertEquals("edSecret", v.get("TRANSFER_SUBSTITUTE"), r.out());
         assertEquals("verifyMac", v.get("WRAP_SUBSTITUTE"), r.out());
         assertEquals("9000", v.get("CONTROL_EXPORT_SW"), r.out());
         assertEquals("6f00", v.get("EXPORT0_HANDLE_SW"), r.out());
@@ -106,11 +106,11 @@ final class HandleFaultRegressionTest {
         System.arraycopy(offer, 0, data, 97, 129);
         String prefix = fault ? "EXPORT_HANDLE" : "CONTROL_EXPORT";
         if (fault) {
-            // Mem's byte[] fields sort N,P,W,burn,edCache,edStream,... without H: value 6 is
-            // edStream. The first Mem.H load of loadKeys is the K1 operand of the K1=K2 check.
+            // Mem's byte[] fields sort N,S,W,burn,edCache,edSecret,... without H: value 6 is
+            // edSecret. The first Mem.H load of loadKeys is the K1 operand of the K1=K2 check.
             String site = handleSite("Transfer.loadKeys", "org/qntx/card/Mem.H", 1);
             System.out.println("TRANSFER_SITE=" + site);
-            System.out.println("TRANSFER_SUBSTITUTE=edStream");
+            System.out.println("TRANSFER_SUBSTITUTE=edSecret");
             Fault.armSite(site, 1, Fault.SITE_HANDLE, (short) 6);
         }
         Response head =
@@ -257,8 +257,8 @@ final class HandleFaultRegressionTest {
         if (keys == null || !Arrays.equals(bound[0], Vecs.accessHash())) {
             return id + " stored seal is not bound to the sent hash";
         }
-        byte[] st = Internals.stateArray(card.applet(org.qntx.card.tests.Spec.WALLET_AID));
-        byte[] ct = Arrays.copyOfRange(st, State.OFF_CT, State.OFF_TAG);
+        byte[] st = Internals.sealArray(card.applet(org.qntx.card.tests.Spec.WALLET_AID));
+        byte[] ct = Arrays.copyOfRange(st, Seal.OFF_CT, Seal.OFF_TAG);
         if (!Arrays.equals(GateSweepTest.unwrappedSeed(keys, ct), Vecs.seed())) {
             return id + " stored seed differs";
         }
@@ -355,8 +355,8 @@ final class HandleFaultRegressionTest {
         if (keys == null || !Arrays.equals(bound[0], Vecs.accessHashNew())) {
             return id + " stored seal is not bound to the transferred hash";
         }
-        byte[] st = Internals.stateArray(target.card.applet(org.qntx.card.tests.Spec.WALLET_AID));
-        byte[] ct = Arrays.copyOfRange(st, State.OFF_CT, State.OFF_TAG);
+        byte[] st = Internals.sealArray(target.card.applet(org.qntx.card.tests.Spec.WALLET_AID));
+        byte[] ct = Arrays.copyOfRange(st, Seal.OFF_CT, Seal.OFF_TAG);
         if (!Arrays.equals(GateSweepTest.unwrappedSeed(keys, ct), Vecs.seed())) {
             return id + " stored seed differs";
         }

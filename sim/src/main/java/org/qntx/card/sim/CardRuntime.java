@@ -51,7 +51,7 @@ public final class CardRuntime extends SimulatorRuntime {
     public static final int SET_W_CHARGE = 1024;
     public static final int KEY_GEN_CHARGE = 1024;
     public static final int TRANSIENT_POOL = 3990;
-    public static final int TRANSIENT_BUDGET = 3390;
+    public static final int TRANSIENT_BUDGET = 3590;
 
     private static final ThreadLocal<CardRuntime> CURRENT = new ThreadLocal<>();
 

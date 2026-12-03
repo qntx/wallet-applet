@@ -32,7 +32,7 @@ final class TeardownTest {
             AESKey k = Internals.sessionKey(applet, name);
             assertFalse(k.isInitialized(), name + " not clearKey()ed");
         }
-        assertArrayEquals(new byte[130], Internals.pBytes(applet), "Mem.P not wiped");
+        assertArrayEquals(new byte[195], Internals.pBytes(applet), "Mem.P not wiped");
         assertArrayEquals(new byte[256], Internals.wBytes(applet), "Mem.W not wiped");
         assertArrayEquals(new byte[64], Internals.seedBytes(applet), "seed not wiped");
         assertArrayEquals(new byte[154], Internals.secpCacheBytes(applet), "secpCache not wiped");

@@ -160,7 +160,7 @@ final class FaultInjectionTest {
             Fault.armThrow("State.life", 1);
             assertEquals(0x6F00, Vecs.sw(card.transmit(Vecs.unhex(h[0]))), h[1]);
             assertDead(card);
-            assertArrayEquals(new byte[130], Internals.pBytes(applet), h[1] + " P not wiped");
+            assertArrayEquals(new byte[195], Internals.pBytes(applet), h[1] + " P not wiped");
             assertArrayEquals(new byte[256], Internals.wBytes(applet), h[1] + " W not wiped");
             assertEquals(0x6985, Vecs.sw(card.transmit(session.wrap(0x20, 0, 0, new byte[0]))));
             Fault.reset();
@@ -174,7 +174,7 @@ final class FaultInjectionTest {
         Fault.armThrow("State.life", 1);
         assertEquals(0x6F00, Vecs.sw(card.transmit(Open.request(Vecs.RND).apdu())));
         assertDead(card);
-        assertArrayEquals(new byte[130], Internals.pBytes(applet), "OPEN P not wiped");
+        assertArrayEquals(new byte[195], Internals.pBytes(applet), "OPEN P not wiped");
         assertArrayEquals(new byte[256], Internals.wBytes(applet), "OPEN W not wiped");
         assertEquals(0x6985, Vecs.sw(card.transmit(session.wrap(0x20, 0, 0, new byte[0]))));
     }
@@ -190,7 +190,7 @@ final class FaultInjectionTest {
         Response r = Vecs.roundtrip(card, session, 0x20, 0, 0, new byte[0]);
         assertEquals(0x6F00, r.sw());
         assertDead(card);
-        assertArrayEquals(new byte[130], Internals.pBytes(applet), "P not wiped");
+        assertArrayEquals(new byte[195], Internals.pBytes(applet), "P not wiped");
         assertArrayEquals(new byte[256], Internals.wBytes(applet), "W not wiped");
         assertEquals(0x6985, Vecs.sw(card.transmit(session.wrap(0x20, 0, 0, new byte[0]))));
     }

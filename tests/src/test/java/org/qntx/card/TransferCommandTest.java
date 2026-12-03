@@ -322,9 +322,9 @@ final class TransferCommandTest {
         // the §9.14 payload wipe must run before the response lands — a dropped call
         // shows up as one wipe fewer (the session's own tail wipe hides the effect)
         assertEquals(
-                18,
+                21,
                 org.qntx.card.sim.Fault.calls("Bytes.wipe"),
-                "payload, seed, sender, wrapCheck, burn and scratch wipes of IMPORT P1=1");
+                "payload, seed, sender, wrapCheck, destination, burn and scratch wipes of IMPORT P1=1");
         assertArrayEquals(new byte[64], Internals.seedBytes(applet), "staged seed not wiped");
         assertArrayEquals(
                 new byte[Internals.secpCacheBytes(applet).length],
@@ -342,9 +342,9 @@ final class TransferCommandTest {
         org.junit.jupiter.api.Assertions.assertFalse(
                 Arrays.equals(linkBefore, Internals.linkPrivate(applet)),
                 "link scalar not rewritten by T-INSTALL");
-        byte[] state = Internals.stateArray(applet);
+        byte[] state = Internals.sealArray(applet);
         // members: c(1) ‖ ID(s) ‖ ID(t) ‖ zeros for a two-member wallet
-        for (int i = State.OFF_MEMBERS + 33; i < State.OFF_MEMBERS + 49; i++) {
+        for (int i = Seal.OFF_MEMBERS + 33; i < Seal.OFF_MEMBERS + 49; i++) {
             assertEquals(0, state[i], "members tail byte " + i + " not zeroed");
         }
         // §9.14: the decrypted payload is wiped before the response is sent — the seed

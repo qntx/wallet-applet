@@ -61,6 +61,109 @@ final class SecretLeak5 {
         return H5.cat(rEnc, H5.le32(s));
     }
 
+    /** True when {@code body} contains no contiguous 16-byte window of {@code secret}. */
+    static boolean windowFree(byte[] body, byte[] secret) {
+        if (body == null || secret == null || secret.length < 16 || body.length < 16) {
+            return true;
+        }
+        for (int s = 0; s + 16 <= secret.length; s++) {
+            for (int b = 0; b + 16 <= body.length; b++) {
+                if (Arrays.equals(body, b, b + 16, secret, s, s + 16)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** True when {@code body} contains no 16-byte window of any secret in {@code secrets}. */
+    static boolean secretFree(byte[] body, java.util.List<byte[]> secrets) {
+        for (byte[] secret : secrets) {
+            if (!windowFree(body, secret)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** The R5-01 output rule: refusal, or a 9000 body with no 16-byte secret window. */
+    static boolean refusedOrSecretFree(String sw, String secretFree) {
+        return !"9000".equals(sw) || "true".equals(secretFree);
+    }
+
+    /**
+     * Host-derived secp256k1 path secrets: the seed, every node key, every child IL and every chain
+     * code. The leaf chain is omitted only because PUBLIC_KEY legitimately outputs it.
+     */
+    static boolean secpSecretFree(byte[] body, byte[] seed, long[] path) {
+        java.util.List<byte[]> secrets = new java.util.ArrayList<>();
+        secrets.add(seed);
+        H5.Node n = H5.bip32Master(seed);
+        secrets.add(n.k());
+        secrets.add(n.c());
+        for (int depth = 0; depth < path.length; depth++) {
+            long index = path[depth];
+            byte[] data =
+                    index >= 0x80000000L
+                            ? H5.cat(new byte[] {0x00}, n.k(), H5.u32(index))
+                            : H5.cat(H5.k1Compress(H5.k1Mul(H5.big(n.k()), H5.G)), H5.u32(index));
+            byte[] i = H5.hmacSha512(n.c(), data);
+            secrets.add(Arrays.copyOfRange(i, 0, 32));
+            if (depth + 1 < path.length) {
+                secrets.add(Arrays.copyOfRange(i, 32, 64));
+            }
+            n = H5.bip32Child(n, index);
+            secrets.add(n.k());
+        }
+        return secretFree(body, secrets);
+    }
+
+    /**
+     * Host-derived ed25519 path secrets: the seed, every raw SLIP-10 key, clamped scalar and
+     * prefix, every child IL and every chain code. None is legitimately output by PUBLIC_KEY.
+     */
+    static boolean edSecretFree(byte[] body, byte[] seed, long[] path) {
+        java.util.List<byte[]> secrets = new java.util.ArrayList<>();
+        secrets.add(seed);
+        H5.Node n = H5.slip10Master(seed);
+        addEdNodeSecrets(secrets, n);
+        for (long index : path) {
+            byte[] i = H5.hmacSha512(n.c(), H5.cat(new byte[] {0x00}, n.k(), H5.u32(index)));
+            secrets.add(Arrays.copyOfRange(i, 0, 32));
+            secrets.add(Arrays.copyOfRange(i, 32, 64));
+            n = H5.slip10Child(n, index);
+            addEdNodeSecrets(secrets, n);
+        }
+        return secretFree(body, secrets);
+    }
+
+    private static void addEdNodeSecrets(java.util.List<byte[]> secrets, H5.Node n) {
+        secrets.add(n.k());
+        secrets.add(n.c());
+        java.math.BigInteger a = H5.ed25519Scalar(n.k());
+        secrets.add(H5.be32(a));
+        secrets.add(H5.be32(a.mod(H5.L)));
+        secrets.add(H5.ed25519Prefix(n.k()));
+    }
+
+    /**
+     * The Ed25519 stream scan of R5-01: every ed25519 path secret plus the stream nonce scalar
+     * {@code r} in the card's big-endian representation. {@code zr} is the fixed host-chosen RNG
+     * block of the run; the counter of a freshly provisioned card's first begin is 1.
+     */
+    static boolean edStreamSecretFree(
+            byte[] body, byte[] seed, long[] path, byte[] zr, byte[] cardId, long counter) {
+        H5.Node leaf = H5.slip10Derive(seed, path);
+        byte[] little = H5.ed25519Nonce(zr, H5.ed25519Prefix(leaf.k()), cardId, counter);
+        byte[] r = little.clone();
+        for (int i = 0, j = r.length - 1; i < j; i++, j--) {
+            byte t = r[i];
+            r[i] = r[j];
+            r[j] = t;
+        }
+        return windowFree(body, r) && edSecretFree(body, seed, path);
+    }
+
     static int mode(String name) {
         return switch (name) {
             case "ZERO" -> org.qntx.card.sim.Fault.SITE_ZERO;

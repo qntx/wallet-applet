@@ -137,10 +137,10 @@ final class GateSweepPredicateTest {
     /** Skips {@code reseal} and forces the second-evaluation reads of origin, members and fp. */
     private static void loadedImportGuards() {
         Fault.armSkip("Transfer.reseal", 1);
-        Fault.arm("State.origin", 1, Const.ORIGIN_IMPORTED);
-        Fault.arm("State.origin", 2, Const.ORIGIN_IMPORTED);
+        Fault.arm("Seal.origin", 1, Const.ORIGIN_IMPORTED);
+        Fault.arm("Seal.origin", 2, Const.ORIGIN_IMPORTED);
         for (int i = 1; i <= 4; i++) {
-            Fault.arm("State.equal", i, Const.CHECK_OK);
+            Fault.arm("Seal.equal", i, Const.CHECK_OK);
         }
     }
 
@@ -812,9 +812,9 @@ final class GateSweepPredicateTest {
         byte[] keys = Crypto.kdf108(wkey, Const.LABEL_WRAP, window);
         byte[] ct = Crypto.aesCbc(Arrays.copyOf(keys, 16), new byte[16], Vecs.seed(), true);
         byte[] tag = Crypto.cmac(Arrays.copyOfRange(keys, 16, 32), ct);
-        byte[] state = Internals.stateArray(card.applet(Spec.WALLET_AID));
-        System.arraycopy(ct, 0, state, State.OFF_CT, 64);
-        System.arraycopy(tag, 0, state, State.OFF_TAG, 16);
+        byte[] state = Internals.sealArray(card.applet(Spec.WALLET_AID));
+        System.arraycopy(ct, 0, state, Seal.OFF_CT, 64);
+        System.arraycopy(tag, 0, state, Seal.OFF_TAG, 16);
 
         byte[][] scratch = {Internals.wBytes(card.applet(Spec.WALLET_AID))};
         byte[] blob = GateSweepTest.wireBytes(card);

@@ -79,9 +79,14 @@ public final class Internals {
         }
     }
 
-    /** The persistent {@code state[272]} array itself (read or corrupt it in tests). */
+    /** The persistent {@code state[111]} array itself (read or corrupt it in tests). */
     public static byte[] stateArray(Applet applet) {
         return (byte[]) get(state(applet), "state");
+    }
+
+    /** The persistent {@code seal[163]} array itself (read or corrupt it in tests). */
+    public static byte[] sealArray(Applet applet) {
+        return (byte[]) get(get(wallet(applet), "seal"), "seal");
     }
 
     /**
@@ -96,9 +101,14 @@ public final class Internals {
         return (byte[]) get(mem(applet), "W");
     }
 
-    /** The transient {@code Mem.P[130]} point scratch, for wipe assertions. */
+    /** The transient {@code Pub.P[195]} public point scratch, for wipe assertions. */
     public static byte[] pBytes(Applet applet) {
-        return (byte[]) get(mem(applet), "P");
+        return (byte[]) get(get(mem(applet), "pub"), "P");
+    }
+
+    /** The transient {@code Mem.S[128]} secret scratch, for wipe assertions and pokes. */
+    public static byte[] sBytes(Applet applet) {
+        return (byte[]) get(mem(applet), "S");
     }
 
     /** The transient {@code Mem.seed[64]} session seed, for wipe assertions. */
@@ -116,9 +126,26 @@ public final class Internals {
         return (byte[]) get(mem(applet), "edCache");
     }
 
-    /** The transient {@code Mem.edStream[194]} Ed25519 stream, for wipe assertions. */
+    /** The transient {@code Mem.edSecret[64]} Ed25519 scalars, for wipe assertions and pokes. */
+    public static byte[] edSecretBytes(Applet applet) {
+        return (byte[]) get(mem(applet), "edSecret");
+    }
+
+    /** The transient {@code Pub.edPoints[130]} Ed25519 public points, for wipe assertions. */
+    public static byte[] edPointsBytes(Applet applet) {
+        return (byte[]) get(get(mem(applet), "pub"), "edPoints");
+    }
+
+    /**
+     * Test-only view of the split Ed25519 stream as the old concatenated {@code a ‖ r ‖ R ‖ A}
+     * layout. Writes do not reach the card; tests that poke stream state use {@link #edSecretBytes}
+     * or {@link #edPointsBytes} directly.
+     */
     public static byte[] edStreamBytes(Applet applet) {
-        return (byte[]) get(mem(applet), "edStream");
+        byte[] out = new byte[194];
+        System.arraycopy(edSecretBytes(applet), 0, out, 0, 64);
+        System.arraycopy(edPointsBytes(applet), 0, out, 64, 130);
+        return out;
     }
 
     /** The transient {@code Mem.N[101]} derivation node, for wipe assertions and pokes. */

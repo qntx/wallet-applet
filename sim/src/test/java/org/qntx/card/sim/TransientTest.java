@@ -101,7 +101,7 @@ class TransientTest {
         assertTrue(report.contains("agreement algorithm 6 0"), report);
         assertTrue(report.contains("agreement algorithm 5 0"), report);
         assertTrue(report.contains("random algorithm 6 0"), report);
-        assertTrue(report.contains("total " + INSTALL_USED + " / 3990 (budget 3390)"), report);
+        assertTrue(report.contains("total " + INSTALL_USED + " / 3990 (budget 3590)"), report);
     }
 
     @Test

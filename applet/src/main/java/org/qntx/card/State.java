@@ -6,24 +6,20 @@ import javacard.framework.ISOException;
 import javacard.framework.Util;
 
 /**
- * The one persistent {@code byte[274]} holding every non-key field of protocol.md §4.2
- * (architecture.md §4 layout), so each named transaction touches a single array plus its key
- * objects. Writes happen only through {@link #write} and {@link #setLife}, only inside the
- * transaction the spec names, and always atomically. The constructor writes nothing (§4.3): the
- * zero-filled fresh array reads {@code init = 0}, the first initialisation step.
+ * The persistent {@code byte[111]} holding the non-key lifecycle, counter, certificate and install
+ * fields of protocol.md §4.2 (architecture.md §4 layout); the wallet seal lives in {@link Seal}, a
+ * different array type, so a reference fault cannot reach it through this class's objects. Writes
+ * happen only through {@link #write} and {@link #setLife}, only inside the transaction the spec
+ * names, and always atomically. The constructor writes nothing (§4.3): the zero-filled fresh array
+ * reads {@code init = 0}, the first initialisation step.
  */
 final class State {
     static final short OFF_LIFE = 0;
     static final short OFF_FAILS = 2;
-    static final short OFF_ORIGIN = 6;
-    static final short OFF_OFFER = 8;
-    static final short OFF_EDCOUNTER = 10;
-    static final short OFF_MEMBERS = 14;
-    static final short OFF_FP = 63;
-    static final short OFF_CT = 95;
-    static final short OFF_TAG = 159;
-    static final short OFF_CERT = 175;
-    static final short OFF_INIT = 272;
+    static final short OFF_OFFER = 6;
+    static final short OFF_INIT = 8;
+    static final short OFF_CERT = 10;
+    static final short OFF_EDCOUNTER = 107;
 
     private final byte[] state = new byte[Const.STATE_LEN];
 
@@ -77,6 +73,11 @@ final class State {
      * (§16.1 item 5). Only inside the transaction that owns the field.
      */
     void clear(short off, short len) {
+        clearBytes(state, off, len);
+    }
+
+    /** Shared atomic-chunk clear for the persistent State and Seal arrays (§16.1 item 5). */
+    static void clearBytes(byte[] array, short off, short len) {
         short at = off;
         short left = len;
         while (left != 0) {
@@ -84,7 +85,7 @@ final class State {
             if ((short) (n - 33) >= 0) {
                 n = Const.HASH_LEN;
             }
-            Util.arrayCopy(Const.ZEROS, (short) 0, state, at, n);
+            Util.arrayCopy(Const.ZEROS, (short) 0, array, at, n);
             at += n;
             left -= n;
         }
@@ -95,15 +96,6 @@ final class State {
         Util.arrayCopy(state, off, dst, dstOff, len);
     }
 
-    /** The coded {@code origin}; a non-member read is a detected fault (§16.2 item 1). */
-    short origin() {
-        short o = Util.getShort(state, OFF_ORIGIN);
-        if (o != Const.ORIGIN_GENERATED && o != Const.ORIGIN_IMPORTED) {
-            ISOException.throwIt(Const.SW_FAULT);
-        }
-        return o;
-    }
-
     /** The coded {@code offer}; a non-member read is a detected fault (§16.2 item 1). */
     short offer() {
         short o = Util.getShort(state, OFF_OFFER);
@@ -111,14 +103,6 @@ final class State {
             ISOException.throwIt(Const.SW_FAULT);
         }
         return o;
-    }
-
-    /**
-     * Constant-time {@code Bytes.equal} of a region of the persistent array against {@code b},
-     * without copying it out — for the membership and re-seal equality checks of §9.13–9.14.
-     */
-    short equal(short off, byte[] b, short bOff, short len) {
-        return Bytes.equal(state, off, b, bOff, len);
     }
 
     /** Atomic write of a coded life value; only inside the transaction that owns it. */

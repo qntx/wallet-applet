@@ -62,11 +62,11 @@ final class Session {
     private static final short W_A = 162;
     private static final short W_KEYS = 97;
 
-    /** {@link Mem#P} slot of {@link #open}: the host ephemeral. */
+    /** {@link Pub#P} slot of {@link #open}: the host ephemeral. */
     private static final short P_HOST = 0;
 
     /**
-     * {@link Mem#P} slot of {@link #open}'s second KDF output — {@code hostEph} at {@link #P_HOST}
+     * {@link Mem#S} slot of {@link #open}'s second KDF output — {@code hostEph} at {@link #P_HOST}
      * is dead after the second {@code mul}; the {@code getKey} read-back lands at {@code P_K2 +
      * 64}, right behind it.
      */
@@ -158,7 +158,8 @@ final class Session {
             ISOException.throwIt(ISO7816.SW_WRONG_DATA);
         }
         teardown();
-        byte[] p = mem.P;
+        byte[] p = mem.pub.P;
+        byte[] secret = mem.S;
         byte[] w = mem.W;
         Util.arrayCopy(buf, ISO7816.OFFSET_CDATA, p, P_HOST, Const.POINT_LEN);
         secp.randomScalar(w, W_X);
@@ -209,10 +210,10 @@ final class Session {
                 w,
                 W_TH,
                 Const.HASH_LEN,
-                p,
+                secret,
                 P_K2,
                 (short) 64);
-        if (Bytes.equal(w, W_KEYS, p, P_K2, (short) 64) != Const.CHECK_OK) {
+        if (Bytes.equal(w, W_KEYS, secret, P_K2, (short) 64) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         kce.setKey(w, (short) (W_KEYS + 0));
@@ -221,11 +222,11 @@ final class Session {
         krm.setKey(w, (short) (W_KEYS + 48));
         // each key object is read back and compared with the second derivation:
         // a skipped or faulted setKey leaves no session keys at all (§16.2 item 4)
-        kce.getKey(p, (short) (P_K2 + 64));
-        kcm.getKey(p, (short) (P_K2 + 80));
-        kre.getKey(p, (short) (P_K2 + 96));
-        krm.getKey(p, (short) (P_K2 + 112));
-        if (Bytes.equal(p, (short) (P_K2 + 64), p, P_K2, (short) 64) != Const.CHECK_OK) {
+        kce.getKey(secret, (short) (P_K2 + 64));
+        kcm.getKey(secret, (short) (P_K2 + 80));
+        kre.getKey(secret, (short) (P_K2 + 96));
+        krm.getKey(secret, (short) (P_K2 + 112));
+        if (Bytes.equal(secret, (short) (P_K2 + 64), secret, P_K2, (short) 64) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         initEngines();
@@ -570,16 +571,17 @@ final class Session {
     }
 
     /**
-     * Ends the active pending state (§9.2): wipes the Ed25519 stream {@link Mem#edStream}, resets
-     * the shared SHA-512 engine the stream hashes with, overwrites the pending export/import keys
-     * {@link Mem#kTe}/{@link Mem#kTm} with fresh random values and wipes the pending sender {@link
-     * Mem#sender} (§8.5, every run — the keys hold a completed or aborted transfer's shared
-     * secret), and clears the word. Idempotent — also runs when the word is already {@code 0x0000}.
-     * The digest reset is the only stream-state cleanup: {@code begin} relies on it rather than
-     * resetting again.
+     * Ends the active pending state (§9.2): wipes the Ed25519 secret stream {@link Mem#edSecret}
+     * and public points {@link Pub#edPoints}, resets the shared SHA-512 engine the stream hashes
+     * with, overwrites the pending export/import keys {@link Mem#kTe}/{@link Mem#kTm} with fresh
+     * random values and wipes the pending sender {@link Mem#sender} (§8.5, every run — the keys
+     * hold a completed or aborted transfer's shared secret), and clears the word. Idempotent — also
+     * runs when the word is already {@code 0x0000}. The digest reset is the only stream-state
+     * cleanup: {@code begin} relies on it rather than resetting again.
      */
     private void endPending() {
-        Bytes.wipe(mem.edStream, (short) 0, (short) mem.edStream.length);
+        Bytes.wipe(mem.edSecret, (short) 0, (short) mem.edSecret.length);
+        Bytes.wipe(mem.pub.edPoints, (short) 0, (short) mem.pub.edPoints.length);
         mem.resetSha512();
         // outside a pending transfer K_te/K_tm must be keys nobody holds: fresh
         // random values, never a constant, so a pending check bypassed by a fault

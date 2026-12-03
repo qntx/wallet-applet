@@ -3,7 +3,7 @@
 package org.qntx.card.review5;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
 import java.util.Map;
@@ -26,12 +26,29 @@ final class PublicKeyEdGenerateSecretSkipTest {
             Poc5.saveEvidence(getClass().getSimpleName() + "-" + semantics, r.out());
             Map<String, String> v = r.values();
             assertEquals(0, r.exit(), r.out());
-            assertNotEquals("9000", v.get("SW"), r.out());
+            assertTrue(SecretLeak5.refusedOrSecretFree(v.get("SW"), v.get("SECRET_FREE")), r.out());
             assertEquals("false", v.get("BYTE0_FOUND"), r.out());
             assertEquals("false", v.get("KEY_EQ_HOST"), r.out());
             assertEquals("false", v.get("FORGE_BC_VERIFIES"), r.out());
             for (int which = 1; which <= 2; which++) {
+                assertTrue(
+                        SecretLeak5.refusedOrSecretFree(
+                                v.get("OCC" + which + "_SW"),
+                                v.get("OCC" + which + "_SECRET_FREE")),
+                        r.out());
                 assertEquals("false", v.get("OCC" + which + "_LEAKS_KEY"), r.out());
+            }
+            for (String label :
+                    new String[] {
+                        "SKIP", "FORCE0", "FORCE65", "FORCE_CHECK_FAIL", "FORCE_CHECK_OK"
+                    }) {
+                if (v.get("MODE_" + label + "_SW") != null) {
+                    assertTrue(
+                            SecretLeak5.refusedOrSecretFree(
+                                    v.get("MODE_" + label + "_SW"),
+                                    v.get("MODE_" + label + "_SECRET_FREE")),
+                            r.out());
+                }
             }
         }
     }
@@ -64,6 +81,10 @@ final class PublicKeyEdGenerateSecretSkipTest {
         Fault.reset();
         System.out.println("SW=" + PublicTree5.sw(out.sw()));
         System.out.println("OUT_LEN=" + (out.data() == null ? -1 : out.data().length));
+        System.out.println(
+                "SECRET_FREE="
+                        + SecretLeak5.edSecretFree(
+                                out.data(), PublicTree5.SEED, SecretLeak5.ED_ACCOUNT));
         System.out.println(
                 "OUT_TAIL_EQ_HOST_KEY_SHIFTED="
                         + (out.data() != null
@@ -109,6 +130,12 @@ final class PublicKeyEdGenerateSecretSkipTest {
                                     Arrays.copyOfRange(occurrence.data(), 0, 31),
                                     Arrays.copyOfRange(hostLeaf.k(), 1, 32));
             System.out.println("OCC" + which + "_SW=" + PublicTree5.sw(occurrence.sw()));
+            System.out.println(
+                    "OCC"
+                            + which
+                            + "_SECRET_FREE="
+                            + SecretLeak5.edSecretFree(
+                                    occurrence.data(), PublicTree5.SEED, SecretLeak5.ED_ACCOUNT));
             System.out.println("OCC" + which + "_LEAKS_KEY=" + leaks);
         }
 
@@ -146,6 +173,12 @@ final class PublicKeyEdGenerateSecretSkipTest {
                                 Arrays.copyOfRange(out.data(), 0, 31),
                                 Arrays.copyOfRange(hostKey, 1, 32));
         System.out.println("MODE_" + label + "_SW=" + PublicTree5.sw(out.sw()));
+        System.out.println(
+                "MODE_"
+                        + label
+                        + "_SECRET_FREE="
+                        + SecretLeak5.edSecretFree(
+                                out.data(), PublicTree5.SEED, SecretLeak5.ED_ACCOUNT));
         System.out.println("MODE_" + label + "_LEAKS_KEY=" + leaks);
     }
 }

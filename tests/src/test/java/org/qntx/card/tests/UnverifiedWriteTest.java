@@ -119,7 +119,7 @@ final class UnverifiedWriteTest {
         assertEquals(0x9000, Vecs.roundtrip(target, tSession, 0x42, 0, 0, import0).sw(), "IMPORT0");
         assertTrue(target.writes() <= 1, "IMPORT0 writes at most the peer slot");
         assertEquals(0x9000, Vecs.roundtrip(target, tSession, 0x42, 1, 0, payload).sw(), "IMPORT1");
-        assertEquals(List.of(2048), target.commits(), "T-INSTALL commit bytes");
+        assertEquals(List.of(3072), target.commits(), "T-INSTALL commit bytes");
 
         // now LOADED and unverified: OFFER arms a fresh offer
         assertEquals(
@@ -163,7 +163,7 @@ final class UnverifiedWriteTest {
         // and the genuine payload installs inside T-INSTALL alone
         assertEquals(0x9000, Vecs.roundtrip(target, tSession, 0x42, 0, 0, import0).sw());
         assertEquals(0x9000, Vecs.roundtrip(target, tSession, 0x42, 1, 0, payload).sw());
-        assertEquals(List.of(2048), target.commits(), "T-INSTALL is the only commit");
+        assertEquals(List.of(3072), target.commits(), "T-INSTALL is the only commit");
     }
 
     @Test
@@ -182,7 +182,7 @@ final class UnverifiedWriteTest {
             for (int c : card.commits()) {
                 if (c == 1024) {
                     tFail++;
-                } else if (c == 2048) {
+                } else if (c == 3072) {
                     tErase++;
                 }
             }

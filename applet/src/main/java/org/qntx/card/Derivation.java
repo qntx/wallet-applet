@@ -14,9 +14,9 @@ import javacard.security.MessageDigest;
  * in software over the shared SHA-512 engine (RFC 2104, block 128; every key used here is at most
  * 64 bytes) with {@link Mem#H} as the pad/digest area and {@link Mem#N} as the working node.
  *
- * <p>Caches never change outputs: a hit only skips recomputation of a node the same derivation
- * would produce. Both caches are session state — wiped by VERIFY step 1, ERASE, IMPORT and teardown
- * — never by {@link Mem#wipeScratch}.
+ * <p>A cache fault can change a public output (class I, docs/threat-model.md T-F3), never output a
+ * secret. Both caches are session state — wiped by VERIFY step 1, ERASE, IMPORT and teardown —
+ * never by {@link Mem#wipeScratch}.
  */
 final class Derivation {
     /** Curve selector: the command's {@code P1} (§9.8). */
@@ -44,11 +44,14 @@ final class Derivation {
     private static final short C_CHAIN = 57;
     private static final short C_PUB = 89;
 
-    /** {@link Mem#P} slot: uncompressed point / CKD {@code I} (64 B), below the identity slot. */
+    /** {@link Pub#P} slot: uncompressed public point. */
     private static final short P_TMP = 0;
 
+    /** {@link Mem#S} slot: secret CKD {@code I} (64 B). */
+    private static final short S_I = 0;
+
     /**
-     * {@link Mem#P} slot of a child's parent public point {@code K_par} (65 B): the point the
+     * {@link Pub#P} slot of a child's parent public point {@code K_par} (65 B): the point the
      * non-hardened CKD input compresses from and, after {@link #derive} of a non-hardened leaf, the
      * key {@link Ecdsa} needs for the §16.2 item 6 public-derivation check.
      */
@@ -130,7 +133,7 @@ final class Derivation {
      * One {@code CKDpriv} step of §10.3 / the hardened-only SLIP-10 step of §10.4: reads the node
      * in {@link Mem#N}, applies index {@code data[iOff..iOff+4)} (big-endian), leaves the child
      * node in {@link Mem#N} and, for a non-hardened step, this parent's uncompressed public point
-     * at {@code Mem#P[65..130)}. {@code pub[pOff]} is THIS parent's cached point: {@code pOff < 0}
+     * at {@code Pub#P[65..130)}. {@code pub[pOff]} is THIS parent's cached point: {@code pOff < 0}
      * means none (the point is computed), a marker {@code 0x04} reuses the slot, any other marker
      * computes the point and fills the slot. A {@code CryptoException} from the point
      * multiplication is an invalid child (§16.2 item 9), not an error. Coded result: {@code IL < n}
@@ -138,7 +141,7 @@ final class Derivation {
      */
     short child(byte[] data, short iOff, byte curve, byte[] pub, short pOff) {
         byte[] n = mem.N;
-        byte[] p = mem.P;
+        byte[] p = mem.pub.P;
         boolean hardened = (data[iOff] & 0x80) != 0 || curve == CURVE_ED;
         short c = Const.CHECK_OK;
         if (hardened) {
@@ -146,12 +149,12 @@ final class Derivation {
             Util.arrayCopy(n, N_KEY, n, (short) (N_CKD + 1), (short) 32);
         } else if (pOff > -1 && pub[pOff] == 0x04) {
             // the slot belongs to this parent: reuse its uncompressed point for the CKD input
-            // and for the leaf's K_par at Mem.P[65..130)
+            // and for the leaf's K_par at pub.P[65..130)
             secp.compress(pub, pOff, n, N_CKD);
             Util.arrayCopy(pub, pOff, p, P_PAR, Const.POINT_LEN);
         } else {
             try {
-                // the point is computed into P[65..130): the HMAC output overwrites P[0..65)
+                // the point is computed into pub.P[65..130), public scratch of §16.2 item 13
                 secp.mul(n, N_KEY, Secp256k1.G, (short) 0, p, P_PAR);
                 secp.wipeScalar();
                 secp.compress(p, P_PAR, n, N_CKD);
@@ -166,24 +169,24 @@ final class Derivation {
         }
         if (c == Const.CHECK_OK) {
             Util.arrayCopy(data, iOff, n, (short) (N_CKD + 33), (short) 4);
-            hmac(n, N_CHAIN, Const.HASH_LEN, n, N_CKD, N_CKD_LEN, p, P_TMP);
+            hmac(n, N_CHAIN, Const.HASH_LEN, n, N_CKD, N_CKD_LEN, mem.S, S_I);
             if (curve == CURVE_ED) {
-                Util.arrayCopy(p, P_TMP, n, N_KEY, (short) 64);
+                Util.arrayCopy(mem.S, S_I, n, N_KEY, (short) 64);
             } else {
-                c = stepSecp(n, p);
+                c = stepSecp(n, mem.S);
             }
         }
         return c;
     }
 
     // the secp256k1 tail of a child step: IL < n, k = (int(IL) + k_par) mod n, k != 0
-    private short stepSecp(byte[] n, byte[] p) {
+    private short stepSecp(byte[] n, byte[] secret) {
         short r = Const.CHECK_FAIL;
-        if (modArith.below(ModArith.MOD_N, p, P_TMP) == Const.CHECK_OK) {
+        if (modArith.below(ModArith.MOD_N, secret, S_I) == Const.CHECK_OK) {
             // k = (int(IL) + k_par) mod n, in place in the node slot
-            modArith.addMod(ModArith.MOD_N, p, P_TMP, n, N_KEY, n, N_KEY);
+            modArith.addMod(ModArith.MOD_N, secret, S_I, n, N_KEY, n, N_KEY);
             if (Bytes.isZero(n, N_KEY, (short) 32) != Const.CHECK_OK) {
-                Util.arrayCopy(p, (short) (P_TMP + 32), n, N_CHAIN, Const.HASH_LEN);
+                Util.arrayCopy(secret, (short) (S_I + 32), n, N_CHAIN, Const.HASH_LEN);
                 r = Const.CHECK_OK;
             }
         }
@@ -199,9 +202,10 @@ final class Derivation {
         if (master(mem.seed, (short) 0, (short) mem.seed.length, n, N_KEY) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        secp.mul(n, N_KEY, Secp256k1.G, (short) 0, mem.P, P_TMP);
+        Bytes.wipe(mem.pub.P, P_TMP, Const.POINT_LEN);
+        secp.mul(n, N_KEY, Secp256k1.G, (short) 0, mem.pub.P, P_TMP);
         secp.wipeScalar();
-        secp.compress(mem.P, P_TMP, out, oOff);
+        secp.compress(mem.pub.P, P_TMP, out, oOff);
     }
 
     /** §8.5 / §9.5 step 1: wipes both node caches (session state, not scratch). */
@@ -219,7 +223,7 @@ final class Derivation {
     short publicKey(byte[] buf, byte p1, short dataOff, short dataLen) {
         derive(buf, p1, dataOff);
         byte[] n = mem.N;
-        byte[] p = mem.P;
+        byte[] p = mem.pub.P;
         // the guarded check, evaluated twice, immediately before the output (§16.2 item 4);
         // the second evaluation reads the shadow word
         if (session.verified() != Const.VERIFIED_YES) {
@@ -229,16 +233,24 @@ final class Derivation {
             ISOException.throwIt(Const.SW_FAULT);
         }
         if (p1 == CURVE_SECP) {
+            Bytes.wipe(p, P_TMP, Const.POINT_LEN);
             secp.mul(n, N_KEY, Secp256k1.G, (short) 0, p, P_TMP);
             secp.wipeScalar();
             secp.compress(p, P_TMP, buf, (short) 0);
             Util.arrayCopy(n, N_CHAIN, buf, Const.COMPRESSED_LEN, Const.HASH_LEN);
+            // §16.2 item 13: the one checked public-key copy is re-compared with a fresh
+            // load of its source after the copy, so an assembly fault is refused
+            if (Bytes.equal(buf, Const.COMPRESSED_LEN, mem.N, N_CHAIN, Const.HASH_LEN)
+                    != Const.CHECK_OK) {
+                ISOException.throwIt(Const.SW_FAULT);
+            }
             Bytes.wipe(p, (short) 0, (short) p.length);
             return (short) (Const.COMPRESSED_LEN + Const.HASH_LEN);
         }
         // §10.4: a = clamped scalar of the leaf, reduced mod ℓ; A = a·G_W → W(A) = X ‖ Y
         byte[] h = mem.H;
         edKey(h, (short) 64, (short) 96);
+        Bytes.wipe(p, P_TMP, Const.POINT_LEN);
         wei.mulBase(h, (short) 64, p, P_TMP);
         Util.arrayCopy(p, (short) (P_TMP + 1), buf, (short) 0, (short) 64);
         Bytes.wipe(h, (short) 0, (short) 128);
@@ -251,9 +263,9 @@ final class Derivation {
      * checks in order — {@code depth ∈ [1, 7]}, every ed25519 index hardened, every BIP-32 child
      * valid (each {@code 6A80}) — the node caches and the wipe-and-{@code 6A80} on an invalid
      * child. Post-condition: {@code N[0..64)} = leaf {@code key ‖ chain}; for secp256k1
-     * additionally {@code P[0..32)} = {@code IL} of the leaf step and, when the leaf index is
-     * non-hardened, {@code P[65..130)} = the uncompressed parent public key {@code K_par} (also for
-     * {@code depth = 1}, whose parent is the master).
+     * additionally {@code S[0..32)} = {@code IL} of the leaf step and, when the leaf index is
+     * non-hardened, {@code pub.P[65..130)} = the uncompressed parent public key {@code K_par} (also
+     * for {@code depth = 1}, whose parent is the master).
      */
     void derive(byte[] buf, byte curve, short dataOff) {
         byte[] n = mem.N;

@@ -28,9 +28,9 @@ import org.qntx.card.tests.Vecs;
  */
 final class VerifyTearTest {
 
-    private static final short OFF_CT = State.OFF_CT;
-    private static final short OFF_TAG = State.OFF_TAG;
-    private static final short OFF_FP = State.OFF_FP;
+    private static final short OFF_CT = Seal.OFF_CT;
+    private static final short OFF_TAG = Seal.OFF_TAG;
+    private static final short OFF_FP = Seal.OFF_FP;
 
     private Card card;
     private Session session;
@@ -103,7 +103,7 @@ final class VerifyTearTest {
     }
 
     private void assertLoadedyFieldsIntact() {
-        byte[] s = Internals.stateArray(applet());
+        byte[] s = Internals.sealArray(applet());
         boolean nonzero = false;
         for (int i = OFF_CT; i < OFF_CT + 64; i++) {
             nonzero |= s[i] != 0;
@@ -168,14 +168,14 @@ final class VerifyTearTest {
     }
 
     private void assertAllErased() {
-        byte[] s = Internals.stateArray(applet());
+        byte[] seal = Internals.sealArray(applet());
         assertEquals(0, fails());
-        for (int i = State.OFF_ORIGIN; i <= State.OFF_OFFER + 1; i++) {
-            assertEquals(0, s[i], "origin/offer not cleared");
+        for (int i = Seal.OFF_ORIGIN; i < Seal.OFF_TAG + 16; i++) {
+            assertEquals(0, seal[i], "seal not cleared");
         }
-        for (int i = State.OFF_MEMBERS; i < State.OFF_CERT; i++) {
-            assertEquals(0, s[i], "members/fp/ct/tag not cleared");
-        }
+        byte[] state = Internals.stateArray(applet());
+        assertEquals(Const.LIFE_BLANK, Util.getShort(state, State.OFF_LIFE));
+        assertEquals(Const.OFFER_NONE, Util.getShort(state, State.OFF_OFFER));
     }
 
     @Test

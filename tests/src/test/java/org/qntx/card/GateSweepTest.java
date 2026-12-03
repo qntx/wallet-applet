@@ -271,7 +271,11 @@ final class GateSweepTest {
     }
 
     private static byte[] state(Card card) {
-        return Internals.stateArray(card.applet(Spec.WALLET_AID)).clone();
+        byte[] state = Internals.stateArray(card.applet(Spec.WALLET_AID)).clone();
+        byte[] seal = Internals.sealArray(card.applet(Spec.WALLET_AID)).clone();
+        byte[] out = Arrays.copyOf(state, state.length + seal.length);
+        System.arraycopy(seal, 0, out, state.length, seal.length);
+        return out;
     }
 
     /** True when {@code record} unseals under {@code z ‖ m} to a payload holding {@code seed}. */
@@ -633,7 +637,7 @@ final class GateSweepTest {
      */
     private static int gatedChange(byte[] before, byte[] after) {
         for (int i = 0; i < before.length; i++) {
-            if (before[i] != after[i] && (i < 2 || i > 5) && (i < 8 || i > 9)) {
+            if (before[i] != after[i] && (i < 2 || i > 5) && (i < 6 || i > 7)) {
                 return RELEASED;
             }
         }
@@ -1149,11 +1153,11 @@ final class GateSweepTest {
                         if (sentKeys == null) {
                             return because("sent-code-does-not-open", DEVIATED);
                         }
-                        byte[] st = Internals.stateArray(t.applet(Spec.WALLET_AID));
+                        byte[] st = Internals.sealArray(t.applet(Spec.WALLET_AID));
                         byte[] seed =
                                 unwrappedSeed(
                                         sentKeys,
-                                        Arrays.copyOfRange(st, State.OFF_CT, State.OFF_TAG));
+                                        Arrays.copyOfRange(st, Seal.OFF_CT, Seal.OFF_TAG));
                         if (seed != null && !Arrays.equals(Vecs.seed(), seed)) {
                             // R-S: a public or zero seed — never the source seed
                             boolean zero = true;
@@ -1175,8 +1179,8 @@ final class GateSweepTest {
     /** The stored seal {@code ct ‖ tag ‖ wrapKey} — changes on every committed re-seal. */
     private static byte[] sealOf(Card card) throws Exception {
         Applet ap = card.applet(Spec.WALLET_AID);
-        byte[] st = Internals.stateArray(ap);
-        byte[] seal = Arrays.copyOfRange(st, State.OFF_CT, State.OFF_TAG + 16);
+        byte[] st = Internals.sealArray(ap);
+        byte[] seal = Arrays.copyOfRange(st, Seal.OFF_CT, Seal.OFF_TAG + 16);
         byte[] wkey = new byte[16];
         Internals.wrapKey(ap).getKey(wkey, (short) 0);
         byte[] out = new byte[seal.length + 16];
@@ -1201,9 +1205,9 @@ final class GateSweepTest {
      */
     static byte[] accessBound(Card card, List<byte[]> cands, byte[][] bound) throws Exception {
         Applet ap = card.applet(Spec.WALLET_AID);
-        byte[] st = Internals.stateArray(ap);
-        byte[] ct = Arrays.copyOfRange(st, State.OFF_CT, State.OFF_TAG);
-        byte[] tag = Arrays.copyOfRange(st, State.OFF_TAG, State.OFF_TAG + 16);
+        byte[] st = Internals.sealArray(ap);
+        byte[] ct = Arrays.copyOfRange(st, Seal.OFF_CT, Seal.OFF_TAG);
+        byte[] tag = Arrays.copyOfRange(st, Seal.OFF_TAG, Seal.OFF_TAG + 16);
         javacard.security.AESKey wk = Internals.wrapKey(ap);
         byte[] wkey = new byte[16];
         wk.getKey(wkey, (short) 0);
@@ -1375,8 +1379,8 @@ final class GateSweepTest {
                     if (sentKeys == null) {
                         return because("sent-code-does-not-open", DEVIATED);
                     }
-                    byte[] st = Internals.stateArray(card.applet(Spec.WALLET_AID));
-                    ct = Arrays.copyOfRange(st, State.OFF_CT, State.OFF_TAG);
+                    byte[] st = Internals.sealArray(card.applet(Spec.WALLET_AID));
+                    ct = Arrays.copyOfRange(st, Seal.OFF_CT, Seal.OFF_TAG);
                     byte[] seed = unwrappedSeed(sentKeys, ct);
                     if (seed == null) {
                         return because("payload-unseal-failed", DEVIATED);
@@ -1503,7 +1507,7 @@ final class GateSweepTest {
                             }
                             as[i] = Arrays.copyOfRange(rapdu, 129, 129 + 33);
                             // the card's session keys are transient AESKey objects the sim
-                            // cannot getKey, and process() → wipeScratch clears Mem.P's
+                            // cannot getKey, and process() → wipeScratch clears pub.P's
                             // read-back: probe K_re/K_rm functionally — a CREATE0 answered
                             // as a session record carries them in its ct and tag
                             if (session != null) {

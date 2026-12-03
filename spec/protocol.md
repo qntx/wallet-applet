@@ -109,10 +109,10 @@ NXP JCOP 4 P71, J3R180 class):
 
 | API | Constants and methods | Use |
 | --- | --- | --- |
-| `javacard.framework` | `Applet`, `APDU`, `ISO7816`, `ISOException`, `Util`; `JCSystem.makeTransientByteArray(…, CLEAR_ON_DESELECT)`, `beginTransaction`, `commitTransaction`, `abortTransaction`, `getTransactionDepth` | Framework, transactions, transient memory |
+| `javacard.framework` | `Applet`, `APDU`, `ISO7816`, `ISOException`, `Util`; `JCSystem.makeTransientByteArray(…, CLEAR_ON_DESELECT)`, `makeTransientShortArray(…, CLEAR_ON_DESELECT)` (NDEF applet), `beginTransaction`, `commitTransaction`, `abortTransaction`, `getTransactionDepth` | Framework, transactions, transient memory |
 | `javacard.security.KeyBuilder` | `TYPE_EC_FP_PRIVATE`, `TYPE_EC_FP_PUBLIC`, `TYPE_EC_FP_PRIVATE_TRANSIENT_DESELECT` (all `LENGTH_EC_FP_256`); `TYPE_AES` and `TYPE_AES_TRANSIENT_DESELECT` (`LENGTH_AES_128`); `TYPE_RSA_PRIVATE` (`LENGTH_RSA_512`) | Key objects |
 | `javacard.security.KeyPair` | `ALG_EC_FP`, `genKeyPair` | Identity key, link key |
-| `javacard.security` key interfaces | `AESKey.setKey`, `AESKey.getKey`; `ECPrivateKey.setS`; `ECPublicKey.setW`, `ECPublicKey.getW`; the `ECKey` domain setters `setFieldFP`, `setA`, `setB`, `setG`, `setR`, `setK`; `Key.clearKey` (transient AES keys only) | Key material and domains |
+| `javacard.security` key interfaces | `AESKey.setKey`, `AESKey.getKey`; `ECPrivateKey.setS`; `ECPublicKey.setW`, `ECPublicKey.getW`; the `ECKey` domain setters `setFieldFP`, `setA`, `setB`, `setG`, `setR`, `setK`; `RSAPrivateKey.setModulus`, `RSAPrivateKey.setExponent`; `Key.clearKey` (transient AES keys only) | Key material and domains |
 | `javacard.security.Signature` | `ALG_ECDSA_SHA_256`: `sign`, `verify`, `signPreComputedHash`, `verifyPreComputedHash`; `ALG_AES_CMAC_128`: `sign`, `verify` | Identity signatures, ECDSA, CMAC |
 | `javacard.security.KeyAgreement` | `ALG_EC_SVDP_DH_PLAIN_XY`, `ALG_EC_PACE_GM` | Scalar multiplication, point addition |
 | `javacard.security.MessageDigest` | `ALG_SHA_256`, `ALG_SHA_512` | Hashing, HMAC-SHA512 |
@@ -1188,15 +1188,19 @@ random values followed by `clearKey`; the transient EC scalar slots by a fresh r
    compared in constant time with its source before the effect. The member block staged for
    T-INSTALL is compared the same way: count and IDs with the decrypted payload, padding with
    zero.
-6. Every signature is self-verified before output (§12): ECDSA with `verifyPreComputedHash` under
-   the leaf public key computed by public derivation (`K_par + IL·G`) for a non-hardened leaf, or
-   `k_leaf·G` for a hardened leaf; BIP-340 per BIP-340 `Verify` with `Q = P_even + t·G`; Ed25519 by
-   `S·G_W = R + k·A`. Self-verification detects faults in the computation of the signature from its
-   nonce and key — a wrong scalar, point, challenge or recombination. It does not detect a fault in
-   the nonce derivation: a signature over a public or repeated nonce verifies. Item 11 covers
-   nonces. For a hardened ECDSA leaf and for Ed25519 the verification key derives from the same
-   private value, so a fault that rewrote that value before signing is not detected by the card; the
-   host's verification against the public key it cached for that path rejects such a signature.
+6. Every signature is self-verified before output (§12), reading the signature from the response
+   buffer after its final copy, so a fault in the computation or in the copy of `r ‖ s`, `R_x ‖ s`
+   or `S` is refused: ECDSA with `verifyPreComputedHash` under the leaf public key computed by
+   public derivation (`K_par + IL·G`) for a non-hardened leaf, or `k_leaf·G` for a hardened leaf;
+   BIP-340 per BIP-340 `Verify` with `Q = P_even + t·G`, `s` read from the buffer and `s < n`;
+   Ed25519 by `S·G_W = R + k·A` with `S` read from the buffer and `S < ℓ`. The final comparison is
+   evaluated twice. Self-verification detects faults in the computation of the signature from its
+   nonce and key — a wrong scalar, point, challenge, recombination or copy. It does not detect a
+   fault in the nonce derivation: a signature over a public or repeated nonce verifies. Item 11
+   covers nonces. A signature that verifies under the key of another scalar (a consistently wrong
+   derivation) or over another message is not detected by the card; every nonce is fresh, so it
+   leaks nothing, and the host's verification under its persisted key over its own message
+   rejects it (`docs/threat-model.md` §9.1, class I).
 7. Secret products are computed on two additive shares re-drawn uniformly for every signature
    (`d = d₁ + d₂ mod n`, `a = a₁ + a₂ mod ℓ`) and recombined in this order:
    `s = ((k + e·d₁) mod n + e·d₂) mod n` and `S = ((r + k·a₁) mod ℓ + k·a₂) mod ℓ`. No intermediate
@@ -1249,9 +1253,22 @@ random values followed by `clearKey`; the transient EC scalar slots by a fresh r
     the stored `fp`, its reference outside transient memory, immediately before the effect: `CHANGE`
     compares the new seal's fingerprint before T-CHANGE, `EXPORT` `P1 = 0x01` recomputes the
     fingerprint of the staged payload seed before encrypting it; a mismatch returns `6F00`. Public
-    keys and signatures derived from an altered seed in the same session are not covered: they are
-    public values of a key no command persists, and every signature is still self-verified under the
-    public key it is output with (item 6).
+    keys and signatures derived from an altered seed, a zero node, the empty-seed master or a
+    stale or skipped cache entry in the same session are not covered: they are wrong but
+    secret-free outputs (class I of `docs/threat-model.md` §9.1); the host reads every account
+    node in two independent sessions and rejects a node of a seed-free tree, and every signature
+    is still self-verified under the key of the scalar that signed (item 6).
+13. Output assembly. Every array that holds a secret at any time — the session seed, the working
+    node, the HMAC area, the arithmetic and KDF scratch, the secret scratch, the node caches, the
+    Ed25519 scalars `a ‖ r` — is a field of one owner; the arrays a response is copied from — the
+    point scratch and the Ed25519 points `R ‖ A` — are fields of another owner and never hold a
+    secret (`docs/architecture.md` §5.1). A response byte is either written into the APDU buffer
+    by an engine, or copied from a public array, or one of three checked copies: the `PUBLIC_KEY`
+    chain code, compared in constant time after the copy with a second load of its source; the
+    signature bytes, verified from the buffer (item 6); the response record and `EXPORT`
+    `P1 = 0x01` ciphertext (item 10). Each public destination an engine writes a response value
+    into is cleared first, so a skipped write leaves zeros. This bounds a fault on an offset,
+    length or array reference of the assembly to public bytes or a refusal.
 
 ### 16.3 Secrets and wiping
 

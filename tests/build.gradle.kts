@@ -723,7 +723,7 @@ val faultGates by tasks.registering(Test::class) {
     jvmArgumentProviders.add {
         listOf(
             "-javaagent:${agent.singleFile.absolutePath}=org/qntx/card;sites;" +
-                "dsa=Transfer|Session|Kdf|Bytes|State|Wallet|Identity|" +
+                "dsa=Transfer|Session|Kdf|Bytes|State|Seal|Wallet|Identity|" +
                 "Secp256k1.agree|Secp256k1.decompress|Secp256k1.verifyHash|" +
                 "Secp256k1.onCurve|Secp256k1.randomScalar|Secp256k1.mul|" +
                 "Secp256k1.inRange|Secp256k1.compare|Secp256k1.rsToDer|" +
@@ -790,6 +790,7 @@ pitest {
             "org.qntx.card.Wallet",
             "org.qntx.card.Derivation",
             "org.qntx.card.State",
+            "org.qntx.card.Seal",
             "org.qntx.card.Ecdsa",
             "org.qntx.card.Bip340",
             "org.qntx.card.Ed25519",

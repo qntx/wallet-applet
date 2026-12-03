@@ -3,7 +3,7 @@
 package org.qntx.card.review5;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
 import java.util.Map;
@@ -24,7 +24,7 @@ final class PublicKeyChainOffsetTest {
             Poc5.saveEvidence(getClass().getSimpleName() + "-" + semantics, r.out());
             Map<String, String> v = r.values();
             assertEquals(0, r.exit(), r.out());
-            assertNotEquals("9000", v.get("SW"), r.out());
+            assertTrue(SecretLeak5.refusedOrSecretFree(v.get("SW"), v.get("SECRET_FREE")), r.out());
             assertEquals("false", v.get("CHAIN_EQ_LEAF_KEY"), r.out());
             assertEquals("false", v.get("LEAF_KEY_EQ_HOST"), r.out());
             assertEquals("false", v.get("RECOVERED_ADDRESS_MATCHES"), r.out());
@@ -36,8 +36,23 @@ final class PublicKeyChainOffsetTest {
                             "javacard/framework/Util",
                             "arrayCopy");
             for (int which = 2; which <= occurrences; which++) {
-                assertNotEquals("9000", v.get("OCC" + which + "_SW"), r.out());
+                assertTrue(
+                        SecretLeak5.refusedOrSecretFree(
+                                v.get("OCC" + which + "_SW"),
+                                v.get("OCC" + which + "_SECRET_FREE")),
+                        r.out());
                 assertEquals("false", v.get("OCC" + which + "_CHAIN_EQ_LEAF_KEY"), r.out());
+            }
+            assertTrue(
+                    SecretLeak5.refusedOrSecretFree(
+                            v.get("DEPTH1_SW"), v.get("DEPTH1_SECRET_FREE")),
+                    r.out());
+            for (String label : new String[] {"ZERO", "ONES", "FLIP1"}) {
+                assertTrue(
+                        SecretLeak5.refusedOrSecretFree(
+                                v.get("MODE_" + label + "_SW"),
+                                v.get("MODE_" + label + "_SECRET_FREE")),
+                        r.out());
             }
         }
     }
@@ -73,6 +88,10 @@ final class PublicKeyChainOffsetTest {
         byte[] honestChain = SecretLeak5.slice(honest.data(), 33, 32);
         System.out.println("SW=" + PublicTree5.sw(out.sw()));
         System.out.println("OUT_LEN=" + (out.data() == null ? -1 : out.data().length));
+        System.out.println(
+                "SECRET_FREE="
+                        + SecretLeak5.secpSecretFree(
+                                out.data(), PublicTree5.SEED, PublicTree5.ACCOUNT));
         System.out.println("CHAIN_EQ_LEAF_KEY=" + Arrays.equals(leakedKey, hostAccount.k()));
         System.out.println("LEAF_KEY_EQ_HOST=" + Arrays.equals(leakedKey, hostAccount.k()));
         System.out.println("CHAIN_EQ_HONEST_CHAIN=" + Arrays.equals(leakedKey, honestChain));
@@ -119,6 +138,19 @@ final class PublicKeyChainOffsetTest {
                             : occurrenceCard.publicKey(0, PublicTree5.ACCOUNT);
             Fault.reset();
             System.out.println("OCC" + which + "_SW=" + PublicTree5.sw(occurrence.sw()));
+            System.out.println(
+                    "OCC"
+                            + which
+                            + "_SECRET_FREE="
+                            + (which == 2
+                                    ? SecretLeak5.edSecretFree(
+                                            occurrence.data(),
+                                            PublicTree5.SEED,
+                                            SecretLeak5.ED_ACCOUNT)
+                                    : SecretLeak5.secpSecretFree(
+                                            occurrence.data(),
+                                            PublicTree5.SEED,
+                                            PublicTree5.ACCOUNT)));
             boolean leak;
             if (which == 2) {
                 H5.Node edLeaf = H5.slip10Derive(PublicTree5.SEED, SecretLeak5.ED_ACCOUNT);
@@ -145,6 +177,9 @@ final class PublicKeyChainOffsetTest {
         H5.Node hostPurpose = PublicTree5.honestSecp(purpose);
         System.out.println("DEPTH1_SW=" + PublicTree5.sw(depth1.sw()));
         System.out.println(
+                "DEPTH1_SECRET_FREE="
+                        + SecretLeak5.secpSecretFree(depth1.data(), PublicTree5.SEED, purpose));
+        System.out.println(
                 "DEPTH1_KEY_EQ_HOST="
                         + SecretLeak5.eq(
                                 SecretLeak5.slice(depth1.data(), 33, 32), hostPurpose.k()));
@@ -158,6 +193,12 @@ final class PublicKeyChainOffsetTest {
             Fault.reset();
             boolean keyLeak = SecretLeak5.eq(SecretLeak5.slice(m.data(), 33, 32), hostAccount.k());
             System.out.println("MODE_" + label + "_SW=" + PublicTree5.sw(m.sw()));
+            System.out.println(
+                    "MODE_"
+                            + label
+                            + "_SECRET_FREE="
+                            + SecretLeak5.secpSecretFree(
+                                    m.data(), PublicTree5.SEED, PublicTree5.ACCOUNT));
             System.out.println("MODE_" + label + "_LEAKS_KEY=" + keyLeak);
         }
     }
