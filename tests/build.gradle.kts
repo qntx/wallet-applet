@@ -847,9 +847,14 @@ pitest {
             "org.qntx.card.RuleDFaultRegressionTest",
             "org.qntx.card.HandleFaultRegressionTest",
             "org.qntx.card.SeedFingerprintFaultRegressionTest",
-            // all review4 proofs arm numbered fault sites and several drive unmutated child
-            // JVMs; the nonce proofs stay valid exploit tests until rule C lands
+            // all review4/review5 proofs arm numbered fault sites and several drive unmutated
+            // child JVMs; the nonce proofs stay valid exploit tests until rule C lands
             "org.qntx.card.review4.*",
+            "org.qntx.card.review5.*",
+            // child JVMs whose applet classes PIT never mutates, with numbered fault sites
+            // shifted by PIT's probes; these guards are covered by the hand-mutant tables
+            "org.qntx.card.MinimalGuardTest",
+            "org.qntx.card.Review5SurvivorRegressionTest",
         )
     mutators = listOf("STRONGER")
     avoidCallsTo =
