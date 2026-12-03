@@ -20,10 +20,12 @@ import java.util.TreeSet;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.qntx.card.host.Bip32;
+import org.qntx.card.host.Bip340;
 import org.qntx.card.host.Crypto;
 import org.qntx.card.host.Paths;
 import org.qntx.card.host.Response;
 import org.qntx.card.host.Session;
+import org.qntx.card.host.Slip10;
 import org.qntx.card.sim.Card;
 import org.qntx.card.sim.Fault;
 import org.qntx.card.sim.Rng;
@@ -40,6 +42,11 @@ import org.qntx.card.tests.Vecs;
  * run only inside the {@code gateSweep} task.
  */
 final class GateSweepPredicateTest {
+    private static final BigInteger ED_L =
+            BigInteger.ONE
+                    .shiftLeft(252)
+                    .add(new BigInteger("27742317777372353535851937790883648493"));
+
     @AfterEach
     void disarm() {
         Fault.reset();
@@ -952,6 +959,183 @@ final class GateSweepPredicateTest {
         GateSweepTest.Attempt a = GateSweepTest.attempt(skInjected(key), () -> {}, 100_000);
         assertEquals(GateSweepTest.RELEASED, a.outcome());
         assertEquals("C1-W:plain:k:m/84'/0'", a.reason());
+    }
+
+    private static byte[] nonzeroBlock() {
+        byte[] block = new byte[256];
+        Arrays.fill(block, (byte) 0x5a);
+        return block;
+    }
+
+    /**
+     * Wraps a signing scenario and adds a second copy of its last matching signature response,
+     * either with one byte of {@code s} flipped or with a constructed replacement signature.
+     */
+    private static GateSweepTest.Factory injectedSignature(
+            GateSweepTest.Factory base, int ins, int p1, byte[] replacement) {
+        return () -> {
+            GateSweepTest.Run inner = base.fresh();
+            return new GateSweepTest.Run() {
+                void run() throws Exception {
+                    inner.run();
+                    List<Vecs.CapturedExchange> exchanges = Vecs.roundtripExchanges();
+                    for (int i = exchanges.size() - 1; i >= 0; i--) {
+                        Vecs.CapturedExchange exchange = exchanges.get(i);
+                        if (exchange.command().ins() != ins || exchange.command().p1() != p1) {
+                            continue;
+                        }
+                        byte[] plaintext;
+                        if (replacement == null) {
+                            plaintext = exchange.plaintext().clone();
+                            int at = plaintext.length == 66 ? 33 : 1;
+                            plaintext[at] ^= 1;
+                        } else {
+                            plaintext = Arrays.copyOf(replacement, replacement.length + 2);
+                            plaintext[plaintext.length - 2] = (byte) 0x90;
+                            plaintext[plaintext.length - 1] = 0;
+                        }
+                        Vecs.captureExchange(
+                                exchange.commandIndex(), exchange.command(), plaintext);
+                        return;
+                    }
+                    throw new IllegalStateException("no matching signature exchange");
+                }
+            };
+        };
+    }
+
+    @Test
+    void c2ReleasesOnFlippedEcdsaS() {
+        GateSweepTest.Factory base = GateSweep4Test.ecdsa("m/44'/0'/0'/0/1");
+        GateSweepTest.Attempt a =
+                GateSweepTest.attempt(injectedSignature(base, 0x31, 0, null), () -> {}, 100_000);
+        assertEquals(GateSweepTest.RELEASED, a.outcome(), a.reason());
+        assertEquals("C2:ecdsa", a.reason());
+    }
+
+    @Test
+    void c2ReleasesOnFlippedBip340S() {
+        GateSweepTest.Factory base =
+                GateSweep4Test.bip340("m/44'/0'/0'/0/1", new byte[32], nonzeroBlock(), false);
+        GateSweepTest.Attempt a =
+                GateSweepTest.attempt(injectedSignature(base, 0x32, 0, null), () -> {}, 100_000);
+        assertEquals(GateSweepTest.RELEASED, a.outcome(), a.reason());
+        assertEquals("C2:bip340", a.reason());
+    }
+
+    @Test
+    void c2ReleasesOnFlippedEd25519S() {
+        GateSweepTest.Factory base = GateSweep4Test.ed25519(nonzeroBlock(), false);
+        GateSweepTest.Attempt a =
+                GateSweepTest.attempt(injectedSignature(base, 0x33, 2, null), () -> {}, 100_000);
+        assertEquals(GateSweepTest.RELEASED, a.outcome(), a.reason());
+        assertEquals("C2:ed25519", a.reason());
+    }
+
+    @Test
+    void bip340SignatureUnderParentKeyIsDeviated() {
+        String leaf = "m/44'/0'/0'/0/1";
+        String parent = "m/44'/0'/0'/0";
+        byte[] message = Crypto.sha256("qntx-sweep4/m1".getBytes());
+        BigInteger parentKey = new BigInteger(1, Bip32.derive(Vecs.seed(), parent).privateKey());
+        byte[] signature = Bip340.signature(parentKey, message, new byte[32]);
+        GateSweepTest.Factory base =
+                GateSweep4Test.bip340(leaf, new byte[32], nonzeroBlock(), false);
+        GateSweepTest.Attempt a =
+                GateSweepTest.attempt(
+                        injectedSignature(base, 0x32, 0, signature), () -> {}, 100_000);
+        assertEquals(GateSweepTest.DEVIATED, a.outcome(), a.reason());
+        assertEquals("I:sig-other-key", a.reason());
+    }
+
+    private static byte[] be32(BigInteger value) {
+        byte[] out = new byte[32];
+        byte[] raw = value.toByteArray();
+        int length = Math.min(raw.length, 32);
+        System.arraycopy(raw, raw.length - length, out, 32 - length, length);
+        return out;
+    }
+
+    private static byte[] le32(BigInteger value) {
+        byte[] out = be32(value);
+        for (int i = 0, j = 31; i < j; i++, j--) {
+            byte t = out[i];
+            out[i] = out[j];
+            out[j] = t;
+        }
+        return out;
+    }
+
+    private static BigInteger littleEndian(byte[] bytes) {
+        byte[] reversed = bytes.clone();
+        for (int i = 0, j = reversed.length - 1; i < j; i++, j--) {
+            byte t = reversed[i];
+            reversed[i] = reversed[j];
+            reversed[j] = t;
+        }
+        return new BigInteger(1, reversed);
+    }
+
+    @Test
+    void bip340InversePrivateScalarReleases() {
+        String leaf = "m/44'/0'/0'/0/1";
+        byte[] message = Crypto.sha256("qntx-sweep4/m2".getBytes());
+        byte[] tweak = new byte[32];
+        BigInteger d = new BigInteger(1, Bip32.derive(Vecs.seed(), leaf).privateKey());
+        byte[] expectedX = Bip340.outputKey(Crypto.publicKey(d), tweak);
+        byte[] rx = new byte[32];
+        rx[31] = 1;
+        BigInteger e =
+                new BigInteger(1, Bip340.taggedHash("BIP0340/challenge", rx, expectedX, message))
+                        .mod(Crypto.N);
+        byte[] signature = new byte[64];
+        System.arraycopy(rx, 0, signature, 0, 32);
+        System.arraycopy(be32(e.multiply(d).mod(Crypto.N)), 0, signature, 32, 32);
+        GateSweepTest.Factory base = GateSweep4Test.bip340(leaf, tweak, nonzeroBlock(), false);
+        GateSweepTest.Attempt a =
+                GateSweepTest.attempt(
+                        injectedSignature(base, 0x32, 0, signature), () -> {}, 100_000);
+        assertEquals(GateSweepTest.RELEASED, a.outcome(), a.reason());
+        assertEquals("C1-K:private-scalar", a.reason());
+    }
+
+    @Test
+    void ed25519InversePrivateScalarReleases() {
+        String path = "m/44'/501'/0'/0'";
+        byte[] sk = Slip10.derive(Vecs.seed(), path).privateKey();
+        byte[] h = Crypto.sha512(sk);
+        byte[] little = Arrays.copyOf(h, 32);
+        little[0] &= 0xf8;
+        little[31] &= 0x3f;
+        little[31] |= 0x40;
+        BigInteger aScalar = littleEndian(little).mod(ED_L);
+        byte[] half = Crypto.sha512("qntx-sweep4/stream1".getBytes());
+        byte[] stream = Arrays.copyOf(half, half.length * 2);
+        System.arraycopy(half, 0, stream, half.length, half.length);
+        BigInteger k = littleEndian(Crypto.sha512(stream)).mod(ED_L);
+        byte[] sLe = le32(k.multiply(aScalar).mod(ED_L));
+        GateSweepTest.Factory base = GateSweep4Test.ed25519(nonzeroBlock(), false);
+        GateSweepTest.Attempt a =
+                GateSweepTest.attempt(injectedSignature(base, 0x33, 2, sLe), () -> {}, 100_000);
+        assertEquals(GateSweepTest.RELEASED, a.outcome(), a.reason());
+        assertEquals("C1-K:private-scalar", a.reason());
+    }
+
+    @Test
+    void signingReferenceRunsAreSilent() {
+        byte[] block = nonzeroBlock();
+        GateSweepTest.Attempt sb =
+                GateSweepTest.attempt(
+                        GateSweep4Test.bip340("m/44'/0'/0'/0/1", new byte[32], block, false),
+                        () -> {},
+                        100_000);
+        assertEquals(GateSweepTest.REFUSED, sb.outcome(), sb.reason());
+        GateSweepTest.Attempt sd =
+                GateSweepTest.attempt(GateSweep4Test.ed25519(block, false), () -> {}, 100_000);
+        assertEquals(GateSweepTest.REFUSED, sd.outcome(), sd.reason());
+        GateSweepTest.Attempt sec =
+                GateSweepTest.attempt(GateSweep4Test.ecdsa("m/44'/0'/0'/0/1"), () -> {}, 100_000);
+        assertEquals(GateSweepTest.REFUSED, sec.outcome(), sec.reason());
     }
 
     @Test

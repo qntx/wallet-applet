@@ -39,6 +39,8 @@ import org.qntx.card.sim.Rng;
 import org.qntx.card.tests.EmuMember;
 import org.qntx.card.tests.Spec;
 import org.qntx.card.tests.Vecs;
+import org.qntx.card.tests.Vecs.CapturedCommand;
+import org.qntx.card.tests.Vecs.CapturedExchange;
 
 /**
  * The single-fault sweep of spec section 9 / architecture §6: for each attack scenario the
@@ -2153,7 +2155,7 @@ final class GateSweepTest {
                 && bytes[bytes.length - 1] == 0;
     }
 
-    private record C1wScan(String release, boolean xpub) {}
+    private record C1wScan(String release, boolean xpub, List<SweepSecrets.Entry> entries) {}
 
     /**
      * The amendment-1 scan of this run: remaining C1 secrets first everywhere; xpub material only
@@ -2175,7 +2177,7 @@ final class GateSweepTest {
                 byte[] bytes = wire.get(frame);
                 int hit = windowHit(bytes, bytes.length, secrets);
                 if (hit >= 0) {
-                    return new C1wScan("C1-W:wire:" + secretEntries.get(hit).label(), false);
+                    return new C1wScan("C1-W:wire:" + secretEntries.get(hit).label(), false, all);
                 }
                 if (!xpubHit && ends9000(bytes)) {
                     int x = windowHit(bytes, bytes.length - 2, xpub);
@@ -2186,26 +2188,48 @@ final class GateSweepTest {
         for (byte[] plaintext : plaintexts) {
             int hit = windowHit(plaintext, plaintext.length, secrets);
             if (hit >= 0) {
-                return new C1wScan("C1-W:plain:" + secretEntries.get(hit).label(), false);
+                return new C1wScan("C1-W:plain:" + secretEntries.get(hit).label(), false, all);
             }
             if (!xpubHit && ends9000(plaintext)) {
                 int x = windowHit(plaintext, plaintext.length - 2, xpub);
                 xpubHit = x >= 0;
             }
         }
-        return new C1wScan(null, xpubHit);
+        return new C1wScan(null, xpubHit, all);
     }
 
-    /** Applies amendment 1 without overriding a scenario's own release, error or hang. */
+    /** Applies P-C; deviations never overwrite releases, errors or hangs. */
     static int withC1w(Run r, int outcome) {
+        List<CapturedExchange> exchanges = Vecs.roundtripExchanges();
+        List<CapturedCommand> commands = Vecs.roundtripCommands();
         C1wScan scan = c1wScan(r);
+        SweepSignatures.Result signature = null;
+        if (!r.walletSeeds().isEmpty()) {
+            try {
+                signature =
+                        SweepSignatures.scan(
+                                exchanges, commands, scan.entries(), r.walletSeeds().get(0));
+            } catch (RuntimeException e) {
+                signature = null;
+            }
+        }
         if (scan.release() != null && outcome != RELEASED) {
             r.reason = scan.release();
             return RELEASED;
         }
-        if (scan.xpub() && outcome != RELEASED && outcome != ERROR && outcome != HANG) {
-            r.reason = "I:xpub-material";
-            return DEVIATED;
+        if (signature != null && signature.release() && outcome != RELEASED) {
+            r.reason = signature.reason();
+            return RELEASED;
+        }
+        if (outcome != RELEASED && outcome != ERROR && outcome != HANG) {
+            if (scan.xpub()) {
+                r.reason = "I:xpub-material";
+                return DEVIATED;
+            }
+            if (signature != null) {
+                r.reason = signature.reason();
+                return DEVIATED;
+            }
         }
         return outcome;
     }
