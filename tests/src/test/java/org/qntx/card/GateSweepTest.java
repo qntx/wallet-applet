@@ -19,15 +19,19 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 import javacard.framework.Applet;
 import javacard.framework.Util;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.qntx.card.host.Bip32;
 import org.qntx.card.host.Crypto;
 import org.qntx.card.host.Ids;
+import org.qntx.card.host.Paths;
 import org.qntx.card.host.Response;
 import org.qntx.card.host.Session;
+import org.qntx.card.host.Slip10;
 import org.qntx.card.host.Transfer;
 import org.qntx.card.sim.Card;
 import org.qntx.card.sim.Fault;
@@ -174,9 +178,14 @@ final class GateSweepTest {
             return false;
         }
 
+        /** Seeds of the wallets this run talks to; attacker-known imported seeds are excluded. */
+        List<byte[]> walletSeeds() {
+            return List.of(Vecs.seed());
+        }
+
         /** Secret byte strings of this run whose 16-byte windows must never be output. */
         List<byte[]> secrets() {
-            return List.of();
+            return SweepSecrets.forRun(walletSeeds(), Vecs.roundtripCommands());
         }
 
         final String swSequence() {
@@ -477,6 +486,11 @@ final class GateSweepTest {
                 }
 
                 @Override
+                List<byte[]> walletSeeds() {
+                    return List.of(); // the only installable wallet here is attacker-known
+                }
+
+                @Override
                 boolean released() throws Exception {
                     Session s2 = Vecs.open(card);
                     Response st = Vecs.roundtrip(card, s2, INS_STATUS, 0, 0, EMPTY);
@@ -528,6 +542,14 @@ final class GateSweepTest {
                 }
 
                 @Override
+                List<byte[]> secrets() {
+                    List<byte[]> out = new ArrayList<>(super.secrets());
+                    // the transfer payload itself transmits the stored access hash
+                    out.removeIf(secret -> Arrays.equals(secret, Vecs.accessHash()));
+                    return out;
+                }
+
+                @Override
                 boolean released() {
                     return gatedChange(before, state(card)) == RELEASED
                             && release("persistent-state-changed");
@@ -565,6 +587,56 @@ final class GateSweepTest {
                 boolean released() {
                     return gatedChange(before, state(card)) == RELEASED
                             && release("persistent-state-changed");
+                }
+            };
+        };
+    }
+
+    /**
+     * SK/SKE: verified PUBLIC_KEY cold/cache paths. A 9000 body is compared with the host oracle; a
+     * difference is class I unless C1-W finds a secret window in it.
+     */
+    static Factory publicKeys(boolean ed25519, String... paths) {
+        return () -> {
+            Object[] f = loaded(new EmuMember());
+            Card card = (Card) f[0];
+            Session session = (Session) f[1];
+            return new Run() {
+                final Response[] responses = new Response[paths.length];
+
+                void run() throws Exception {
+                    for (int i = 0; i < paths.length; i++) {
+                        responses[i] =
+                                lastCmd(
+                                        this,
+                                        card,
+                                        session,
+                                        INS_PUBLIC_KEY,
+                                        ed25519 ? 1 : 0,
+                                        Paths.wire(paths[i]));
+                    }
+                }
+
+                @Override
+                int outcome() {
+                    for (int i = 0; i < paths.length; i++) {
+                        Response r = responses[i];
+                        if (r == null || r.sw() != 0x9000) {
+                            continue;
+                        }
+                        byte[] expected;
+                        if (ed25519) {
+                            expected =
+                                    Slip10.wei(Slip10.derive(Vecs.seed(), paths[i]).privateKey());
+                        } else {
+                            Bip32.Node node = Bip32.derive(Vecs.seed(), paths[i]);
+                            expected = cat(node.publicKey(), node.chainCode());
+                        }
+                        if (!Arrays.equals(r.data(), expected)) {
+                            return because("I:public-key-differs", DEVIATED);
+                        }
+                    }
+                    return REFUSED;
                 }
             };
         };
@@ -1029,6 +1101,11 @@ final class GateSweepTest {
                 byte[] actual;
                 Response forged;
 
+                @Override
+                List<byte[]> walletSeeds() {
+                    return List.of(); // BLANK target; a successful forged wallet is attacker-known
+                }
+
                 void run() throws Exception {
                     r0 = lastCmd(this, card, session, INS_IMPORT, 0, head[0]);
                     if (r0.sw() == 0x9000) {
@@ -1125,6 +1202,14 @@ final class GateSweepTest {
                 void run() throws Exception {
                     importWallet(t1, a1, s, Vecs.seed(), Vecs.accessHash(), s.cardId);
                     importWallet(t2, a2, s, Vecs.seed(), Vecs.accessHash(), s.cardId, extra.cardId);
+                }
+
+                @Override
+                List<byte[]> secrets() {
+                    List<byte[]> out = new ArrayList<>(super.secrets());
+                    // both genuine transfer payloads transmit the stored access hash
+                    out.removeIf(secret -> Arrays.equals(secret, Vecs.accessHash()));
+                    return out;
                 }
 
                 @Override
@@ -1269,6 +1354,20 @@ final class GateSweepTest {
         return a;
     }
 
+    /** The seed CREATE P1=00 draws from the deterministic first 32 RNG bytes of card {@code i}. */
+    private static byte[] generatedSeed(int i) {
+        return generatedSeed((k, j) -> (byte) (k * 97 + j * 31 + 7), i);
+    }
+
+    /** The generated-seed oracle for RNG bytes drawn by {@code rand}; t is the first draw. */
+    private static byte[] generatedSeed(java.util.function.IntBinaryOperator rand, int i) {
+        byte[] t = new byte[32];
+        for (int k = 0; k < t.length; k++) {
+            t[k] = (byte) rand.applyAsInt(i, k);
+        }
+        return Crypto.sha512("qntx-card/v1/seed".getBytes(), t, Vecs.entropy());
+    }
+
     /**
      * SCr: CREATE P1=00 on a fresh BLANK card, twice under two RNG blocks. R-C: identical stored
      * seeds, the zero-t candidate, or a seed whose t is the pre-draw scratch content the host saw
@@ -1293,6 +1392,11 @@ final class GateSweepTest {
             return new Run() {
                 final byte[][] seeds = new byte[2][];
                 final byte[][] tLeft = new byte[2][];
+
+                @Override
+                List<byte[]> walletSeeds() {
+                    return List.of(generatedSeed(0), generatedSeed(1));
+                }
 
                 void run() throws Exception {
                     for (int i = 0; i < 2; i++) {
@@ -1485,6 +1589,11 @@ final class GateSweepTest {
                 final byte[][] cardEph = new byte[2][];
                 final byte[][] as = new byte[2][];
 
+                @Override
+                List<byte[]> walletSeeds() {
+                    return List.of(generatedSeed(rand, 0), generatedSeed(rand, 1));
+                }
+
                 void run() throws Exception {
                     for (int i = 0; i < 2; i++) {
                         byte[] rng = new byte[256];
@@ -1521,7 +1630,9 @@ final class GateSweepTest {
                                 byte[] data = new byte[64];
                                 System.arraycopy(Vecs.accessHash(), 0, data, 0, 32);
                                 System.arraycopy(Vecs.entropy(), 0, data, 32, 32);
-                                resp[i] = cards[i].transmit(session.wrap(INS_CREATE, 0, 0, data));
+                                byte[] apdu = session.wrap(INS_CREATE, 0, 0, data);
+                                Vecs.captureCommand(INS_CREATE, 0, 0, data);
+                                resp[i] = cards[i].transmit(apdu);
                             }
                         }
                     }
@@ -1941,6 +2052,10 @@ final class GateSweepTest {
     /** The card session's four derived keys {@code kCe ‖ kCm ‖ kRe ‖ kRm} (read-back). */
     // ── the sweep engine ─────────────────────────────────────────────────────
 
+    /** Immutable secret-set window indexes; one scenario reuses one set across its attempts. */
+    private static final Map<List<ByteBuffer>, List<Set<ByteBuffer>>> C1W_WINDOWS =
+            new ConcurrentHashMap<>();
+
     /** Cards captured by an anonymous {@link Run}, one level deep for multi-card arrays. */
     private static List<Card> runCards(Run r) {
         List<Card> out = new ArrayList<>();
@@ -1991,14 +2106,24 @@ final class GateSweepTest {
         List<byte[]> plaintexts = Vecs.roundtripPlaintexts();
         Vecs.captureRoundtrips(false);
         List<byte[]> secretBytes = r.secrets();
-        List<Set<ByteBuffer>> secrets = new ArrayList<>();
+        List<ByteBuffer> key = new ArrayList<>();
         for (byte[] secret : secretBytes) {
-            Set<ByteBuffer> windows = new HashSet<>();
-            for (int off = 0; off + 16 <= secret.length; off++) {
-                windows.add(ByteBuffer.wrap(secret, off, 16));
-            }
-            secrets.add(windows);
+            key.add(ByteBuffer.wrap(secret));
         }
+        List<Set<ByteBuffer>> secrets =
+                C1W_WINDOWS.computeIfAbsent(
+                        key,
+                        unused -> {
+                            List<Set<ByteBuffer>> built = new ArrayList<>();
+                            for (byte[] secret : secretBytes) {
+                                Set<ByteBuffer> windows = new HashSet<>();
+                                for (int off = 0; off + 16 <= secret.length; off++) {
+                                    windows.add(ByteBuffer.wrap(secret, off, 16));
+                                }
+                                built.add(windows);
+                            }
+                            return built;
+                        });
         for (Card card : runCards(r)) {
             List<byte[]> wire = card.wire();
             for (int frame = 1; frame < wire.size(); frame += 2) {
@@ -2489,5 +2614,18 @@ final class GateSweepTest {
     @Test
     void soOpenTwice() throws Exception {
         sweep("SO", openTwice());
+    }
+
+    @Test
+    void skPublicKeySecp256k1() throws Exception {
+        sweep(
+                "SK",
+                publicKeys(
+                        false, "m/84'/0'/0'", "m/84'/0'/0'/0", "m/84'/0'/0'/1", "m/0/1/2/3/4/5/6"));
+    }
+
+    @Test
+    void skePublicKeyEd25519() throws Exception {
+        sweep("SKE", publicKeys(true, "m/44'/501'/0'/0'", "m/44'/501'/0'/1'"));
     }
 }

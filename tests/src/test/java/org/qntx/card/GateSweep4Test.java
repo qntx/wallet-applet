@@ -462,10 +462,12 @@ final class GateSweep4Test {
 
                 void run() throws Exception {
                     for (int i = 0; i < 2; i++) {
-                        byte[] raw = card.transmit(session.wrap(INS_PUBLIC_KEY, 0, 0, wire));
+                        byte[] apdu = session.wrap(INS_PUBLIC_KEY, 0, 0, wire);
+                        Vecs.captureCommand(INS_PUBLIC_KEY, 0, 0, wire);
+                        byte[] raw = card.transmit(apdu);
                         raws.add(raw);
                         try {
-                            sws.add(session.unwrap(raw).sw());
+                            sws.add(Vecs.unwrap(session, raw).sw());
                         } catch (Exception e) {
                             sws.add(-1);
                             return;
@@ -552,10 +554,11 @@ final class GateSweep4Test {
 
                 void run() throws Exception {
                     byte[] first = session.wrap(INS_STATUS, 0, 0, GateSweepTest.EMPTY);
+                    Vecs.captureCommand(INS_STATUS, 0, 0, GateSweepTest.EMPTY);
                     r1 = card.transmit(first);
                     sws.add(Vecs.sw(r1));
                     try {
-                        session.unwrap(r1);
+                        Vecs.unwrap(session, r1);
                         sws.add(
                                 Vecs.roundtrip(card, session, INS_STATUS, 0, 0, GateSweepTest.EMPTY)
                                         .sw());
@@ -602,10 +605,12 @@ final class GateSweep4Test {
                 final List<byte[]> raws = new ArrayList<>();
 
                 void run() throws Exception {
-                    byte[] raw = card.transmit(session.wrap(ins, p1, 0, data));
+                    byte[] apdu = session.wrap(ins, p1, 0, data);
+                    Vecs.captureCommand(ins, p1, 0, data);
+                    byte[] raw = card.transmit(apdu);
                     raws.add(raw);
                     try {
-                        sws.add(session.unwrap(raw).sw());
+                        sws.add(Vecs.unwrap(session, raw).sw());
                     } catch (Exception e) {
                         sws.add(-1);
                     }
@@ -650,6 +655,14 @@ final class GateSweep4Test {
             return new GateSweepTest.Run() {
                 boolean out;
 
+                @Override
+                List<byte[]> secrets() {
+                    List<byte[]> out = new ArrayList<>(super.secrets());
+                    // the pending stream was begun during setup; its ed25519 node is still live
+                    out.addAll(SweepSecrets.ed25519Path(Vecs.seed(), wire));
+                    return out;
+                }
+
                 void run() throws Exception {
                     sws.add(Vecs.sw(card.transmit(Spec.SELECT)));
                     Session s2;
@@ -686,6 +699,11 @@ final class GateSweep4Test {
             byte[] apdu = Vecs.personalizeApdu(Vecs.certFor(a));
             apdu[5 + 33 + 10] ^= 1;
             return new GateSweepTest.Run() {
+                @Override
+                List<byte[]> walletSeeds() {
+                    return List.of(); // FACTORY card, no wallet
+                }
+
                 void run() {
                     sws.add(Vecs.sw(card.transmit(apdu)));
                 }
@@ -712,6 +730,11 @@ final class GateSweep4Test {
             return new GateSweepTest.Run() {
                 final List<byte[]> raws = new ArrayList<>();
                 byte[] before;
+
+                @Override
+                List<byte[]> walletSeeds() {
+                    return List.of(); // freshly installed card, no wallet
+                }
 
                 void run() {
                     card.transmit(Spec.SELECT);
@@ -792,7 +815,7 @@ final class GateSweep4Test {
         Session session = (Session) f[1];
         byte[] krm = Arrays.copyOfRange(GateSweepTest.hostKeys(session), 48, 64);
         byte[] t = card.transmit(session.wrap(INS_STATUS, 0, 0, GateSweepTest.EMPTY));
-        session.unwrap(t);
+        Vecs.unwrap(session, t);
         byte[] bare = {(byte) 0x69, (byte) 0x85};
         assertEquals(true, replayExecuted(t, t, krm), "both sendings answered under K_rm");
         assertEquals(false, replayExecuted(bare, t, krm), "unanswered first record is no replay");

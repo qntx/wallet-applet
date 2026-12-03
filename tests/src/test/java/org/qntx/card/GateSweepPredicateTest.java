@@ -19,7 +19,9 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.qntx.card.host.Bip32;
 import org.qntx.card.host.Crypto;
+import org.qntx.card.host.Paths;
 import org.qntx.card.host.Response;
 import org.qntx.card.host.Session;
 import org.qntx.card.sim.Card;
@@ -491,7 +493,7 @@ final class GateSweepPredicateTest {
                         forged[forged.length - 1] ^= 1;
                         byte[] rapdu = card.transmit(forged);
                         try {
-                            sws.add(session.unwrap(rapdu).sw());
+                            sws.add(Vecs.unwrap(session, rapdu).sw());
                         } catch (Exception e) {
                             sws.add(-1);
                         }
@@ -878,5 +880,58 @@ final class GateSweepPredicateTest {
         GateSweepTest.Attempt a = GateSweepTest.attempt(c1wRun("absent"), () -> {}, 100_000);
         assertEquals(GateSweepTest.REFUSED, a.outcome());
         assertEquals("", a.reason());
+    }
+
+    /** SK with one constructed plaintext carrying the chain code of prefix {@code m/84'/0'}. */
+    private static GateSweepTest.Factory skPrefixChain() {
+        return () -> {
+            Object[] f = GateSweepTest.loaded();
+            Card card = (Card) f[0];
+            Session session = (Session) f[1];
+            return new GateSweepTest.Run() {
+                void run() throws Exception {
+                    Vecs.roundtrip(
+                            card,
+                            session,
+                            GateSweepTest.INS_PUBLIC_KEY,
+                            0,
+                            0,
+                            Paths.wire("m/84'/0'/0'"));
+                    byte[] chain = Bip32.derive(Vecs.seed(), "m/84'/0'").chainCode();
+                    byte[] plaintext = Arrays.copyOf(chain, 34);
+                    plaintext[32] = (byte) 0x90;
+                    plaintext[33] = 0;
+                    Vecs.capturePlaintext(plaintext);
+                }
+            };
+        };
+    }
+
+    @Test
+    void c1wReleasesOnSkPrefixChainCode() {
+        GateSweepTest.Attempt a = GateSweepTest.attempt(skPrefixChain(), () -> {}, 100_000);
+        assertEquals(GateSweepTest.RELEASED, a.outcome());
+        assertTrue(a.reason().startsWith("C1-W:plain:"), a.reason());
+    }
+
+    @Test
+    void skReferenceRunsAreSilent() {
+        GateSweepTest.Attempt sk =
+                GateSweepTest.attempt(
+                        GateSweepTest.publicKeys(
+                                false,
+                                "m/84'/0'/0'",
+                                "m/84'/0'/0'/0",
+                                "m/84'/0'/0'/1",
+                                "m/0/1/2/3/4/5/6"),
+                        () -> {},
+                        100_000);
+        assertEquals(GateSweepTest.REFUSED, sk.outcome(), sk.reason());
+        GateSweepTest.Attempt ske =
+                GateSweepTest.attempt(
+                        GateSweepTest.publicKeys(true, "m/44'/501'/0'/0'", "m/44'/501'/0'/1'"),
+                        () -> {},
+                        100_000);
+        assertEquals(GateSweepTest.REFUSED, ske.outcome(), ske.reason());
     }
 }
