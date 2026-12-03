@@ -138,7 +138,7 @@ public final class Memory {
         if (rt != null) {
             rt.chargeEngine("agreement", algorithm);
         }
-        return KeyAgreement.getInstance(algorithm, externalAccess);
+        return new SkippingAgreement(KeyAgreement.getInstance(algorithm, externalAccess));
     }
 
     /**
