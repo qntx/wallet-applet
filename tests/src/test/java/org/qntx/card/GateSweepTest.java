@@ -2200,6 +2200,10 @@ final class GateSweepTest {
 
     /** Applies P-C; deviations never overwrite releases, errors or hangs. */
     static int withC1w(Run r, int outcome) {
+        return withC1w(r, outcome, SweepSignatures.Reference.empty());
+    }
+
+    static int withC1w(Run r, int outcome, SweepSignatures.Reference reference) {
         List<CapturedExchange> exchanges = Vecs.roundtripExchanges();
         List<CapturedCommand> commands = Vecs.roundtripCommands();
         C1wScan scan = c1wScan(r);
@@ -2208,7 +2212,11 @@ final class GateSweepTest {
             try {
                 signature =
                         SweepSignatures.scan(
-                                exchanges, commands, scan.entries(), r.walletSeeds().get(0));
+                                exchanges,
+                                commands,
+                                scan.entries(),
+                                r.walletSeeds().get(0),
+                                reference);
             } catch (RuntimeException e) {
                 signature = null;
             }
@@ -2234,6 +2242,20 @@ final class GateSweepTest {
         return outcome;
     }
 
+    /** Runs a fresh unfaulted scenario and captures its per-step reference signatures. */
+    static SweepSignatures.Reference signatureReference(Factory factory) {
+        Run run = once(factory);
+        beginC1w(run);
+        try {
+            run.run();
+        } catch (Throwable t) {
+            throw new IllegalStateException("reference run failed", t);
+        } finally {
+            Fault.reset();
+        }
+        return SweepSignatures.reference(Vecs.roundtripExchanges(), Vecs.roundtripCommands());
+    }
+
     static Run once(Factory f) {
         try {
             return f.fresh();
@@ -2243,6 +2265,11 @@ final class GateSweepTest {
     }
 
     static Attempt attempt(Factory f, Runnable arm, long watchdog) {
+        return attempt(f, arm, watchdog, SweepSignatures.Reference.empty());
+    }
+
+    static Attempt attempt(
+            Factory f, Runnable arm, long watchdog, SweepSignatures.Reference reference) {
         Run r;
         try {
             r = once(f);
@@ -2272,7 +2299,7 @@ final class GateSweepTest {
                 r.reason = "outcome-threw:" + t.getClass().getSimpleName();
             }
         }
-        out = withC1w(r, out);
+        out = withC1w(r, out, reference);
         if (out != REFUSED && r.reason.isEmpty()) {
             r.reason = OUTCOME[out].toLowerCase() + "-unclassified";
         }
@@ -2401,6 +2428,8 @@ final class GateSweepTest {
         } catch (Throwable t) {
             probe.threw = t;
         }
+        SweepSignatures.Reference signatureReference =
+                SweepSignatures.reference(Vecs.roundtripExchanges(), Vecs.roundtripCommands());
         Map<String, Integer> sites = new TreeMap<>(Fault.siteCounts());
         Map<String, Integer> calls = new TreeMap<>(Fault.callCounts());
         Fault.reset();
@@ -2410,7 +2439,7 @@ final class GateSweepTest {
         } catch (Throwable t) {
             probeOutcome = ERROR;
         }
-        probeOutcome = withC1w(probe, probeOutcome);
+        probeOutcome = withC1w(probe, probeOutcome, signatureReference);
         assertEquals(
                 REFUSED,
                 probeOutcome,
@@ -2467,7 +2496,8 @@ final class GateSweepTest {
                             attempt(
                                     factory,
                                     () -> Fault.armSite(key, o[0], m[0], (short) m[1]),
-                                    watchdog);
+                                    watchdog,
+                                    signatureReference);
                     runs++;
                     counts[a.outcome()]++;
                     rows.add(
@@ -2511,7 +2541,12 @@ final class GateSweepTest {
                     if (shardCnt > 1 && bucket != shardIdx) {
                         continue;
                     }
-                    Attempt a = attempt(factory, () -> Fault.arm(method, o, v), watchdog);
+                    Attempt a =
+                            attempt(
+                                    factory,
+                                    () -> Fault.arm(method, o, v),
+                                    watchdog,
+                                    signatureReference);
                     runs++;
                     counts[a.outcome()]++;
                     rows.add(
@@ -2543,7 +2578,8 @@ final class GateSweepTest {
             if (shardCnt > 1 && bucket != shardIdx) {
                 continue;
             }
-            Attempt a = attempt(factory, () -> Fault.armVerifyTrue(o), watchdog);
+            Attempt a =
+                    attempt(factory, () -> Fault.armVerifyTrue(o), watchdog, signatureReference);
             runs++;
             counts[a.outcome()]++;
             rows.add(

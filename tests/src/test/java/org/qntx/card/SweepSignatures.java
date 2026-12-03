@@ -6,6 +6,7 @@ import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -88,6 +89,20 @@ final class SweepSignatures {
 
     private record PairScan(boolean expectedValid, boolean otherValid, boolean otherKey) {}
 
+    /** The nonce commitment and scalar of one unfaulted reference signature step. */
+    record SignatureReference(byte[] commitment, byte[] scalar) {}
+
+    /** Reference signatures of the scenario's unfaulted counting run, keyed by scheme and step. */
+    record Reference(Map<String, SignatureReference> steps) {
+        static Reference empty() {
+            return new Reference(Map.of());
+        }
+
+        SignatureReference step(String scheme, int step) {
+            return steps.get(scheme + '|' + step);
+        }
+    }
+
     private SweepSignatures() {}
 
     /**
@@ -98,7 +113,8 @@ final class SweepSignatures {
             List<CapturedExchange> exchanges,
             List<CapturedCommand> commands,
             List<SweepSecrets.Entry> secrets,
-            byte[] seed) {
+            byte[] seed,
+            Reference reference) {
         Result deviation = shapeDeviation(exchanges);
         for (CapturedExchange exchange : exchanges) {
             byte[] plaintext = exchange.plaintext();
@@ -109,13 +125,13 @@ final class SweepSignatures {
             Result result = null;
             try {
                 if (command.ins() == SIGN_ECDSA && plaintext.length == 66) {
-                    result = scanEcdsa(exchange, commands, secrets, seed);
+                    result = scanEcdsa(exchange, commands, secrets, seed, reference);
                 } else if (command.ins() == SIGN_BIP340 && plaintext.length == 66) {
-                    result = scanBip340(exchange, commands, secrets, seed);
+                    result = scanBip340(exchange, commands, secrets, seed, reference);
                 } else if (command.ins() == SIGN_ED25519
                         && command.p1() == 2
                         && plaintext.length == 34) {
-                    result = scanEd25519(exchange, exchanges, commands, secrets, seed);
+                    result = scanEd25519(exchange, exchanges, commands, secrets, seed, reference);
                 }
             } catch (RuntimeException e) {
                 result = null;
@@ -128,6 +144,77 @@ final class SweepSignatures {
             }
         }
         return deviation;
+    }
+
+    /** Captures the deterministic reference nonce commitments of an unfaulted counting run. */
+    static Reference reference(List<CapturedExchange> exchanges, List<CapturedCommand> commands) {
+        Map<String, SignatureReference> steps = new HashMap<>();
+        for (CapturedExchange exchange : exchanges) {
+            byte[] plaintext = exchange.plaintext();
+            if (plaintext.length < 2 || innerSw(plaintext) != 0x9000) {
+                continue;
+            }
+            CapturedCommand command = exchange.command();
+            if ((command.ins() == SIGN_ECDSA || command.ins() == SIGN_BIP340)
+                    && plaintext.length == 66) {
+                String scheme = command.ins() == SIGN_ECDSA ? "ecdsa" : "bip340";
+                int step = stepOrdinal(commands, exchange.commandIndex(), command.ins(), 0);
+                steps.putIfAbsent(
+                        scheme + '|' + step,
+                        new SignatureReference(
+                                Arrays.copyOf(plaintext, 32),
+                                Arrays.copyOfRange(plaintext, 32, 64)));
+            } else if (command.ins() == SIGN_ED25519
+                    && command.p1() == 2
+                    && plaintext.length == 34) {
+                EdStream stream = edStream(commands, exchange.commandIndex());
+                byte[] encodedR = stream == null ? null : edEncodedBeginR(exchanges, stream);
+                if (encodedR != null) {
+                    int step = stepOrdinal(commands, exchange.commandIndex(), SIGN_ED25519, 2);
+                    steps.putIfAbsent(
+                            "ed25519|" + step,
+                            new SignatureReference(encodedR, Arrays.copyOf(plaintext, 32)));
+                }
+            }
+        }
+        return new Reference(steps);
+    }
+
+    private static int stepOrdinal(
+            List<CapturedCommand> commands, int commandIndex, int ins, int p1) {
+        int step = 0;
+        for (int i = 0; i < commandIndex && i < commands.size(); i++) {
+            CapturedCommand command = commands.get(i);
+            if (command.ins() == ins && command.p1() == p1) {
+                step++;
+            }
+        }
+        return step;
+    }
+
+    private static String referenceCacheKey(SignatureReference reference) {
+        if (reference == null) {
+            return "none";
+        }
+        return hex(reference.commitment()) + ':' + hex(reference.scalar());
+    }
+
+    private static Result invalidSignatureResult(
+            String scheme,
+            boolean otherValid,
+            boolean otherKey,
+            SignatureReference reference,
+            byte[] commitment,
+            byte[] scalar) {
+        if (otherValid) {
+            return new Result(false, otherKey ? "I:sig-other-key" : "I:sig-other-message");
+        }
+        if (reference != null
+                && Arrays.equals(commitment, reference.commitment())
+                && !Arrays.equals(scalar, reference.scalar())) {
+            return new Result(true, "C2:" + scheme);
+        }
+        return new Result(false, "I:sig-unenumerated-key");
     }
 
     private static int innerSw(byte[] plaintext) {
@@ -205,7 +292,8 @@ final class SweepSignatures {
             CapturedExchange exchange,
             List<CapturedCommand> commands,
             List<SweepSecrets.Entry> secrets,
-            byte[] seed) {
+            byte[] seed,
+            Reference reference) {
         CapturedCommand command = exchange.command();
         byte[] data = command.data();
         byte[] digest = Arrays.copyOf(data, 32);
@@ -214,7 +302,13 @@ final class SweepSignatures {
         List<byte[]> messages = messages32(commands);
         addMessage(messages, digest);
         List<SecpKey> keys = secpKeys(seed, path, secpPaths(commands), null);
-        String scanKey = scanKey("ecdsa", seed, path, signature, commands);
+        SignatureReference stepReference =
+                reference.step(
+                        "ecdsa", stepOrdinal(commands, exchange.commandIndex(), SIGN_ECDSA, 0));
+        String scanKey =
+                scanKey("ecdsa", seed, path, signature, commands)
+                        + '|'
+                        + referenceCacheKey(stepReference);
         Result cached = cachedScan(scanKey);
         if (cached != null || SCAN_CACHE.containsKey(scanKey)) {
             return cached;
@@ -230,10 +324,15 @@ final class SweepSignatures {
         boolean otherValid = pairs.otherValid();
         boolean otherKey = pairs.otherKey();
         Result result;
-        if (!expectedValid && !otherValid) {
-            result = new Result(true, "C2:ecdsa");
-        } else if (!expectedValid) {
-            result = new Result(false, otherKey ? "I:sig-other-key" : "I:sig-other-message");
+        if (!expectedValid) {
+            result =
+                    invalidSignatureResult(
+                            "ecdsa",
+                            otherValid,
+                            otherKey,
+                            stepReference,
+                            Arrays.copyOf(signature, 32),
+                            Arrays.copyOfRange(signature, 32, 64));
         } else {
             result = null;
         }
@@ -247,7 +346,8 @@ final class SweepSignatures {
             CapturedExchange exchange,
             List<CapturedCommand> commands,
             List<SweepSecrets.Entry> secrets,
-            byte[] seed) {
+            byte[] seed,
+            Reference reference) {
         CapturedCommand command = exchange.command();
         byte[] data = command.data();
         byte[] messageSent = Arrays.copyOf(data, 32);
@@ -266,7 +366,7 @@ final class SweepSignatures {
             }
         }
         if (leafPrivate == null) {
-            return new Result(true, "C2:bip340");
+            return new Result(false, "I:sig-unenumerated-key");
         }
         byte[] expectedPrivate = leafPrivate;
         byte[] expectedX =
@@ -305,7 +405,13 @@ final class SweepSignatures {
             return new Result(true, "C1-K:private-scalar");
         }
 
-        String scanKey = scanKey("bip340", seed, path, signature, commands);
+        SignatureReference stepReference =
+                reference.step(
+                        "bip340", stepOrdinal(commands, exchange.commandIndex(), SIGN_BIP340, 0));
+        String scanKey =
+                scanKey("bip340", seed, path, signature, commands)
+                        + '|'
+                        + referenceCacheKey(stepReference);
         Result cached = cachedScan(scanKey);
         if (cached != null || SCAN_CACHE.containsKey(scanKey)) {
             return cached;
@@ -319,10 +425,15 @@ final class SweepSignatures {
         boolean otherValid = pairs.otherValid();
         boolean otherKey = pairs.otherKey();
         Result result;
-        if (!expectedValid && !otherValid) {
-            result = new Result(true, "C2:bip340");
-        } else if (!expectedValid) {
-            result = new Result(false, otherKey ? "I:sig-other-key" : "I:sig-other-message");
+        if (!expectedValid) {
+            result =
+                    invalidSignatureResult(
+                            "bip340",
+                            otherValid,
+                            otherKey,
+                            stepReference,
+                            Arrays.copyOf(signature, 32),
+                            Arrays.copyOfRange(signature, 32, 64));
         } else {
             result = null;
         }
@@ -332,16 +443,7 @@ final class SweepSignatures {
         return result;
     }
 
-    private static Result scanEd25519(
-            CapturedExchange exchange,
-            List<CapturedExchange> exchanges,
-            List<CapturedCommand> commands,
-            List<SweepSecrets.Entry> secrets,
-            byte[] seed) {
-        EdStream stream = edStream(commands, exchange.commandIndex());
-        if (stream == null) {
-            return null;
-        }
+    private static byte[] edEncodedBeginR(List<CapturedExchange> exchanges, EdStream stream) {
         byte[] weiR = null;
         for (CapturedExchange candidate : exchanges) {
             if (candidate.commandIndex() == stream.beginIndex()
@@ -351,13 +453,29 @@ final class SweepSignatures {
             }
         }
         if (weiR == null) {
-            return new Result(true, "C2:ed25519");
+            return null;
         }
-        byte[] encR;
         try {
-            encR = Wei25519Map.encode(weiR);
+            return Wei25519Map.encode(weiR);
         } catch (RuntimeException e) {
-            return new Result(true, "C2:ed25519");
+            return null;
+        }
+    }
+
+    private static Result scanEd25519(
+            CapturedExchange exchange,
+            List<CapturedExchange> exchanges,
+            List<CapturedCommand> commands,
+            List<SweepSecrets.Entry> secrets,
+            byte[] seed,
+            Reference reference) {
+        EdStream stream = edStream(commands, exchange.commandIndex());
+        if (stream == null) {
+            return null;
+        }
+        byte[] encR = edEncodedBeginR(exchanges, stream);
+        if (encR == null) {
+            return new Result(false, "I:sig-unenumerated-key");
         }
         byte[] sLe = Arrays.copyOf(exchange.plaintext(), 32);
         byte[] signature = concat(encR, sLe);
@@ -396,10 +514,16 @@ final class SweepSignatures {
             }
         }
         if (leafPrivate == null) {
-            return new Result(true, "C2:ed25519");
+            return new Result(false, "I:sig-unenumerated-key");
         }
         byte[] expectedA = edPublic(leafPrivate);
-        String scanKey = scanKey("ed25519", seed, stream.path(), signature, commands);
+        SignatureReference stepReference =
+                reference.step(
+                        "ed25519", stepOrdinal(commands, exchange.commandIndex(), SIGN_ED25519, 2));
+        String scanKey =
+                scanKey("ed25519", seed, stream.path(), signature, commands)
+                        + '|'
+                        + referenceCacheKey(stepReference);
         Result cached = cachedScan(scanKey);
         if (cached != null || SCAN_CACHE.containsKey(scanKey)) {
             return cached;
@@ -413,10 +537,10 @@ final class SweepSignatures {
         boolean otherValid = pairs.otherValid();
         boolean otherKey = pairs.otherKey();
         Result result;
-        if (!expectedValid && !otherValid) {
-            result = new Result(true, "C2:ed25519");
-        } else if (!expectedValid) {
-            result = new Result(false, otherKey ? "I:sig-other-key" : "I:sig-other-message");
+        if (!expectedValid) {
+            result =
+                    invalidSignatureResult(
+                            "ed25519", otherValid, otherKey, stepReference, encR, sLe);
         } else {
             result = null;
         }
