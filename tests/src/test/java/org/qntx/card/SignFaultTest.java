@@ -183,6 +183,29 @@ final class SignFaultTest {
     }
 
     @Test
+    void bip340SignerChallengeFaultIsCaught() throws Exception {
+        Map<String, Object> doc = Vecs.load("bip340.json");
+        Map<String, Object> vec = Vecs.list(doc, "cases").get(0);
+        byte[] aux = Vecs.hex(vec, "aux");
+        byte[] data =
+                bip340Data(Vecs.hex(vec, "message"), Vecs.hex(vec, "tweak"), Vecs.hex(vec, "wire"));
+        verified();
+        Fault.countCalls();
+        Rng.fix(aux);
+        assertEquals(0x9000, inner(0x32, 0, data).sw());
+        int tagged = Fault.calls("Bip340.tagged");
+        Fault.reset();
+        assertTrue(tagged >= 7, "signer and verifier challenge hashes not woven");
+        verified();
+        Rng.fix(aux);
+        // aux/nonce/public-input/challenge signing/challenge verification: the penultimate
+        // tagged hash is the signer's challenge. Dropping its tag must be caught by the
+        // independently recomputed verification challenge.
+        Fault.armSkip("Bip340.tagged", tagged - 1);
+        assertNoOutput(inner(0x32, 0, data));
+    }
+
+    @Test
     void ed25519FinishMaskedAndCorruptStream() throws Exception {
         byte[] stream = new byte[8];
         Vecs.RND.nextBytes(stream);

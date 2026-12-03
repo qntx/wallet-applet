@@ -15,11 +15,12 @@ import javacard.security.MessageDigest;
  *
  * <p>Scratch layout: {@code pub.P[0..65)} {@code P}/{@code P_even}, then {@code R}; {@code
  * pub.P[65..130)} {@code Q}, then the self-verify point {@code V}; {@code N[0..65)} the
- * self-verify's {@code T = c·Q}; {@code H[0..32)} {@code d}, then {@code mulMasked}'s {@code tmp};
- * {@code H[32..64)} {@code k'}; {@code H[64..96)} {@code t_aux}, then {@code e}/{@code c}; {@code
- * H[96..128)} {@code aux}, then share {@code s₁}; {@code H[128..160)} share {@code s₂}; {@code
- * H[160..192)} {@code s}. {@link Mem#W} belongs to {@link ModArith} throughout; every secret slot
- * is wiped by {@link Mem#wipeScratch} on every path.
+ * self-verify's {@code T = c'·Q} and {@code N[65..97)} the stashed message; {@code H[0..32)} {@code
+ * d}, then the recomputed {@code e'}/{@code c'}; {@code H[32..64)} {@code k'}; {@code H[64..96)}
+ * {@code t_aux}, then the signer's {@code e}; {@code H[96..128)} {@code aux}, then share {@code
+ * s₁}; {@code H[128..160)} share {@code s₂}; {@code H[160..192)} {@code s}. {@link Mem#W} belongs
+ * to {@link ModArith} throughout; every secret slot is wiped by {@link Mem#wipeScratch} on every
+ * path.
  */
 final class Bip340 {
     private final Mem mem;
@@ -148,13 +149,22 @@ final class Bip340 {
                 (short) 128,
                 (short) 160,
                 (short) 0);
-        // self-verify (§16.2 item 6): after the response copy, V = s_buf·G − e·Q
-        // must equal the output R_x, even y — checked twice from the buffer bytes
-        modArith.negate(ModArith.MOD_N, h, (short) 64); // c = n − e; e ∈ [1, n−1]
-        secp.mul(h, (short) 64, p, (short) 65, n, (short) 0);
-        secp.wipeScalar();
+        // self-verify (§16.2 item 6): the response copies overwrite the message (dataOff is
+        // inside the output area), so stash it first; then recompute the challenge from the
+        // output R_x, x(Q) and the stashed message instead of trusting the signer's e.
+        Util.arrayCopy(buf, dataOff, n, (short) 65, (short) 32);
         Util.arrayCopy(p, (short) 1, buf, (short) 0, (short) 32);
         Util.arrayCopy(h, (short) 160, buf, (short) 32, (short) 32);
+        tagged(Const.TAG_CHALLENGE);
+        mem.sha256.update(buf, (short) 0, (short) 32);
+        mem.sha256.update(p, (short) 66, (short) 32);
+        mem.sha256.doFinal(n, (short) 65, (short) 32, h, (short) 0);
+        if (modArith.reduce(ModArith.MOD_N, h, (short) 0) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        modArith.negate(ModArith.MOD_N, h, (short) 0); // c' = n − e'; e' ∈ [1, n−1]
+        secp.mul(h, (short) 0, p, (short) 65, n, (short) 0);
+        secp.wipeScalar();
         secp.mulAdd(buf, (short) 32, n, (short) 0, p, (short) 65);
         if (verifyPoint(p, buf) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
