@@ -62,7 +62,7 @@ guessing can destroy a wallet.
 
 | Id | Assumption |
 | --- | --- |
-| S1 | The silicon (JCOP 4 P71) meets its Common Criteria EAL6+ security target for the certified cryptographic operations, tearing recovery, memory isolation and fault detection (RP §1.2, §3.1) |
+| S1 | The silicon (JCOP 4 P71) meets its Common Criteria EAL6+ security target for the certified cryptographic operations, tearing recovery, memory isolation and fault detection (RP §1.2, §3.1). What that target claims and leaves to the applet is calibrated in §9.2; the applet's own single-fault obligations are §9.1 |
 | S2 | The kernel is not compromised for properties that say so; the kernel's text for every approval and card step reaches the user through an OS surface the main runtime cannot alter (native secure input view, iOS NFC sheet text set by the kernel, Android `BiometricPrompt`), and access codes are typed into the native secure input view (`host.md` §7). On iOS the Face ID prompt shows no custom text, so the NFC sheet text (`alertMessage`) is the only trusted carrier of what is being signed; its required content is `host.md` §3. Card wallets do not ship without these surfaces |
 | S3 | Batch CA private keys are only in the offline HSM; the personalisation tool follows `protocol.md` §14.3 |
 | S4 | The platform random generator (`ALG_KEYGENERATION`, DRG.3 on JCOP4, RP §2.7) is unpredictable, except where a property states robustness against its failure |
@@ -75,7 +75,7 @@ audit stages (`$A/audit-*/findings.md`).
 
 | Id | Property | Assumptions | Mechanism | Support |
 | --- | --- | --- | --- | --- |
-| P1 | No command outputs the seed, a private key, a chain code of the master node, the seed fingerprint or an access code | S1 | Command set (`protocol.md` §9): outputs are WalletInfo, public keys, signatures, encrypted transfer payloads | Static review of every response; per-command output-length tests; fuzzing every inner command |
+| P1 | No command outputs the seed, a private key, a chain code of the master node, the seed fingerprint or an access code, also under one fault of the model of §9.2 (C1) | S1 | Command set (`protocol.md` §9): outputs are WalletInfo, public keys, signatures, encrypted transfer payloads. Array partition (`architecture.md` §5.1): every array that ever holds a secret is owned by `Mem`; a response is copied only from the public arrays of `Pub`, which never hold a secret, except three checked copies — the `PUBLIC_KEY` chain code (re-compared with a second load of its source), signature bytes (verified from the buffer, P9) and record or transfer ciphertext (two engines, `protocol.md` §16.2 item 10); public destinations are wiped before the engine writes them (`protocol.md` §16.2 item 13) | Static review of every response; per-command output-length tests; fuzzing every inner command; review5 R5-01 regressions (`tests/.../review5/`); single-fault sweep predicate C1 (§9.3) |
 | P2 | An actor without the access code of a card (X1, X2, X3 or X12 opening its own session, X11) obtains from that card no signature, no wallet public key, no member list and no seed, and cannot replace its access code or erase it with `ERASE`, even if a single check in the applet is skipped by a fault | S1, S5 | `verified` gate (coded, held in two words with different codes; the two evaluations read different words); structurally: the seed is decrypted only after a matching MAC under a key derived from the candidate code (D6), so a skipped gate operates on a zero or garbage seed unrelated to A1; every copy of seed material or of an access hash into a staging buffer that feeds T-CREATE, T-CHANGE or T-INSTALL is compared in constant time with its source, so one skipped copy binds the wallet to no access hash an actor can compute (release predicate R-A of `docs/architecture.md` §6); a re-seal needs an export from a member whose code is verified | Tests: every verified-only command returns `6982` unverified; fault mutants that delete each gate and assert the outputs are not valid under the real wallet keys; single-fault sweep `GateSweepTest` |
 | P3 | Between two successful verifications a card performs at most `L = 10` comparisons of candidate codes; neither a power loss at any persistent write nor a single skipped instruction, skipped commit or data fault on the counter value yields an uncounted comparison or a lost failure; a forced match does not reset the count | S1 | `fails` read three times independently (`f_a`, `f_b`, `f_c`); T-FAIL writes `f_a + 1` and is committed; transaction depth and read-back value (`= f_b + 1`, then `= f_c + 1` from a third independent read, `≤ L`) checked twice before the candidate is used, so the written and the expected values come from independent reads; erase at the limit and on re-entry with `f ≥ L` (evaluated twice); T-OK only behind two independent branches and the fingerprint of the decrypted seed (`protocol.md` §9.5, §16.2) | Tearing tests at every persistent write of `VERIFY`; fault mutants: delete the T-FAIL call, delete `commitTransaction`, overwrite `f_a` (or the written value) after its complement check, skip the `f ≥ L` test, force one comparison branch, force the fingerprint check; card A shows that an uncommitted update reads back as new and is rolled back on return with its response data still sent (`$A/audit-impl/evidence/card/functional.out`) |
 | P4 | An X1/X2 actor guesses a uniformly chosen code from a space of size `N` with probability at most `L/N` per card | P3, S1 | Failure limit | Analysis; P3 tests |
@@ -83,7 +83,7 @@ audit stages (`$A/audit-*/findings.md`).
 | P6 | A target installs only a payload produced by a genuine card of its batch, for this target's current link key, listing the target and the source as members; a `LOADED` target accepts it only for the wallet it already holds (equal `fp`, `origin`, `members`). Membership is named by the creator and proves no possession: anyone holding a genuine card of the batch can install a foreign wallet into a `BLANK` card in their field | S1, S3, S5 | `IMPORT` checks (`protocol.md` §9.14); export signature over `M` binding `A_T` and `LK_T`; MAC; equality checks in `LOADED`; each gate evaluated twice by recomputation of all its inputs (the peer key decompressed again and compared with the slot read back, the transcript recomputed, the pending state in two words; peer-key slots initialised with a point of unknown discrete logarithm) and the pending import keys random outside a pending transfer — the keys themselves derived twice from two ECDH products and compared with a read-back before use (§16.2 item 5) — so a single fault is refused; a two-fault campaign is X9/T-L3 class (§16.2 item 4) | Tests: tampered `ct`, `tag`, `E`, foreign `LK`, replay of an older export, non-member payload, re-seal with a different `fp`, `origin` or member list; single-fault regressions `SpofImportSourceTest` and `TransferFaultTest`; `PeerSlotImportTest` (review2, inverted); `GateSweepTest`; `ReviewMutantTest`; ProVerif `transfer.pv` Q3 shows the foreign-wallet install (audit-crypto F-9) |
 | P7 | The host accepts a session only with a genuine card, attributes it to the card whose certificate it verified, and within a session detects any modification, replay, reordering, truncation (except of the last response) or reflection of records and ends the session | S3, S5 | Certificate + signed DH over both ephemerals and `A` (`protocol.md` §8.1); EtM record with per-direction keys and implicit counter | `session.json`, `record.json`, record-layer fuzzing on both sides; ProVerif `session.pv`, `session-bound.pv` |
 | P8 | The access code and `accessHash` never cross the NFC interface or the kernel/main-runtime boundary unencrypted (once entered into the kernel), and the kernel sends an `accessHash` only to a card whose card ID it expects | S2 | `accessHash` sent only inside records; card-ID check before any record carrying an access hash (`host.md` §2); host leak test | Kernel message leak test (`host.md` §8); ProVerif `session-unchecked.pv` vs `session.pv` (audit-crypto F-6) |
-| P9 | Every signature output by the card verifies under the key the card used. A fault in the computation of the signature from nonce and key is not output (self-verification); a fault in the BIP-340 or Ed25519 nonce derivation is refused by its second derivation and the public-input check (`protocol.md` §16.2 item 11) — self-verification alone cannot see it, because a signature over a public nonce is valid. For non-hardened ECDSA leaves and BIP-340 the verification key is derived independently of the signing scalar; for hardened ECDSA leaves and Ed25519 a fault that rewrote the private value before signing is caught only by the host's verification against its cached public key | S1, S2 | Self-verification (`protocol.md` §16.2 item 6); host verification (`host.md` §2) | Fault mutants that corrupt the derived key, the nonce or the final scalar; assert `6F00` or host rejection; single faults on every nonce input and on the nonce counter, also under a constant random generator (`Bip340PublicNonceTest`, `Ed25519SharedNonceTest`, the rule-C regressions, the `GateSweep4Test` K scenarios) |
+| P9 | Every signature output by the card verifies, as read back from the response buffer, under the public key of the scalar that signed (C2). A fault in the computation or in the copy of the signature is not output (self-verification of the buffer bytes, BIP-340 with `s < n`, Ed25519 with `S < ℓ`); a fault in the BIP-340 or Ed25519 nonce derivation is refused by its second derivation and the public-input check (`protocol.md` §16.2 item 11) — self-verification alone cannot see it, because a signature over a public nonce is valid. A signature that is valid under another key (a consistently wrong derivation) or over another message leaks nothing — every nonce is fresh — and is class I: the host verifies every signature under its own persisted key over its own message (`protocol/signatures.ts`, `backend.ts` `signTask`) | S1, S2 | Self-verification (`protocol.md` §16.2 item 6); host verification (`host.md` §2) | Fault mutants that corrupt the derived key, the nonce, the final scalar or the final copy; assert `6F00`; single faults on every nonce input and on the nonce counter, also under a constant random generator (`Bip340PublicNonceTest`, `Ed25519SharedNonceTest`, the rule-C regressions, the `GateSweep4Test` K scenarios); sweep predicate C2 (§9.3) |
 | P10 | Ed25519 nonces never repeat for one key, on one card or across the cards of a set, even if the random generator returns constant output, and are unpredictable even if the counter is faulted. With a constant generator, one further fault on the counter or on the derivation of `r` is refused (two increments compared and two read-backs; two derivations compared; `protocol.md` §16.2 item 11). A constant generator plus two faults is outside the model (§7) | S1, S5 | `r` from random `Zr`, secret `prefix`, the card ID and a persistent counter committed before use | Test with a constant random stub on two simulated member cards: distinct `r` across signatures, cards and power loss (`$A/resolve-1/evidence/worked.out`) |
 | P11 | After `ERASE` or the failure limit, no command yields any output derived from the erased wallet, and the erased ciphertext is unusable even if read later | S1 | T-ERASE clears `ct`, `tag`, `fp`, writes a fresh `wrapKey` and overwrites the link private key with a fresh random scalar, so the private half of a published `LK` does not survive an erase; `wrapKey` regenerated on every install (`protocol.md` §4.3, §10.1) | Tests after `ERASE` and after the limit; tearing at every write of T-ERASE |
 | P12 | A card never leaves `FACTORY` without a certificate that verifies under its stored `caKey`, never returns to `FACTORY`, and has no state outside §4.1 | S1 | `PERSONALIZE` checks (explicit curve check of `caKey`); lifecycle code set, checks evaluated twice | State-machine tests over every command × state |
@@ -186,7 +186,12 @@ to the user or the owner without qualification.
 | T-H1 | Hyperliquid trading through the kernel's hot agent key | Orders signed without the card | Wallet product design (RW §4); the card protects only `chain.sign` requests |
 | T-H2 | Imported or upgraded wallets | The seed existed on the phone and on paper | Labelled honestly (D5, `host.md` §7) |
 | T-F1 | Defect found after freeze | Shipped cards keep it | Cards cannot be updated (fixed point 3); the host stops new wallets on the affected batch or version and guides migration (`protocol.md` §17) |
-| T-F1 | Faults inside platform primitives (AES, CMAC, ECDSA including its internal nonce, RSA, EC key agreement, `RandomData`), or two faults that defeat both computations of a pair of `protocol.md` §16.2 items 5, 10 or 11 | Whatever the faulted primitive or the doubly faulted pair guards | Outside the applet-level single-fault model; the platform's own certification (S1) covers its primitives |
+| T-F2 | Faults inside platform primitives (AES, CMAC, ECDSA including its internal nonce, RSA, EC key agreement, `RandomData`), or two faults that defeat both computations of a pair of `protocol.md` §16.2 items 5, 10 or 11 | Whatever the faulted primitive or the doubly faulted pair guards | Outside the applet-level single-fault model (§9.2). The platform's certification covers ECDSA and EC point multiplication only on its listed standard curves; secp256k1 is not among them, so for every secp256k1 operation (the ECDSA nonce inside `signPreComputedHash` included) the reliance is uncertified (§9.2, lab question Q1) |
+| T-F3 | A single fault makes `PUBLIC_KEY` answer `9000` with a wrong but secret-free node: a zero node, the empty-seed master's tree, a stale or skipped cache entry (review5 R5-02) | A node the host could cache as a receiving account | Class I (§9.1): host-owned. qntx/wallet reads every account node in two independent sessions and rejects a mismatch or a node of a seed-free tree (`ops/confirm.ts` `fetchNodes`, `seedFree`) before it records it; a second derivation on the card was removed by owner decision R7 |
+| T-F4 | A single fault makes `CHANGE` answer `9000` without taking effect, or seal under a value nobody knows (review5 R5-03) | The old code stays valid, or the wallet on this card becomes unreachable | Class I / A (§9.1): host-owned. qntx/wallet reopens and VERIFYs the new code; on failure it VERIFYs the old one and reports `card-access-unchanged` or `card-fault` (`ops/change-access.ts` `changeAccessOp`) |
+| T-F5 | A single fault makes `ERASE` answer `9000` without erasing (the skipped handler) | The user believes the card is erased; the seed stays protected by the code and `L` | Class I with a wallet requirement (§9.1): after `ERASE` the host must reopen and require `STATUS = BLANK` (`ops/erase.ts` checks only `decode.empty` today) |
+| T-F6 | A single fault flips an inner `INS` so that `WAIT` (or `VERIFY`) in an already verified session runs `ERASE` (or `CHANGE`) and answers as expected | Silent loss of the wallet on this card | Not reachable with qntx/wallet, which sends `WAIT` and `VERIFY` only before verification in a session (`tap.ts`, `protocol/status.ts` `waitsBeforeVerify`); wallet requirement (§9.1) |
+| T-F7 | A single fault destroys the stored seed (a counter write lengthened into the seal, an inconsistent `fails` pair, a seal bound to an unknown hash) | Loss of the wallet on this card | Class A (§9.1, owner decision R7): the attacker holds the card and can already erase the wallet with `L` wrong codes. Seal isolation (`architecture.md` §4) still keeps counter writes out of the seal array |
 
 Non-goals: what-you-see-is-what-you-sign on the card; revocation of a lost card (members are equal
 and cannot be told apart by the chain); attestation of the code running on the card; protection
@@ -209,3 +214,93 @@ against coercion (T-U1); recovery without any code (T-I1, T-D2).
 | X11 nearby | At most `F` failed attempts per brief contact (P16), no erasure, no output (P2), bounded persistent writes (P19); T-X1 |
 | X12 other app | As X3 opening its own sessions: T-R4; bounded persistent writes on a `LOADED` card (P19, A47) |
 | X13 heir or coercer | T-I1, T-U1 |
+
+## 9. Single-fault scope (owner decision R7)
+
+Five reviews in a row found a single fault one step outside the previous fix, because the
+property the card was asked to keep — every successful response is the correct output — has no
+natural end: each check is new faultable code. Since review5 the card keeps a bounded set of
+properties alone, and every other integrity property has one owner, the host, which verifies it
+end to end in a second, independent session.
+
+### 9.1 Properties and owners
+
+| Class | Property under one fault of the model of §9.2 | Owner | Mechanism |
+| --- | --- | --- | --- |
+| C1 | No seed, private key or secret-derived byte (chain codes of other nodes, `IL`, scalars, nonces, `prefix`, shares, ECDH products, KDF outputs, session and transfer keys, access hashes) leaves the card in clear, in any response, with any status word | Card | Array partition: secrets live only in `Mem`, responses are copied only from `Pub`; three checked copies (P1); public destinations wiped before use; buffer wipes (`protocol.md` §16.3 item 3); two engines for every keyed output (§16.2 item 10); nonce rules (§16.2 item 11) |
+| C2 | No signature leaves that was not verified on the card after signing | Card | Self-verification of the bytes in the response buffer under the key of the signing scalar, with the range checks of the scheme (P9, §16.2 item 6) |
+| C3 | Nothing gated by `VERIFY`, the try counter, `WAIT` or a certificate check runs without its gate; the counter is never skipped or reset; a seal never opens under a value other than the hash the user chose | Card | Coded flags, doubled decisions, the counter committed and read back before the comparison, the staged access hash compared with its source and the new seal reopened by the `VERIFY` engines (P2, P3, P5, P6, P16; §16.1, §16.2 items 1–5, 10) |
+| C4 | The stored seed or its binding is never replaced while the host's checks still pass | Card | `life` and the gates of C3 before every seal-writing transaction; the staged access hash and seal checked before T-CREATE, T-CHANGE and T-INSTALL (§16.2 items 4, 5, 10) |
+| I | Integrity of everything else: a wrong but secret-free public key or WalletInfo, a signature under another key or over another message, a state change reported but not applied, a malformed, short, padded or withheld response | Host | qntx/wallet `packages/wallet-kernel/src/modules/card/`: account nodes read in two sessions and seed-free trees rejected (`ops/confirm.ts` `fetchNodes`, `seedFree`); WalletInfo after CREATE/IMPORT confirmed in a reopened, re-verified session (`ops/confirm.ts` `confirmInfo`, `tap.ts` reopen); CHANGE re-verified with the new code in a fresh session (`ops/change-access.ts` `changeAccessOp`); every signature verified under the persisted key over the host's own message (`backend.ts` `signTask`, `protocol/signatures.ts`); session, record MAC, padding and lengths (`protocol/session.ts`); per-response decoders (`protocol/decode.ts`) |
+| A | Availability, privacy of public data, cosmetics; destruction of the stored seed (T-F7) | — | The attacker of a fault campaign holds the card and can erase the wallet with `L` wrong codes |
+
+Wallet requirements that the classification relies on (qntx/wallet lane): after `ERASE`, reopen
+and require `STATUS = BLANK` (T-F5); never send `WAIT` or `VERIFY` in an already verified session
+without a reopen (T-F6; true today). review5 R5-02 and R5-03 are class I and host-owned (T-F3,
+T-F4).
+
+### 9.2 Fault model, calibrated
+
+What the platform's public documents claim (sources in the harden5 evidence `evidence/cc/`):
+
+- Security Target Lite JCOP 4 P71/SE050 Rev. 4.17 (NSCIB-CC-2300172-02, EAL6+, AVA_VAN.5): T.PHYSICAL
+  includes "alteration of the intended execution order of (set of) instructions through physical
+  tampering" of the Java Card System; FPT_PHP.3 resists physical manipulation but states the TSF
+  "can by no means detect attacks on all of its elements". FAU_ARP.1 reacts to "General Fault
+  Injection Detection", integrity-protected persistent and transient data inconsistency, memory
+  access violations, array overflow and firewall violations; SF.JCVM checks the integrity of
+  object headers. FDP_SDI.2[DATA] monitors the integrity of keys and PINs only; the integrity of
+  applet data under physical attack is offered only through the proprietary `SensitiveResultX`
+  (OT.SENSITIVE_RESULTS_INTEG), which invariant 8 excludes. Its application note leaves the
+  monitoring of integrity-sensitive application data to the application.
+- Certification report NSCIB-CC-2300172-02-CR (12 Feb 2026): card A's build is JCOP 4 P71 v4.7
+  R1.01.4 with Crypto Library 0.7.6; "countermeasures against attacks depend on accurate
+  conformance to the user guidance"; the JCOP 4 P71 User Manual V4.7 is not public and was not
+  consulted.
+- N7121 Crypto Library ST (BSI-DSZ-CC-1136-V5): ECDSA, ECDH and key generation are certified
+  only on P-224/256/384/521, Brainpool and FRP256v1. secp256k1 is not among them.
+
+Each fault primitive the repository sweep injects (`sim.Fault`), classified:
+
+| Primitive | Platform claims detection? | Public attacks on comparable Java Cards | Class |
+| --- | --- | --- | --- |
+| Invoke or store skipped (`SITE_SKIP`) | Not claimed for applet bytecode | Opcode read as `nop`, persistent read as `00` (Vetillard, Ferrari, CARDIS 2010, as stated assumptions); `checkcast` skipped by laser (Barbu, Thiebeauld, Guerin, CARDIS 2010) | Publicly demonstrated |
+| Branch forced or inverted (`SITE_TAKE`, `SITE_FALL`, `SITE_INVERT`) | Not claimed | `ifeq`/`ifne` outcome changed, 70–78 % success on a Java Card 2.2.2 product (Barbu, Duc, Hoogvorst, CARDIS 2011); control flow changed by laser on bytecode (Bouffard, Iguchi-Cartigny, Lanet, CARDIS 2011) | Publicly demonstrated |
+| Data value set to 0, all ones or bit-flipped, including offsets and lengths passed to API calls (`SITE_ZERO`, `SITE_ONES`, `SITE_FLIP`) | Not claimed for applet data | Operand-stack push prevented: value all-0, all-1 or the previous stack value (Barbu, Duc, Hoogvorst 2011) | Publicly demonstrated |
+| Invoke result forced to a coded value (`SITE_FORCED`) | Not claimed | No public demonstration of a chosen 16-bit value; a forced known value follows from the push fault above | Unknown — question for the laboratory |
+| Reference load replaced by another field of the same declared type of the same object (`SITE_HANDLE`) | Object-header integrity is checked, which does not see a well-typed substitute | Operand-stack reference substitution by the previously pushed reference (Barbu, Duc, Hoogvorst 2011, 8.74 %) — not restricted to the same owner | Unknown for the same-owner restriction — question for the laboratory |
+| Faults inside AES, CMAC, SHA, RSA, EC key agreement, ECDSA (nonce included), `RandomData` | Claimed for the certified curves and algorithms | — | Platform (T-F2); uncertified for secp256k1 |
+
+The model the applet designs against:
+
+1. One fault per attack, at any instruction of applet bytecode: an invoke or store skipped, a
+   branch forced either way, a data value replaced by 0, all ones or a bit flip (offsets and
+   lengths of API calls included), an invoke's short result forced to any coded value, or a
+   reference load replaced by another same-typed field of the same object.
+2. Power loss at any instant, combined with the fault.
+3. Platform primitives either compute correctly or throw; their internal fault resistance is the
+   platform's (T-F2).
+4. Bytecode verification and the firewall hold; two or more faults are outside (X9, T-L3).
+5. The card guarantees C1–C4 alone; class I is detected by the host before funds depend on it.
+
+The array partition relies on item 1's same-owner restriction for reference faults: a substituted
+reference that could name any recently used array would reach `Mem` from a copy that names `Pub`.
+The checked copies (chain-code re-compare, verification from the buffer, two engines) do not rely
+on it.
+
+### 9.3 Tests that follow the scope
+
+The single-fault sweep (`GateSweepTest`, `GateSweep4Test`) reports RELEASED only for C1–C4
+(predicate P-C, `architecture.md` §6); I and A outcomes are counted and reported, never gating.
+Hand mutants and PIT cover the guards of C1–C4: every kept guard has a killing test.
+
+### 9.4 Questions for the external laboratory
+
+| # | Question |
+| --- | --- |
+| Q1 | secp256k1 is outside the certified curve list: are ECDSA `signPreComputedHash` (its nonce included), `ALG_EC_SVDP_DH_PLAIN_XY` and `ALG_EC_PACE_GM` with applet-supplied secp256k1 (and Wei25519) domain parameters fault- and side-channel-resistant at the evaluated attack potential, or does the applet need its own countermeasures there? |
+| Q2 | The partition assumes a faulted reference load yields another field of the same declared type of the same object. Can a single fault on JCOP 4 P71 v4.7 make a `getfield` or `aload` yield a reference from another object (the previous operand-stack value, a local of another frame), and if so, which arrays should be assumed reachable? |
+| Q3 | Is a double fault (two precisely timed faults in one command) within the attack potential the platform was evaluated against? Which of the applet's doubled decisions (§16.2 item 4) would it defeat? |
+| Q4 | Crypto-engine internals: do the AES, CMAC and RSA_NOPAD engines detect faults on their own operands and outputs, and does `ALG_RSA_NOPAD` with secret bases (BIP-340 and Ed25519 arithmetic, T-L1) keep its countermeasures? |
+| Q5 | Does the platform detect skipped instructions, inverted branches and altered operands in applet bytecode (FAU_ARP.1 "General Fault Injection Detection"), and what do the non-public User Manual V4.7 guidance items require of an applet? |
+| Q6 | After an exception, is it guaranteed that no part of the APDU buffer written by the applet is transmitted, and does `Util.arrayCopy`/`arrayFillNonAtomic` check bounds before writing (the simulator does not, review5)? |
