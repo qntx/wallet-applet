@@ -479,6 +479,7 @@ public final class Fault {
             case SITE_ZERO -> 0;
             case SITE_ONES -> -1;
             case SITE_FLIP -> value ^ 1;
+            case SITE_FORCED -> s.value;
             default -> value;
         };
     }
