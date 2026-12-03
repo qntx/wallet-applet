@@ -329,13 +329,13 @@ final class Review5SurvivorRegressionTest {
             // let the two read-back equality gates pass so only the duplicated transcript
             // input decides: correct code re-reads the committed counter, the mutant reuses R1
             Fault.armSite(
-                    Poc4.site("org.qntx.card.Ed25519", "begin", "org/qntx/card/Bytes", "equal", 3)
+                    Poc4.site("org.qntx.card.Ed25519", "begin", "org/qntx/card/Bytes", "equal", 2)
                             .key(),
                     1,
                     Fault.SITE_FORCED,
                     Const.CHECK_OK);
             Fault.armSite(
-                    Poc4.site("org.qntx.card.Ed25519", "begin", "org/qntx/card/Bytes", "equal", 4)
+                    Poc4.site("org.qntx.card.Ed25519", "begin", "org/qntx/card/Bytes", "equal", 3)
                             .key(),
                     1,
                     Fault.SITE_FORCED,

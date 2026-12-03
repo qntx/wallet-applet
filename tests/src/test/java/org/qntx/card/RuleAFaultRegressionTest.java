@@ -6,6 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.TypeKind;
+import java.lang.classfile.instruction.InvokeInstruction;
+import java.lang.classfile.instruction.LoadInstruction;
 import java.util.Map;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -68,6 +74,54 @@ final class RuleAFaultRegressionTest {
                 v.get("CTR_REPLAY_SW").equals("6985") || v.get("CTR_REPLAY_SW").equals("6982"),
                 r.out());
         assertEquals("true", v.get("COMPLETE"), r.out());
+    }
+
+    /** The two response tags read independent ciphertext copies, not the same buffer. */
+    @org.junit.jupiter.api.Test
+    void responseTagsReadIndependentCiphertextCopies() throws Exception {
+        byte[] bytes;
+        try (var in =
+                RuleAFaultRegressionTest.class
+                        .getClassLoader()
+                        .getResourceAsStream("org/qntx/card/Session.class")) {
+            bytes = in.readAllBytes();
+        }
+        ClassModel model = ClassFile.of().parse(bytes);
+        for (MethodModel m : model.methods()) {
+            if (!m.methodName().stringValue().equals("wrapBuffer")) continue;
+            int updates = 0;
+            int firstCipherInput = -1;
+            int secondCipherInput = -1;
+            int lastReferenceLoad = -1;
+            for (var el : m.code().orElseThrow().elementList()) {
+                if (el instanceof LoadInstruction load
+                        && load.typeKind().asLoadable() == TypeKind.REFERENCE) {
+                    lastReferenceLoad = load.slot();
+                }
+                if (el instanceof InvokeInstruction inv
+                        && inv.method()
+                                .owner()
+                                .name()
+                                .stringValue()
+                                .equals("javacard/security/Signature")
+                        && inv.method().name().equalsString("update")) {
+                    updates++;
+                    if (updates == 2) firstCipherInput = lastReferenceLoad;
+                    if (updates == 4) secondCipherInput = lastReferenceLoad;
+                }
+            }
+            assertEquals(4, updates);
+            assertTrue(
+                    firstCipherInput >= 0
+                            && secondCipherInput >= 0
+                            && firstCipherInput != secondCipherInput,
+                    "response MAC ciphertext input slots "
+                            + firstCipherInput
+                            + "/"
+                            + secondCipherInput);
+            return;
+        }
+        throw new AssertionError("Session.wrapBuffer not found");
     }
 
     public static void main(String[] args) throws Exception {

@@ -17,6 +17,7 @@ import org.qntx.card.host.Ids;
 import org.qntx.card.host.Response;
 import org.qntx.card.host.Session;
 import org.qntx.card.review4.Poc4;
+import org.qntx.card.review5.Poc5;
 import org.qntx.card.sim.Agent;
 import org.qntx.card.sim.Card;
 import org.qntx.card.sim.Fault;
@@ -79,6 +80,15 @@ final class HandleFaultRegressionTest {
     }
 
     public static void main(String[] args) throws Exception {
+        System.out.println(
+                "WRAPCHECK_VERIFYMAC="
+                        + Poc5.handleSite(
+                                        "org.qntx.card.Wallet",
+                                        "wrapCheck",
+                                        "org/qntx/card/Mem",
+                                        "verifyMac",
+                                        2)
+                                .key());
         exportCase(false);
         exportCase(true);
         createCase(false);
