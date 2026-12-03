@@ -406,6 +406,114 @@ final class DerivationFaultTest {
     }
 
     /**
+     * harden5 H68: the {@code tInstall} pre-commit re-open is the only check that can refuse a
+     * faulted ciphertext write before commit — the K.3 frame digests cover the bytes outside the
+     * install write set, never the written ciphertext. Skipping the first {@code State.write} of
+     * {@code tInstall} (the {@code ct} copy) leaves zeros in the persistent ciphertext: the
+     * pre-commit re-open's tag verify fails, the throw aborts the transaction and the card stays
+     * BLANK. Without the pre-commit re-open the corruption commits — the post-commit re-open still
+     * refuses, but with a LOADED card, so the BLANK assertion pins the pre-commit one. Positive
+     * control first: the unfaulted CREATE commits {@code 9000} and VERIFYs.
+     */
+    @Test
+    void createPrecommitReopenCatchesFaultedCtWrite() throws Exception {
+        Side control = new Side();
+        control.create();
+        control.verify();
+        String site =
+                Poc4.site("org.qntx.card.Wallet", "tInstall", "org/qntx/card/State", "write", 1)
+                        .key();
+        Side target = new Side();
+        byte[] data = new byte[96];
+        System.arraycopy(Vecs.accessHash(), 0, data, 0, 32);
+        System.arraycopy(Vecs.seed(), 0, data, 32, 64);
+        Fault.armSite(site, 1, Fault.SITE_SKIP);
+        assertEquals(0x6F00, target.inner(INS_CREATE, 1, data).sw(), site);
+        assertTrue(target.blank(), site + " committed the faulted ct write");
+    }
+
+    /**
+     * harden5 H69: the {@code tInstall} pre-commit ID(A) recompare is the only pre-commit check of
+     * the stored member-block identity bytes — the count byte, the others region and the zero
+     * padding each have their own stored-versus-source comparisons. The fault: the staging copy of
+     * ID(A) into the members block is skipped (zeros stage) while the pre-write staging-versus-
+     * recompute comparison is forced past — so a wrong ID(A) reaches the persistent write inside
+     * T-CREATE, exactly what the pre-commit recompare exists for. It recomputes ID(A), mismatches,
+     * the throw aborts the transaction and the card stays BLANK. Without it the corruption commits
+     * — the post-commit recompute still refuses, but with a LOADED card, so the BLANK assertion
+     * pins the pre-commit one. Positive control first: unfaulted CREATE {@code 9000} and VERIFYs.
+     */
+    @Test
+    void createPrecommitIdRecompareCatchesFaultedRecompute() throws Exception {
+        Side control = new Side();
+        control.create();
+        control.verify();
+        String copy =
+                Poc4.site(
+                                "org.qntx.card.Wallet",
+                                "create",
+                                "javacard/framework/Util",
+                                "arrayCopy",
+                                2)
+                        .key();
+        String verify =
+                Poc4.site(
+                                "org.qntx.card.Wallet",
+                                "create",
+                                "org/qntx/card/Bytes",
+                                "equal",
+                                5)
+                        .key();
+        Side target = new Side();
+        byte[] data = new byte[96];
+        System.arraycopy(Vecs.accessHash(), 0, data, 0, 32);
+        System.arraycopy(Vecs.seed(), 0, data, 32, 64);
+        Fault.armSite(copy, 1, Fault.SITE_SKIP);
+        Fault.armSite(verify, 1, Fault.SITE_FORCED, (short) 0x6666);
+        assertEquals(0x6F00, target.inner(INS_CREATE, 1, data).sw(), copy);
+        assertTrue(target.blank(), copy + " committed a wrong ID(A)");
+    }
+
+    /**
+     * harden5 H70: the {@code tChange} pre-commit re-open reads the uncommitted seal under the new
+     * access hash — the only check that can refuse a faulted seal write before commit. Skipping
+     * the {@code ct} write leaves the pre-change ciphertext under the new tag: the re-open's MAC
+     * mismatches, the throw aborts T-CHANGE and the OLD access hash still verifies. Without the
+     * pre-commit re-open the corruption commits — the post-commit re-open still refuses ({@code
+     * 6F00} either way) but with a corrupted committed seal, so the post-state old-VERIFY
+     * assertion pins the pre-commit one. Positive control first: unfaulted CHANGE {@code 9000},
+     * the new hash verifies, the old one does not.
+     */
+    @Test
+    void changePrecommitReopenCatchesFaultedCtWrite() throws Exception {
+        Side control = new Side();
+        control.create();
+        control.verify();
+        assertEquals(0x9000, control.inner(0x23, 0, Vecs.accessHashNew()).sw(), "CHANGE control");
+        control.reopen(false);
+        assertEquals(
+                0x9000, control.inner(INS_VERIFY, 0, Vecs.accessHashNew()).sw(), "new verifies");
+        String site =
+                Poc4.site(
+                                "org.qntx.card.Wallet",
+                                "tChange",
+                                "org/qntx/card/State",
+                                "write",
+                                1)
+                        .key();
+        Side target = new Side();
+        target.create();
+        target.verify();
+        Fault.armSite(site, 1, Fault.SITE_SKIP);
+        assertEquals(0x6F00, target.inner(0x23, 0, Vecs.accessHashNew()).sw(), site);
+        target.reopen(false);
+        assertEquals(
+                0x9000,
+                target.inner(INS_VERIFY, 0, Vecs.accessHash()).sw(),
+                site + " corrupted the committed seal");
+    }
+
+    /**
      * The LOADED twin: the same skip in {@code Wallet.install} must refuse before T-INSTALL; the
      * stored wrap still opens under the original access hash (the session is unverified, so {@code
      * mem.seed} is zeros and the seed compare catches the skip too).
