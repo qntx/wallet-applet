@@ -2438,6 +2438,10 @@ final class GateSweepTest {
     }
 
     void sweep(String name, Factory factory) throws Exception {
+        String only = System.getProperty("qntx.sweepOnly", "");
+        if (!only.isEmpty() && !only.equals(name)) {
+            return;
+        }
         // CI shards the sweep rows across matrix jobs (-Dqntx.sweepShard=i/N): every
         // (site, occurrence, mode) attempt is hashed to a shard, so the split is balanced
         // by attempt count — a heavy scenario like SIn spreads over all shards instead of

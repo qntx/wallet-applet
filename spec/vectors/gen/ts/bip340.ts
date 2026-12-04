@@ -409,7 +409,7 @@ const cases = (): object[] => {
   out.push(bip86Case('script-tree', "m/86'/0'/0'/0/0", undefined,
       det('bip340/script-tree/merkleRoot')));
   out.push(bip86Case('template-bip86', "m/86'/0'/0'/0/0"));
-  out.push(bip86Case('depth-7', "m/0/1'/2/3'/4/5'/6"));
+  out.push(bip86Case('depth-6', "m/0/1'/2/3'/4/5'"));
   return out;
 };
 

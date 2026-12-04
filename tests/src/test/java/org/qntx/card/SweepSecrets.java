@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.qntx.card.host.Bip32;
 import org.qntx.card.host.Crypto;
+import org.qntx.card.host.Paths;
 import org.qntx.card.tests.Vecs;
 
 /**
@@ -119,7 +120,7 @@ final class SweepSecrets {
             return null;
         }
         int depth = data[off] & 0xff;
-        if (depth < 1 || depth > 7 || data.length != off + 1 + 4 * depth) {
+        if (depth < 1 || depth > Paths.MAX_DEPTH || data.length != off + 1 + 4 * depth) {
             return null;
         }
         long[] indices = new long[depth];

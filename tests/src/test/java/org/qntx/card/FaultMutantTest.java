@@ -679,9 +679,9 @@ final class FaultMutantTest {
     void publicKeyDepthBoundsAreInclusive() throws Exception {
         verified();
         assertEquals(0x9000, inner(0x30, 0, Vecs.unhex("018000002c")).sw());
-        assertEquals(0x9000, inner(0x30, 0, Vecs.unhex("07" + "8000002c".repeat(7))).sw());
+        assertEquals(0x9000, inner(0x30, 0, Vecs.unhex("06" + "8000002c".repeat(6))).sw());
         assertEquals(0x6A80, inner(0x30, 0, Vecs.unhex("00")).sw());
-        assertEquals(0x6A80, inner(0x30, 0, Vecs.unhex("08" + "8000002c".repeat(8))).sw());
+        assertEquals(0x6A80, inner(0x30, 0, Vecs.unhex("07" + "8000002c".repeat(7))).sw());
     }
 
     @Test
@@ -808,7 +808,7 @@ final class FaultMutantTest {
 
     @Test
     void depthTwoWarmLeafCostsOneMul() throws Exception {
-        // depth ∈ [2, 7] hits the node cache: a second depth-2 call is one HMAC + one mul
+        // depth ∈ [2, 6] hits the node cache: a second depth-2 call is one HMAC + one mul
         verified();
         byte[] path = Vecs.unhex("028000002c8000003c");
         assertEquals(0x9000, inner(0x30, 0, path).sw());

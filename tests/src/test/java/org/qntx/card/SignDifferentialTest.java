@@ -22,6 +22,7 @@ import org.qntx.card.host.Bip340;
 import org.qntx.card.host.Crypto;
 import org.qntx.card.host.Ecdsa;
 import org.qntx.card.host.Ed25519;
+import org.qntx.card.host.Paths;
 import org.qntx.card.host.Response;
 import org.qntx.card.host.Session;
 import org.qntx.card.host.Slip10;
@@ -85,9 +86,9 @@ final class SignDifferentialTest {
         assertEquals(0x9000, Vecs.roundtrip(card, session, 0x22, 0, 0, Vecs.accessHash()).sw());
     }
 
-    /** A random wire path: depth 1–7, each index hardened with probability ½. */
+    /** A random valid wire path, each index hardened with probability ½. */
     private static byte[] wirePath() {
-        int depth = 1 + Vecs.RND.nextInt(7);
+        int depth = 1 + Vecs.RND.nextInt(Paths.MAX_DEPTH);
         byte[] wire = new byte[1 + 4 * depth];
         wire[0] = (byte) depth;
         for (int i = 0; i < depth; i++) {
@@ -103,7 +104,7 @@ final class SignDifferentialTest {
         return wire;
     }
 
-    /** A random all-hardened wire path (SLIP-10) of depth 1–7. */
+    /** A random all-hardened valid wire path (SLIP-10). */
     private static byte[] wirePathHardened() {
         byte[] wire = wirePath();
         for (int i = 0; i < (wire[0] & 0xFF); i++) {

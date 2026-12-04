@@ -65,7 +65,7 @@ final class GateSweep4Test {
     private static final byte[] MSG2 = Crypto.sha256("qntx-sweep4/m2".getBytes());
     private static final String PATH_NH = "m/44'/0'/0'/0/1";
     private static final String PATH_H = "m/44'/0'/0'/0/1'";
-    private static final String PATH_D7 = "m/0/1/2/3/4/5/6";
+    private static final String PATH_D6 = "m/0/1/2/3/4/5";
     private static final String PATH_ED = "m/44'/501'/0'/0'";
     private static final byte[] LABEL_ED_NONCE = "qntx-card/v1/ed25519-nonce".getBytes();
 
@@ -841,7 +841,7 @@ final class GateSweep4Test {
     @Test
     void sbBip340() throws Exception {
         engine.sweep("SB", bip340(PATH_NH, Vecs.tweakBip86(), CONST_BLOCK, false));
-        engine.sweep("SB7", bip340(PATH_D7, new byte[32], CONST_BLOCK, false));
+        engine.sweep("SB6", bip340(PATH_D6, new byte[32], CONST_BLOCK, false));
         engine.sweep("SBr", bip340(PATH_NH, Vecs.tweakBip86(), ROLL_BLOCK, true));
     }
 

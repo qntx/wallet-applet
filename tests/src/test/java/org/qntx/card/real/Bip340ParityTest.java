@@ -10,7 +10,7 @@ import org.qntx.card.host.Paths;
 /** Parity oracle of the BIP-340 worst-timing input search. */
 final class Bip340ParityTest {
     @Test
-    void depth7InputHasOddInternalAndTweakedY() {
+    void depth6InputHasOddInternalAndTweakedY() {
         Bip340Parity.Input input = Bip340Parity.oddOddInput(Paths.MAX_DEPTH);
         assertTrue(Bip340Parity.internalYOdd(input), "y(P) must be odd");
         assertTrue(Bip340Parity.tweakedYOdd(input), "y(Q) must be odd");

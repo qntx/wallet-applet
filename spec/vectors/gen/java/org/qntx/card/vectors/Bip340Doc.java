@@ -404,7 +404,7 @@ final class Bip340Doc {
                         null,
                         Vec.det("bip340/script-tree/merkleRoot")));
         out.add(bip86Case("template-bip86", "m/86'/0'/0'/0/0", null, null));
-        out.add(bip86Case("depth-7", "m/0/1'/2/3'/4/5'/6", null, null));
+        out.add(bip86Case("depth-6", "m/0/1'/2/3'/4/5'", null, null));
         return out;
     }
 

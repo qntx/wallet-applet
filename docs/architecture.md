@@ -206,7 +206,7 @@ estimate where nothing measures it.
 | `State` | — | `state` 111 (§4) |
 | `Seal` | — | `seal` 163 (§4) |
 | `Wallet` | session seed 64; wrap keys `K_enc`, `K_mac` 2 × 32 (in `Mem`) → **128** | `wrapKey` 72 |
-| `Derivation` | secp256k1 cache 154 (parent key uncompressed, path of `D − 1 = 6` indices); ed25519 cache 89; working node 101; HMAC pad 192 → **536** | — |
+| `Derivation` | secp256k1 cache 154 (parent key uncompressed, 24-byte path field of 6 indices); ed25519 cache 89; working node 101; HMAC pad 192 → **536** | — |
 | `ModArith` | scratch: 2 × 64 RSA in/out, 4 × 32 operands → **256** | 4 RSA-512 private keys `(ℓ,2)`, `(n,2)`, `(p,2)`, `(p,(p+1)/4)` → **736** |
 | `Secp256k1` | transient EC private key 272; ECDSA `Signature` 112 → **384** | key header 84; constants 200 |
 | `Wei25519` | transient EC private key 272 → **272** | key header 84; constants 220 |

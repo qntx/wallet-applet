@@ -19,6 +19,7 @@ import org.bouncycastle.math.ec.FixedPointCombMultiplier;
 import org.qntx.card.host.Bip32;
 import org.qntx.card.host.Bip340;
 import org.qntx.card.host.Crypto;
+import org.qntx.card.host.Paths;
 import org.qntx.card.host.Slip10;
 import org.qntx.card.host.Wei25519Map;
 import org.qntx.card.tests.Vecs.CapturedCommand;
@@ -899,7 +900,7 @@ final class SweepSignatures {
             throw new IllegalArgumentException("missing path");
         }
         int depth = data[offset] & 0xFF;
-        if (length != 1 + 4 * depth || depth < 1 || depth > 7) {
+        if (length != 1 + 4 * depth || depth < 1 || depth > Paths.MAX_DEPTH) {
             throw new IllegalArgumentException("malformed path");
         }
         long[] out = new long[depth];

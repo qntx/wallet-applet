@@ -32,10 +32,11 @@ final class Derivation {
     private static final short N_CKD_LEN = 37;
 
     /**
-     * Cache layout inside {@link Mem#secpCache} and {@link Mem#edCache} at maximum depth 7: {@code
-     * depth(1) ‖ indices(24) ‖ key(32) ‖ chain(32) ‖ pub(65, secp256k1 only)}. {@code pub[0] = 0}
-     * marks a parent whose uncompressed public key was never computed; {@code 0x04} marks a present
-     * one.
+     * Cache layout inside {@link Mem#secpCache} and {@link Mem#edCache}: {@code depth(1) ‖
+     * indices(24) ‖ key(32) ‖ chain(32) ‖ pub(65, secp256k1 only)}. The indices field holds up to
+     * 24 index bytes (the parent path of a depth-7 leaf); with {@link Const#MAX_DEPTH} 6 a cached
+     * parent uses at most 20. {@code pub[0] = 0} marks a parent whose uncompressed public key was
+     * never computed; {@code 0x04} marks a present one.
      */
     private static final short C_DEPTH = 0;
 
@@ -264,7 +265,7 @@ final class Derivation {
 
     /**
      * Derives the leaf node of {@code buf[dataOff..]} ({@code path = depth(1) ‖ indices}): data
-     * checks in order — {@code depth ∈ [1, 7]}, every ed25519 index hardened, every BIP-32 child
+     * checks in order — {@code depth ∈ [1, 6]}, every ed25519 index hardened, every BIP-32 child
      * valid (each {@code 6A80}) — the node caches and the wipe-and-{@code 6A80} on an invalid
      * child. Post-condition: {@code N[0..64)} = leaf {@code key ‖ chain}; for secp256k1
      * additionally {@code S[0..32)} = {@code IL} of the leaf step and, when the leaf index is

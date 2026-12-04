@@ -674,6 +674,9 @@ val gateSweep by tasks.registering(Test::class) {
     providers.systemProperty("qntx.sim.keySemantics").orNull?.let {
         systemProperty("qntx.sim.keySemantics", it)
     }
+    providers.systemProperty("qntx.sweepOnly").orNull?.let {
+        systemProperty("qntx.sweepOnly", it)
+    }
     providers.systemProperty("qntx.sweepSample").orNull?.let {
         systemProperty("qntx.sweepSample", it)
     }
