@@ -34,6 +34,13 @@ precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 QuantX"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 
+# Tabular mutant data cannot carry a comment header before its column header.
+[[annotations]]
+path = ["tests/mutants/**"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 QuantX"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+
 # Gradle rewrites this file on --write-verification-metadata; it cannot carry a header.
 [[annotations]]
 path = ["gradle/verification-metadata.xml"]
