@@ -648,14 +648,14 @@ development card A (J3R180 hardware reporting JCOP build `J3R3510236310400`, CPL
 (`$A/audit-impl/evidence/card/functional.out`); admission must be repeated on each production
 batch. Multi-card flows are simulation-only while only one development card exists.
 
-Final card-A run (2026-11-30, CAP sha256 `5b341e69…aa53`, record
-`realcard/5b341e69….txt`): the whole suite passed once,
+Final card-A run (2026-12-04, CAP sha256 `ba0fa1d5…2baf`, record
+`realcard/ba0fa1d5….txt`): the whole suite passed once,
 65 tests green, flows/tearing/NVM rows `unavailable` as designed; admission 6 ran the full
 §4.2 decision rule (80 × 10⁶ bits, every statistic's proportion and P-value_T inside bounds,
 `rng.json`); every bounded timing row is inside its bound (`timing.md`, reproduced in the README;
 EXPORT/IMPORT timed against a host-emulated member, `EmuMember`);
-the install journal charged 0 B and `CLEAR_ON_DESELECT` shows 21 % free after init
-(`install-journal.json`, `memory.json`).
+the install journal charged 0 B and `CLEAR_ON_DESELECT` shows 672 B (16 %) free after install,
+3,456 B used (`install-journal.json`, `memory.json`).
 
 ## 11. Tools
 
