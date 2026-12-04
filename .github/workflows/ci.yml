@@ -204,7 +204,7 @@ jobs:
           retention-days: 14
 
   # the single-fault sweep (GateSweepTest + GateSweep4Test) is single-forked and
-  # hours in total — too long for the build job; it runs here in eight job shards
+  # hours in total — too long for the build job; it runs here in ten job shards
   # per platform key semantics (copy, read), hashed by (scenario, site, occurrence,
   # mode) so every shard gets an even share of attempts. Branch, invoke and
   # forced-return attempts run in full; data, store, arithmetic, argument, handle
@@ -218,7 +218,7 @@ jobs:
       fail-fast: false
       matrix:
         semantics: [copy, read]
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -240,10 +240,10 @@ jobs:
           ./gradlew :tests:testClasses -q && exit 0
           for i in 1 2; do sleep 30; ./gradlew :tests:testClasses -q --refresh-dependencies && exit 0; done
           exit 1
-      - name: Gate sweep ${{ matrix.semantics }} shard ${{ matrix.shard }}/8
+      - name: Gate sweep ${{ matrix.semantics }} shard ${{ matrix.shard }}/10
         run: >-
           ./gradlew :tests:gateSweep --no-build-cache
-          -Dqntx.sweepShard=${{ matrix.shard }}/8
+          -Dqntx.sweepShard=${{ matrix.shard }}/10
           -Dqntx.sim.keySemantics=${{ matrix.semantics }}
           -Dqntx.sweepSample=1/2
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
