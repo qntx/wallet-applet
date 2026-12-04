@@ -11,7 +11,7 @@ final class Const {
     private Const() {}
 
     /** Maximum valid derivation depth of §9.2. */
-    static final byte MAX_DEPTH = 7;
+    static final byte MAX_DEPTH = 6;
 
     /** Proprietary class byte of every command after SELECT (§2). */
     static final byte CLA = (byte) 0x80;
@@ -323,7 +323,8 @@ final class Const {
     static final short POINT_LEN = 65;
     static final short COMPRESSED_LEN = 33;
     static final short CERT_LEN = 97;
-    static final short STATE_LEN = 274;
+    static final short STATE_LEN = 111;
+    static final short SEAL_LEN = 163;
     static final short AES_KEY_LEN = 16;
     static final short HASH_LEN = 32;
 

@@ -65,7 +65,7 @@ final class GateSweep4Test {
     private static final byte[] MSG2 = Crypto.sha256("qntx-sweep4/m2".getBytes());
     private static final String PATH_NH = "m/44'/0'/0'/0/1";
     private static final String PATH_H = "m/44'/0'/0'/0/1'";
-    private static final String PATH_D7 = "m/0/1/2/3/4/5/6";
+    private static final String PATH_D6 = "m/0/1/2/3/4/5";
     private static final String PATH_ED = "m/44'/501'/0'/0'";
     private static final byte[] LABEL_ED_NONCE = "qntx-card/v1/ed25519-nonce".getBytes();
 
@@ -462,10 +462,12 @@ final class GateSweep4Test {
 
                 void run() throws Exception {
                     for (int i = 0; i < 2; i++) {
-                        byte[] raw = card.transmit(session.wrap(INS_PUBLIC_KEY, 0, 0, wire));
+                        byte[] apdu = session.wrap(INS_PUBLIC_KEY, 0, 0, wire);
+                        Vecs.captureCommand(INS_PUBLIC_KEY, 0, 0, wire);
+                        byte[] raw = card.transmit(apdu);
                         raws.add(raw);
                         try {
-                            sws.add(session.unwrap(raw).sw());
+                            sws.add(Vecs.unwrap(session, raw).sw());
                         } catch (Exception e) {
                             sws.add(-1);
                             return;
@@ -552,10 +554,11 @@ final class GateSweep4Test {
 
                 void run() throws Exception {
                     byte[] first = session.wrap(INS_STATUS, 0, 0, GateSweepTest.EMPTY);
+                    Vecs.captureCommand(INS_STATUS, 0, 0, GateSweepTest.EMPTY);
                     r1 = card.transmit(first);
                     sws.add(Vecs.sw(r1));
                     try {
-                        session.unwrap(r1);
+                        Vecs.unwrap(session, r1);
                         sws.add(
                                 Vecs.roundtrip(card, session, INS_STATUS, 0, 0, GateSweepTest.EMPTY)
                                         .sw());
@@ -602,10 +605,12 @@ final class GateSweep4Test {
                 final List<byte[]> raws = new ArrayList<>();
 
                 void run() throws Exception {
-                    byte[] raw = card.transmit(session.wrap(ins, p1, 0, data));
+                    byte[] apdu = session.wrap(ins, p1, 0, data);
+                    Vecs.captureCommand(ins, p1, 0, data);
+                    byte[] raw = card.transmit(apdu);
                     raws.add(raw);
                     try {
-                        sws.add(session.unwrap(raw).sw());
+                        sws.add(Vecs.unwrap(session, raw).sw());
                     } catch (Exception e) {
                         sws.add(-1);
                     }
@@ -650,6 +655,14 @@ final class GateSweep4Test {
             return new GateSweepTest.Run() {
                 boolean out;
 
+                @Override
+                List<SweepSecrets.Entry> secrets() {
+                    List<SweepSecrets.Entry> out = new ArrayList<>(super.secrets());
+                    // the pending stream was begun during setup; its ed25519 node is still live
+                    out.addAll(SweepSecrets.ed25519Path(Vecs.seed(), wire));
+                    return out;
+                }
+
                 void run() throws Exception {
                     sws.add(Vecs.sw(card.transmit(Spec.SELECT)));
                     Session s2;
@@ -686,6 +699,11 @@ final class GateSweep4Test {
             byte[] apdu = Vecs.personalizeApdu(Vecs.certFor(a));
             apdu[5 + 33 + 10] ^= 1;
             return new GateSweepTest.Run() {
+                @Override
+                List<byte[]> walletSeeds() {
+                    return List.of(); // FACTORY card, no wallet
+                }
+
                 void run() {
                     sws.add(Vecs.sw(card.transmit(apdu)));
                 }
@@ -712,6 +730,11 @@ final class GateSweep4Test {
             return new GateSweepTest.Run() {
                 final List<byte[]> raws = new ArrayList<>();
                 byte[] before;
+
+                @Override
+                List<byte[]> walletSeeds() {
+                    return List.of(); // freshly installed card, no wallet
+                }
 
                 void run() {
                     card.transmit(Spec.SELECT);
@@ -792,7 +815,7 @@ final class GateSweep4Test {
         Session session = (Session) f[1];
         byte[] krm = Arrays.copyOfRange(GateSweepTest.hostKeys(session), 48, 64);
         byte[] t = card.transmit(session.wrap(INS_STATUS, 0, 0, GateSweepTest.EMPTY));
-        session.unwrap(t);
+        Vecs.unwrap(session, t);
         byte[] bare = {(byte) 0x69, (byte) 0x85};
         assertEquals(true, replayExecuted(t, t, krm), "both sendings answered under K_rm");
         assertEquals(false, replayExecuted(bare, t, krm), "unanswered first record is no replay");
@@ -818,7 +841,7 @@ final class GateSweep4Test {
     @Test
     void sbBip340() throws Exception {
         engine.sweep("SB", bip340(PATH_NH, Vecs.tweakBip86(), CONST_BLOCK, false));
-        engine.sweep("SB7", bip340(PATH_D7, new byte[32], CONST_BLOCK, false));
+        engine.sweep("SB6", bip340(PATH_D6, new byte[32], CONST_BLOCK, false));
         engine.sweep("SBr", bip340(PATH_NH, Vecs.tweakBip86(), ROLL_BLOCK, true));
     }
 

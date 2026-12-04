@@ -92,7 +92,7 @@ final class SeedFingerprintFaultRegressionTest {
     /**
      * One pinned row: the fault is armed before the export flow exactly as the sweep arms it,
      * {@code handle=8} in the row being the {@code Mem.seed} substitution of the {@code burn}
-     * reference (sorted same-type instance fields of {@code Mem}: H, N, P, W, edCache, edStream,
+     * reference (sorted same-type instance fields of {@code Mem}: H, N, S, W, edCache, edSecret,
      * secpCache, seed — index 8 counting the burn-excluded list 1-based). The substitution index is
      * resolved dynamically so a Mem field reordering cannot silently re-point the row.
      */

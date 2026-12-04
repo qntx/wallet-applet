@@ -183,6 +183,29 @@ final class SignFaultTest {
     }
 
     @Test
+    void bip340SignerChallengeFaultIsCaught() throws Exception {
+        Map<String, Object> doc = Vecs.load("bip340.json");
+        Map<String, Object> vec = Vecs.list(doc, "cases").get(0);
+        byte[] aux = Vecs.hex(vec, "aux");
+        byte[] data =
+                bip340Data(Vecs.hex(vec, "message"), Vecs.hex(vec, "tweak"), Vecs.hex(vec, "wire"));
+        verified();
+        Fault.countCalls();
+        Rng.fix(aux);
+        assertEquals(0x9000, inner(0x32, 0, data).sw());
+        int tagged = Fault.calls("Bip340.tagged");
+        Fault.reset();
+        assertTrue(tagged >= 7, "signer and verifier challenge hashes not woven");
+        verified();
+        Rng.fix(aux);
+        // aux/nonce/public-input/challenge signing/challenge verification: the penultimate
+        // tagged hash is the signer's challenge. Dropping its tag must be caught by the
+        // independently recomputed verification challenge.
+        Fault.armSkip("Bip340.tagged", tagged - 1);
+        assertNoOutput(inner(0x32, 0, data));
+    }
+
+    @Test
     void ed25519FinishMaskedAndCorruptStream() throws Exception {
         byte[] stream = new byte[8];
         Vecs.RND.nextBytes(stream);
@@ -205,13 +228,17 @@ final class SignFaultTest {
             }
         }
         // a fault that rewrites stored state after A was computed is caught: corrupt one
-        // byte of a, r and R in edStream between begin and finish
-        for (int off : new int[] {0, 32, 70}) {
+        // byte of a and r in edSecret and of R in edPoints between begin and finish
+        for (int off : new int[] {0, 32}) {
             verified();
             assertEquals(0x9000, inner(0x33, 0, Vecs.pathEdSolana()).sw());
-            Internals.edStreamBytes(applet())[off] ^= 1;
+            Internals.edSecretBytes(applet())[off] ^= 1;
             assertNoOutput(inner(0x33, 2, stream));
         }
+        verified();
+        assertEquals(0x9000, inner(0x33, 0, Vecs.pathEdSolana()).sw());
+        Internals.edPointsBytes(applet())[6] ^= 1; // old stream offset 70 inside R
+        assertNoOutput(inner(0x33, 2, stream));
     }
 
     @Test
@@ -484,9 +511,9 @@ final class SignFaultTest {
         Response r = inner(0x33, 2, new byte[] {9});
         assertEquals(0x9000, r.sw());
         assertEquals(
-                15,
+                18,
                 Fault.calls("Bytes.wipe"),
-                "3 finish + 2 endPending + 4 scratch + rule-B burn wipes");
+                "3 finish + 2 endPending + destination + 4 scratch + rule-B burn wipes");
     }
 
     @Test

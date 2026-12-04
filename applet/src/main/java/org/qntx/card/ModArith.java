@@ -18,8 +18,8 @@ import javacardx.crypto.Cipher;
  *
  * <p>All of {@code Mem.W} is this class's working area: {@code W[0..128)} holds the RSA input and
  * output blocks and {@link #mul} uses {@code W[128..256)} for its four temporaries. Operands and
- * outputs of every operation must therefore live outside {@code Mem.W} (for example in {@code
- * Mem.P}). Operands are 32-byte big-endian and below {@code m} unless stated.
+ * outputs of every operation must therefore live outside {@code Mem.W}. Operands are 32-byte
+ * big-endian and below {@code m} unless stated.
  */
 final class ModArith {
     /** Modulus ids: the byte index of {@code p}, {@code n} and {@code ℓ}. */

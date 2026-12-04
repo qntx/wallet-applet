@@ -41,7 +41,7 @@ final class Transfer {
     private static final short W_PEER = 0;
 
     /**
-     * {@link Mem#P} layout: {@code getW} read-back, own member ID, members block, candidate ID, the
+     * {@link Pub#P} layout: {@code getW} read-back, own member ID, members block, candidate ID, the
      * first ECDH product and the {@code getKey} read-back (all dead between uses).
      */
     private static final short P_GETW = 0;
@@ -50,14 +50,17 @@ final class Transfer {
     private static final short P_MEM = 16;
     private static final short P_CAND = 81;
 
-    /** {@link Mem#P} offset of the first ECDH product and the {@code getKey} read-back. */
+    /** {@link Pub#P} offset of the export ephemeral public point {@code E}. */
+    static final short P_E = 130;
+
+    /** {@link Mem#S} offset of the first ECDH product and the {@code getKey} read-back. */
     private static final short P_PROD = 0;
 
     /**
-     * EXPORT {@code P1 = 0x01}'s staged-seed fingerprint ({@code P[48..80)}): disjoint from the
-     * stored-fp read inside {@code seedFingerprint} ({@code P[16..48)}) and dead for everything
+     * EXPORT {@code P1 = 0x01}'s staged-seed fingerprint ({@code S[48..80)}): disjoint from the
+     * stored-fp read inside {@code seedFingerprint} ({@code S[16..48)}) and dead for everything
      * else reachable from {@code export1} — the ECDH products and member checks of the other
-     * handlers are per-command scratch, and {@code export1} itself touches no other {@code P}
+     * handlers are per-command scratch, and {@code export1} itself touches no other {@code S}
      * region.
      */
     private static final short P_XFP = 48;
@@ -232,15 +235,17 @@ final class Transfer {
         try {
             // the single-use e stays in the transient ephKey slot: PLAIN_XY rejects an
             // invalid LK_T itself (§16.5), mapped to the last data check's 6A80
-            secp.mul(h, H_SCALAR, Secp256k1.G, (short) 0, n, N_POINT);
-            hashM(h, H_A, buf, dataOff, buf, lkOff, n, N_POINT, H_TH);
+            // §16.2 item 13: a skipped write of the public export point leaves zeros
+            Bytes.wipe(mem.pub.P, P_E, Const.POINT_LEN);
+            secp.mul(h, H_SCALAR, Secp256k1.G, (short) 0, mem.pub.P, P_E);
+            hashM(h, H_A, buf, dataOff, buf, lkOff, mem.pub.P, P_E, H_TH);
             // the transfer keys are derived twice (§16.2 item 4): two ECDH products in
             // separate buffers, the second reloading e with its own load — the first
             // agrees from the scalar still in the ephKey slot
-            if (secp.agree(secp.ephKey(), buf, lkOff, mem.P, P_PROD) != Const.CHECK_OK) {
+            if (secp.agree(secp.ephKey(), buf, lkOff, mem.S, P_PROD) != Const.CHECK_OK) {
                 ISOException.throwIt(ISO7816.SW_WRONG_DATA);
             }
-            transferKey(mem.P, P_PROD, H_TH, H_K1);
+            transferKey(mem.S, P_PROD, H_TH, H_K1);
             secp.mul(h, H_SCALAR, buf, lkOff, mem.W, W_PROD);
             transferKey(mem.W, W_PROD, H_TH, H_K2);
         } finally {
@@ -262,7 +267,7 @@ final class Transfer {
         }
         identity.signHash(h, H_TH, buf, Const.POINT_LEN);
         loadKeys();
-        Util.arrayCopy(n, N_POINT, buf, (short) 0, Const.POINT_LEN);
+        Util.arrayCopy(mem.pub.P, P_E, buf, (short) 0, Const.POINT_LEN);
         session.setPendingExport();
         return (short) (Const.POINT_LEN + 64);
     }
@@ -277,10 +282,10 @@ final class Transfer {
             ISOException.throwIt(ISO7816.SW_CONDITIONS_NOT_SATISFIED);
         }
         byte[] h = mem.H;
-        h[0] = state.origin() == Const.ORIGIN_GENERATED ? (byte) 0x01 : (byte) 0x02;
+        h[0] = wallet.seal.origin() == Const.ORIGIN_GENERATED ? (byte) 0x01 : (byte) 0x02;
         Util.arrayCopy(mem.seed, (short) 0, h, (short) 1, (short) 64);
         Util.arrayCopy(buf, dataOff, h, (short) 65, Const.HASH_LEN);
-        state.read(State.OFF_MEMBERS, h, (short) 97, (short) 49);
+        wallet.seal.read(Seal.OFF_MEMBERS, h, (short) 97, (short) 49);
         short c = (short) (h[97] & 0xFF);
         // a pending export implies a member target was found — c ≥ 2 (§9.13 check 3)
         if (c < 2 || c > 3) {
@@ -312,7 +317,7 @@ final class Transfer {
         // fingerprint VERIFY established: a fault that altered mem.seed in place since
         // then passes the h == mem.seed compare above (both sides load the same corrupted
         // array), so the reference is the stored fp outside transient memory (§16.2 item 12)
-        if (wallet.seedFingerprint(h, (short) 1, mem.P, P_XFP, (byte) 0xA5) != Const.CHECK_OK) {
+        if (wallet.seedFingerprint(h, (short) 1, mem.S, P_XFP, (byte) 0xA5) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         mem.xferCbc.init(mem.kTe, Cipher.MODE_ENCRYPT, Const.ZEROS, (short) 0, (short) 16);
@@ -398,10 +403,10 @@ final class Transfer {
         // the transfer keys are derived twice (§16.2 item 4): two ECDH products in
         // separate buffers — each KDF feeds the TH its own evaluation computed, never
         // the other's (K1 the recomputed TH′ at H_SCALAR, K2 the first at H_TH)
-        if (secp.agree(linkPrivate, buf, eOff, mem.P, P_PROD) != Const.CHECK_OK) {
+        if (secp.agree(linkPrivate, buf, eOff, mem.S, P_PROD) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        transferKey(mem.P, P_PROD, H_SCALAR, H_K1);
+        transferKey(mem.S, P_PROD, H_SCALAR, H_K1);
         if (secp.agree(linkPrivate, buf, eOff, mem.W, W_PROD) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
@@ -457,8 +462,8 @@ final class Transfer {
                 }
             }
         }
-        identity.id(mem.P, P_SELF);
-        if (memberOf(buf, ids, idsEnd, mem.P, P_SELF) != Const.CHECK_OK) {
+        identity.id(mem.pub.P, P_SELF);
+        if (memberOf(buf, ids, idsEnd, mem.pub.P, P_SELF) != Const.CHECK_OK) {
             ISOException.throwIt(ISO7816.SW_WRONG_DATA);
         }
         if (memberOf(buf, ids, idsEnd, mem.sender, (short) 0) != Const.CHECK_OK) {
@@ -478,21 +483,21 @@ final class Transfer {
         // not BLANK — a fresh life read so a faulted first read cannot decide
         // the whole block twice — then every equality check, each twice
         if (state.life() != Const.LIFE_BLANK) {
-            if (state.origin() != origin || state.origin() != origin) {
+            if (wallet.seal.origin() != origin || wallet.seal.origin() != origin) {
                 ISOException.throwIt(Const.SW_FAULT);
             }
             short memLen = (short) (1 + c * 16);
-            if (state.equal(State.OFF_MEMBERS, buf, (short) (dataOff + 97), memLen)
+            if (wallet.seal.equal(Seal.OFF_MEMBERS, buf, (short) (dataOff + 97), memLen)
                             != Const.CHECK_OK
-                    || state.equal(State.OFF_MEMBERS, buf, (short) (dataOff + 97), memLen)
+                    || wallet.seal.equal(Seal.OFF_MEMBERS, buf, (short) (dataOff + 97), memLen)
                             != Const.CHECK_OK) {
                 ISOException.throwIt(Const.SW_FAULT);
             }
             // a second slot: the recomputed fp must differ from the one reseal left in
             // H_TH, so a dropped recompute cannot reuse the stale value
             wallet.fpHash(buf, seedOff(dataOff), h, H_FP);
-            if (state.equal(State.OFF_FP, h, H_FP, Const.HASH_LEN) != Const.CHECK_OK
-                    || state.equal(State.OFF_FP, h, H_FP, Const.HASH_LEN) != Const.CHECK_OK) {
+            if (wallet.seal.equal(Seal.OFF_FP, h, H_FP, Const.HASH_LEN) != Const.CHECK_OK
+                    || wallet.seal.equal(Seal.OFF_FP, h, H_FP, Const.HASH_LEN) != Const.CHECK_OK) {
                 ISOException.throwIt(Const.SW_FAULT);
             }
         }
@@ -518,8 +523,8 @@ final class Transfer {
      * (§16.2 item 4).
      */
     private void setPeer(short slot, byte[] point, short pOff) {
-        peer[slot].getW(mem.P, P_GETW);
-        if (Bytes.equal(mem.P, P_GETW, point, pOff, Const.POINT_LEN) != Const.CHECK_OK) {
+        peer[slot].getW(mem.pub.P, P_GETW);
+        if (Bytes.equal(mem.pub.P, P_GETW, point, pOff, Const.POINT_LEN) != Const.CHECK_OK) {
             peer[slot].setW(point, pOff, Const.POINT_LEN);
         }
     }
@@ -535,8 +540,8 @@ final class Transfer {
         if (secp.decompress(buf, aOff, mem.W, W_PEER) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        peer[slot].getW(mem.P, P_GETW);
-        if (Bytes.equal(mem.P, P_GETW, mem.W, W_PEER, Const.POINT_LEN) != Const.CHECK_OK) {
+        peer[slot].getW(mem.pub.P, P_GETW);
+        if (Bytes.equal(mem.pub.P, P_GETW, mem.W, W_PEER, Const.POINT_LEN) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
     }
@@ -548,10 +553,10 @@ final class Transfer {
      * own ID is inconsistent persistent state ({@code 6F00}).
      */
     private short memberSlot(byte[] cert, short aOff) {
-        byte[] p = mem.P;
+        byte[] p = mem.pub.P;
         identity.id(p, P_SELF);
         identity.cardId(cert, aOff, p, P_CAND);
-        state.read(State.OFF_MEMBERS, p, P_MEM, (short) 49);
+        wallet.seal.read(Seal.OFF_MEMBERS, p, P_MEM, (short) 49);
         short c = (short) (p[P_MEM] & 0xFF);
         if (c < 1 || c > 3) {
             ISOException.throwIt(Const.SW_FAULT);
@@ -647,15 +652,16 @@ final class Transfer {
      * members} and {@code fp} against the payload — each evaluated twice (architecture §6).
      */
     private void reseal(byte[] buf, short dataOff, short c, short origin) {
-        if (state.origin() != origin) {
+        if (wallet.seal.origin() != origin) {
             ISOException.throwIt(ISO7816.SW_WRONG_DATA);
         }
         short memLen = (short) (1 + c * 16);
-        if (state.equal(State.OFF_MEMBERS, buf, (short) (dataOff + 97), memLen) != Const.CHECK_OK) {
+        if (wallet.seal.equal(Seal.OFF_MEMBERS, buf, (short) (dataOff + 97), memLen)
+                != Const.CHECK_OK) {
             ISOException.throwIt(ISO7816.SW_WRONG_DATA);
         }
         wallet.fpHash(buf, (short) (dataOff + 1), mem.H, H_TH);
-        if (state.equal(State.OFF_FP, mem.H, H_TH, Const.HASH_LEN) != Const.CHECK_OK) {
+        if (wallet.seal.equal(Seal.OFF_FP, mem.H, H_TH, Const.HASH_LEN) != Const.CHECK_OK) {
             ISOException.throwIt(ISO7816.SW_WRONG_DATA);
         }
     }
@@ -727,16 +733,16 @@ final class Transfer {
      * pending keys at all.
      */
     private void loadKeys() {
-        // every operand loads mem.H/mem.P itself: one substituted array reference makes the
+        // every operand loads mem.H/mem.S itself: one substituted array reference makes the
         // operands differ instead of comparing one stale buffer with itself (§16.2 item 10)
         if (Bytes.equal(mem.H, H_K1, mem.H, H_K2, Const.HASH_LEN) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         mem.kTe.setKey(mem.H, H_K1);
         mem.kTm.setKey(mem.H, (short) (H_K1 + Const.AES_KEY_LEN));
-        mem.kTe.getKey(mem.P, P_PROD);
-        mem.kTm.getKey(mem.P, (short) (P_PROD + Const.AES_KEY_LEN));
-        if (Bytes.equal(mem.P, P_PROD, mem.H, H_K2, Const.HASH_LEN) != Const.CHECK_OK) {
+        mem.kTe.getKey(mem.S, P_PROD);
+        mem.kTm.getKey(mem.S, (short) (P_PROD + Const.AES_KEY_LEN));
+        if (Bytes.equal(mem.S, P_PROD, mem.H, H_K2, Const.HASH_LEN) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
     }

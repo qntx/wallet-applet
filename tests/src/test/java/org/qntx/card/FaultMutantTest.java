@@ -344,7 +344,7 @@ final class FaultMutantTest {
         Fault.arm("Wallet.seedFingerprint", 1, Const.CHECK_FAIL);
         assertEquals(0x6F00, verify(Vecs.accessHash()).sw());
         assertEquals(
-                22,
+                24,
                 Fault.calls("Bytes.wipe"),
                 "the fingerprint-fault path wiped seed, caches, scratch and rule-B burn");
         assertArrayEquals(new byte[64], Internals.seedBytes(applet()));
@@ -354,7 +354,7 @@ final class FaultMutantTest {
         Fault.arm("Wallet.seedFingerprint", 2, Const.CHECK_FAIL);
         assertEquals(0x6F00, verify(Vecs.accessHash()).sw());
         assertEquals(
-                22,
+                24,
                 Fault.calls("Bytes.wipe"),
                 "the second fingerprint-fault path wiped seed, caches, scratch and rule-B burn");
         assertArrayEquals(new byte[64], Internals.seedBytes(applet()));
@@ -462,7 +462,7 @@ final class FaultMutantTest {
     @Test
     void corruptedOriginIsCaught() throws Exception {
         loaded();
-        Internals.stateArray(applet())[State.OFF_ORIGIN] = (byte) 0x77;
+        Internals.sealArray(applet())[Seal.OFF_ORIGIN] = (byte) 0x77;
         assertEquals(0x6F00, verify(Vecs.accessHash()).sw());
         assertTrue(!blank());
     }
@@ -470,12 +470,12 @@ final class FaultMutantTest {
     @Test
     void corruptedMemberCountIsCaught() throws Exception {
         loaded();
-        Internals.stateArray(applet())[State.OFF_MEMBERS] = 4;
+        Internals.sealArray(applet())[Seal.OFF_MEMBERS] = 4;
         assertEquals(0x6F00, verify(Vecs.accessHash()).sw());
         assertTrue(!blank());
 
         loaded();
-        Internals.stateArray(applet())[State.OFF_MEMBERS] = 0;
+        Internals.sealArray(applet())[Seal.OFF_MEMBERS] = 0;
         assertEquals(0x6F00, verify(Vecs.accessHash()).sw());
         assertTrue(!blank());
     }
@@ -503,11 +503,12 @@ final class FaultMutantTest {
         verified();
         assertEquals(0x9000, inner(0x30, 0, Vecs.pathSecpEvm()).sw());
         assertEquals(0x9000, inner(0x24, 0, new byte[0]).sw());
-        byte[] p = Internals.stateArray(applet());
-        assertEquals(0, Util.getShort(p, State.OFF_ORIGIN));
+        byte[] p = Internals.sealArray(applet());
+        assertEquals(0, Util.getShort(p, Seal.OFF_ORIGIN));
         assertArrayEquals(
-                new byte[49], Arrays.copyOfRange(p, State.OFF_MEMBERS, State.OFF_MEMBERS + 49));
-        assertEquals(Const.OFFER_NONE, Util.getShort(p, State.OFF_OFFER));
+                new byte[49], Arrays.copyOfRange(p, Seal.OFF_MEMBERS, Seal.OFF_MEMBERS + 49));
+        assertEquals(
+                Const.OFFER_NONE, Util.getShort(Internals.stateArray(applet()), State.OFF_OFFER));
         assertArrayEquals(new byte[64], Internals.seedBytes(applet()));
         assertArrayEquals(new byte[154], Internals.secpCacheBytes(applet()));
         // the verified word itself is cleared — a skipped clearVerified is observable
@@ -547,7 +548,10 @@ final class FaultMutantTest {
         byte[] s = new byte[32];
         Internals.ephKey(applet()).getS(s, (short) 0);
         assertFalse(Arrays.equals(new byte[32], s), "rule-B scalar wipe must be random, not zero");
-        assertEquals(11, Fault.calls("Bytes.wipe"), "every success-path and rule-B burn wipe ran");
+        assertEquals(
+                13,
+                Fault.calls("Bytes.wipe"),
+                "every success-path, destination and rule-B burn wipe ran");
     }
 
     @Test
@@ -597,7 +601,10 @@ final class FaultMutantTest {
         Fault.armThrow("Secp256k1.mul", 1);
         assertEquals(0x6A80, inner(0x30, 0, Vecs.pathSecpEvm()).sw());
         assertEquals(1, Fault.calls("Secp256k1.wipeScalar"), "the catch wiped the scalar");
-        assertEquals(9, Fault.calls("Bytes.wipe"), "node, scratch and rule-B burn wipes ran");
+        assertEquals(
+                10,
+                Fault.calls("Bytes.wipe"),
+                "node, destination, scratch and rule-B burn wipes ran");
         assertArrayEquals(new byte[64], Arrays.copyOf(Internals.nBytes(applet()), 64));
     }
 
@@ -607,15 +614,19 @@ final class FaultMutantTest {
         Fault.countCalls();
         assertEquals(0x9000, inner(0x30, 0, Vecs.pathSecpEvm()).sw());
         assertEquals(3, Fault.calls("Secp256k1.wipeScalar"), "every mul scalar wiped");
-        assertEquals(11, Fault.calls("Bytes.wipe"), "P, scratch and rule-B burn wipes ran");
-        assertArrayEquals(new byte[130], Internals.pBytes(applet()));
+        assertEquals(
+                13, Fault.calls("Bytes.wipe"), "P, destination, scratch and rule-B burn wipes ran");
+        assertArrayEquals(new byte[195], Internals.pBytes(applet()));
 
         verified();
         Fault.countCalls();
         assertEquals(0x9000, inner(0x30, 1, Vecs.pathEdSolana()).sw());
-        assertEquals(11, Fault.calls("Bytes.wipe"), "H, P, scratch and rule-B burn wipes ran");
+        assertEquals(
+                13,
+                Fault.calls("Bytes.wipe"),
+                "H, P, destination, scratch and rule-B burn wipes ran");
         assertArrayEquals(new byte[96], Arrays.copyOf(Internals.hBytes(applet()), 96));
-        assertArrayEquals(new byte[130], Internals.pBytes(applet()));
+        assertArrayEquals(new byte[195], Internals.pBytes(applet()));
     }
 
     @Test
@@ -623,7 +634,7 @@ final class FaultMutantTest {
         loaded();
         Fault.countCalls();
         assertEquals(0x9000, inner(0x25, 0, new byte[0]).sw());
-        assertEquals(9, Fault.calls("Bytes.wipe"), "waitUnit, scratch and rule-B burn wipes ran");
+        assertEquals(10, Fault.calls("Bytes.wipe"), "waitUnit, scratch and rule-B burn wipes ran");
         assertArrayEquals(new byte[32], Arrays.copyOf(Internals.wBytes(applet()), 32));
         assertEquals(1, Util.getShort(Internals.words(applet()), (short) 8));
         // the counter saturates at WAIT_UNITS
@@ -668,9 +679,9 @@ final class FaultMutantTest {
     void publicKeyDepthBoundsAreInclusive() throws Exception {
         verified();
         assertEquals(0x9000, inner(0x30, 0, Vecs.unhex("018000002c")).sw());
-        assertEquals(0x9000, inner(0x30, 0, Vecs.unhex("07" + "8000002c".repeat(7))).sw());
+        assertEquals(0x9000, inner(0x30, 0, Vecs.unhex("06" + "8000002c".repeat(6))).sw());
         assertEquals(0x6A80, inner(0x30, 0, Vecs.unhex("00")).sw());
-        assertEquals(0x6A80, inner(0x30, 0, Vecs.unhex("08" + "8000002c".repeat(8))).sw());
+        assertEquals(0x6A80, inner(0x30, 0, Vecs.unhex("07" + "8000002c".repeat(7))).sw());
     }
 
     @Test
@@ -733,7 +744,7 @@ final class FaultMutantTest {
         assertArrayEquals(
                 rec,
                 Arrays.copyOfRange(
-                        Internals.stateArray(applet()), State.OFF_MEMBERS, State.OFF_MEMBERS + 49));
+                        Internals.sealArray(applet()), Seal.OFF_MEMBERS, Seal.OFF_MEMBERS + 49));
     }
 
     @Test
@@ -758,7 +769,7 @@ final class FaultMutantTest {
         assertArrayEquals(
                 rec,
                 Arrays.copyOfRange(
-                        Internals.stateArray(applet()), State.OFF_MEMBERS, State.OFF_MEMBERS + 49));
+                        Internals.sealArray(applet()), Seal.OFF_MEMBERS, Seal.OFF_MEMBERS + 49));
     }
 
     @Test
@@ -797,7 +808,7 @@ final class FaultMutantTest {
 
     @Test
     void depthTwoWarmLeafCostsOneMul() throws Exception {
-        // depth ∈ [2, 7] hits the node cache: a second depth-2 call is one HMAC + one mul
+        // depth ∈ [2, 6] hits the node cache: a second depth-2 call is one HMAC + one mul
         verified();
         byte[] path = Vecs.unhex("028000002c8000003c");
         assertEquals(0x9000, inner(0x30, 0, path).sw());

@@ -23,7 +23,7 @@ final class Identity {
     /** {@link Mem#W} offset of the SHA-256 input hash for sign/verify (below {@link Mem#W_DER}). */
     private static final short W_TH = 0;
 
-    /** {@link Mem#P} offset of the uncompressed public-key scratch for {@link #identity}. */
+    /** {@link Pub#P} offset of the uncompressed public-key scratch for {@link #identity}. */
     private static final short P_PUB = 65;
 
     private final Mem mem;
@@ -77,8 +77,8 @@ final class Identity {
 
     /** Writes {@code A}, the compressed identity public key (33 bytes). */
     void identity(byte[] out, short off) {
-        idPublic.getW(mem.P, P_PUB);
-        secp.compress(mem.P, P_PUB, out, off);
+        idPublic.getW(mem.pub.P, P_PUB);
+        secp.compress(mem.pub.P, P_PUB, out, off);
     }
 
     /** {@code out = ID(A) = SHA-256(A)[0..16)} (§2), the card's member ID. */
@@ -146,8 +146,8 @@ final class Identity {
             ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
         }
         // data = cert(97) ‖ caKey(65); cert[0..33) must equal A
-        identity(mem.P, (short) 0);
-        if (Bytes.equal(buf, ISO7816.OFFSET_CDATA, mem.P, (short) 0, Const.COMPRESSED_LEN)
+        identity(mem.pub.P, (short) 0);
+        if (Bytes.equal(buf, ISO7816.OFFSET_CDATA, mem.pub.P, (short) 0, Const.COMPRESSED_LEN)
                 != Const.CHECK_OK) {
             ISOException.throwIt(ISO7816.SW_WRONG_DATA);
         }
@@ -164,7 +164,7 @@ final class Identity {
         JCSystem.beginTransaction();
         caKey.setW(buf, caOff, Const.POINT_LEN);
         state.write(State.OFF_CERT, buf, ISO7816.OFFSET_CDATA, Const.CERT_LEN);
-        // the checked copy of A is buf[CDATA..+33): Mem.P[0..96) is onCurve's scratch;
+        // the checked copy of A is buf[CDATA..+33): pub.P[0..96) is onCurve's scratch;
         // the certificate signature is verified twice (architecture §6)
         short ok1 =
                 verify(

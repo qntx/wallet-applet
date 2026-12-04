@@ -13,26 +13,29 @@ import javacard.framework.Util;
  * the shared SHA-512 engine and finish computes {@code S = (r + k·a) mod ℓ} with the masked
  * recombination of §16.2 item 7 and the {@code S·G_W = R + k·A} self-verification of §16.2 item 6.
  *
- * <p>Stream state in {@link Mem#edStream} {@code a(32) ‖ r(32) ‖ R(65) ‖ A(65)} — {@code a}, {@code
- * r} big-endian scalars, {@code R}, {@code A} uncompressed Wei25519 points.
+ * <p>Stream state in {@link Mem#edSecret} {@code a(32) ‖ r(32)} — big-endian scalars — and {@link
+ * Pub#edPoints} {@code R(65) ‖ A(65)}, uncompressed public Wei25519 points.
  *
  * <p>Scratch layout of {@link #begin}: {@code H[0..64)} the nonce digest, {@code H[96..128)} {@code
  * prefix}, {@code H[128..144)} {@code ID(A_card)}, {@code H[160..192)} {@code a} (copied to {@code
- * edStream[0..32)}); {@code N[0..64)} the reversed digest for {@code reduce512}, {@code N[64..72)}
+ * edSecret[0..32)}); {@code N[0..64)} the reversed digest for {@code reduce512}, {@code N[64..72)}
  * the counter {@code u32(N)} and its read-back — read there also for the pre-derive exhaustion
  * precondition. {@link #finish}: {@code N[0..64)} the challenge digest, {@code H[0..64)} the
  * reversed digest then the shares {@code a₁ ‖ a₂}, {@code H[64..96)} {@code r}, {@code H[96..128)}
  * {@code S}, {@code H[128..160)} the {@code mulMasked} temporary, {@code H[160..192)} {@code k}
- * then {@code c = ℓ − k}; {@code P[0..65)} {@code T = c·A}, {@code P[65..130)} {@code V}. {@link
- * Mem#W} belongs to {@link ModArith} throughout.
+ * then {@code c = ℓ − k}; {@code pub.P[0..65)} {@code T = c·A}, {@code pub.P[65..130)} {@code V}.
+ * {@link Mem#W} belongs to {@link ModArith} throughout.
  */
 final class Ed25519 {
-    /** {@link Mem#edStream} layout: {@code a ‖ r ‖ R ‖ A}. */
+    /** {@link Mem#edSecret} layout: {@code a ‖ r}. */
     private static final short ED_A = 0;
 
     private static final short ED_R = 32;
-    private static final short ED_PT_R = 64;
-    private static final short ED_PT_A = 129;
+
+    /** {@link Pub#edPoints} layout: {@code R ‖ A}. */
+    private static final short PT_R = 0;
+
+    private static final short PT_A = 65;
 
     /** {@link Mem#N} counter slots — free once derive has finished with {@code N[64..101)}. */
     private static final short N_X = 64;
@@ -87,7 +90,8 @@ final class Ed25519 {
     short begin(byte[] buf, short dataOff) {
         byte[] h = mem.H;
         byte[] n = mem.N;
-        byte[] ed = mem.edStream;
+        byte[] ed = mem.edSecret;
+        byte[] points = mem.pub.edPoints;
         // the exhaustion precondition precedes derive (§9.11); the bytes in N are dead —
         // derive overwrites the array, and the counter is re-read below for the increment
         state.read(State.OFF_EDCOUNTER, n, N_X, (short) 4);
@@ -100,8 +104,10 @@ final class Ed25519 {
         derivation.derive(buf, Derivation.CURVE_ED, dataOff);
         derivation.edKey(h, H_SCALAR, H_PREFIX); // a → H[160..192), prefix → H[96..128)
         Util.arrayCopy(h, H_SCALAR, ed, ED_A, (short) 32);
-        wei.mulBase(ed, ED_A, ed, ED_PT_A); // A = a·G_W
-        // identity.id clobbers P[65..130) and parts of W — called before r is computed
+        // §16.2 item 13: a skipped public-point write leaves zeros, never secret residue
+        Bytes.wipe(points, (short) 0, (short) points.length);
+        wei.mulBase(ed, ED_A, points, PT_A); // A = a·G_W
+        // identity.id clobbers pub.P[65..130) and parts of W — called before r is computed
         identity.id(h, H_ID);
         // the guarded check, evaluated twice, immediately before T-EDCTR (§16.2 item 4);
         // the second evaluation reads the shadow word
@@ -146,7 +152,7 @@ final class Ed25519 {
         mem.sha512.doFinal(n, N_R1, (short) 4, h, (short) 0);
         // prefix₂ is the second half of SHA-512(k_leaf), computed before the reverse below
         // overwrites the leaf key in N[0..32)
-        byte[] p = mem.P;
+        byte[] p = mem.S;
         mem.sha512.reset();
         mem.sha512.doFinal(n, (short) 0, (short) 32, p, (short) 64);
         // r₂ loads Zr, prefix₂, ID and N_R2 itself; the two raw digests must match
@@ -172,10 +178,10 @@ final class Ed25519 {
         Bytes.wipe(p, (short) 0, (short) 128);
         Bytes.reverse(h, (short) 0, n, (short) 0, (short) 64);
         modArith.reduce512(n, (short) 0, ed, ED_R);
-        wei.mulBase(ed, ED_R, ed, ED_PT_R); // R = r·G_W — the doFinal reset left
+        wei.mulBase(ed, ED_R, points, PT_R); // R = r·G_W — the doFinal reset left
         // the empty stream context H of §12.3 that update/finish extend
         session.setPending(Const.PENDING_STREAM); // armed last (§9.2)
-        Util.arrayCopy(ed, (short) (ED_PT_R + 1), buf, (short) 0, (short) 64);
+        Util.arrayCopy(points, (short) (PT_R + 1), buf, (short) 0, (short) 64);
         return (short) 64;
     }
 
@@ -202,8 +208,9 @@ final class Ed25519 {
         }
         byte[] h = mem.H;
         byte[] n = mem.N;
-        byte[] p = mem.P;
-        byte[] ed = mem.edStream;
+        byte[] p = mem.pub.P;
+        byte[] ed = mem.edSecret;
+        byte[] points = mem.pub.edPoints;
         // k = int_le(H.final()) mod ℓ
         mem.sha512.doFinal(buf, dataOff, dataLen, n, (short) 0);
         Bytes.reverse(n, (short) 0, h, (short) 0, (short) 64);
@@ -212,14 +219,18 @@ final class Ed25519 {
         // S = ((r + k·a₁) + k·a₂) mod ℓ, shares re-drawn per signature (§16.2 item 7)
         modArith.share(ModArith.MOD_L, ed, ED_A, h, (short) 0, h, (short) 32);
         modArith.mulMasked(ModArith.MOD_L, h, F_R, F_K, (short) 0, (short) 32, F_S, F_TMP);
-        // self-verify (§16.2 item 6): c = ℓ − k, V = S·G_W + c·A must equal R — twice
+        // self-verify (§16.2 item 6) from the response bytes: c = ℓ − k, T = c·A,
+        // le32(S) is copied first, reversed back for the multiplication, and
+        // V = S′·G_W + T must equal R — twice
         modArith.negate(ModArith.MOD_L, h, F_K); // c = ℓ − k; k ∈ [1, ℓ−1]
-        wei.mul(h, F_K, ed, ED_PT_A, p, (short) 0);
-        wei.mulAdd(h, F_S, p, (short) 0, p, (short) 65);
-        if (Bytes.equal(p, (short) 65, ed, ED_PT_R, Const.POINT_LEN) != Const.CHECK_OK) {
+        wei.mul(h, F_K, points, PT_A, p, (short) 0);
+        Bytes.reverse(h, F_S, buf, (short) 0, (short) 32); // le32(S)
+        Bytes.reverse(buf, (short) 0, n, (short) 0, (short) 32); // S′, big-endian
+        wei.mulAdd(n, (short) 0, p, (short) 0, p, (short) 65);
+        if (verifyPoint(p, points, n) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        if (Bytes.equal(p, (short) 65, ed, ED_PT_R, Const.POINT_LEN) != Const.CHECK_OK) {
+        if (verifyPoint(p, points, n) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         // the guarded check, evaluated twice, immediately before the output (§16.2 item 4);
@@ -230,11 +241,24 @@ final class Ed25519 {
         if (session.verifiedShadow() != Const.VERIFIED_YES) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        Bytes.reverse(h, F_S, buf, (short) 0, (short) 32); // le32(S)
         // §12.3: wipe the stream here as well — endDispatch ends it again on any outcome
         Bytes.wipe(ed, (short) 0, (short) ed.length);
+        Bytes.wipe(points, (short) 0, (short) points.length);
         Bytes.wipe(h, (short) 0, (short) h.length);
         return (short) 32;
+    }
+
+    /**
+     * The output self-verify check of §16.2 item 6: the reversed response scalar is below {@code ℓ}
+     * and {@code V} at {@code p[65..130)} equals {@code R} at {@code points[0..65)}. Coded result.
+     */
+    private short verifyPoint(byte[] p, byte[] points, byte[] scalar) {
+        short r = Const.CHECK_FAIL;
+        if (modArith.below(ModArith.MOD_L, scalar, (short) 0) == Const.CHECK_OK
+                && Bytes.equal(p, (short) 65, points, PT_R, Const.POINT_LEN) == Const.CHECK_OK) {
+            r = Const.CHECK_OK;
+        }
+        return r;
     }
 
     /** Increments the big-endian u32 at {@code off}; the FF pre-check bounds the carry. */

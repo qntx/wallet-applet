@@ -398,7 +398,8 @@ final class ComparisonFaultTest {
                                         0x9000,
                                         Vecs.roundtrip(card, session, INS_CREATE, 0, 0, data)
                                                 .sw()));
-        assertEquals(13, w, "create0 Bytes.wipe calls, including wrapCheck and burn wipes");
+        assertEquals(
+                15, w, "create0 Bytes.wipe calls, including destination, wrapCheck and burn wipes");
     }
 
     /**
@@ -422,10 +423,10 @@ final class ComparisonFaultTest {
         Fault.arm(EQUAL, 4, Const.CHECK_FAIL);
         int sw = sw(() -> Vecs.roundtrip(card, s2, INS_CREATE, 1, 0, data).sw());
         assertEquals(0x6F00, sw, "forced staged-seed compare");
-        // 11 wipes: the compare-fail branch wipes the staged seed — a mutation dropping
-        // that Bytes.wipe call leaves 10
+        // the compare-fail branch wipes the staged seed — a mutation dropping
+        // that Bytes.wipe call leaves one fewer
         assertEquals(
-                19,
+                21,
                 Fault.calls("Bytes.wipe"),
                 "create1 Bytes.wipe calls, including rule-B burn wipes");
     }

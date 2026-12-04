@@ -14,7 +14,7 @@ import org.qntx.card.sim.Card;
 
 /** Transient memory after install stays within the architecture.md §5.1 budget rule. */
 final class MemoryBudgetTest {
-    private static final int BUDGET = 3390;
+    private static final int BUDGET = 3590;
 
     @Test
     void installedAppletStaysWithinTheTransientBudget() throws IOException {

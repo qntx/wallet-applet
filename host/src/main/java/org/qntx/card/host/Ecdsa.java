@@ -73,6 +73,7 @@ public final class Ecdsa {
         BigInteger complement = Crypto.N.subtract(s);
         byte[] out = signature.clone();
         if (complement.compareTo(s) < 0) {
+            Arrays.fill(out, 32, 64, (byte) 0);
             writeFixed(complement, out, 32);
         }
         return out;

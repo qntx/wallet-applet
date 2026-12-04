@@ -14,7 +14,7 @@ import javacard.security.KeyBuilder;
  * state; the {@code setW} is the command's only persistent write and runs outside any transaction.
  *
  * <p>Scratch layout: {@code H[0..32)} the digest copy; {@code Mem#N} the leaf node, {@code
- * P[0..32)} {@code IL} and {@code P[65..130)} {@code K_par} left by {@link Derivation#derive};
+ * S[0..32)} {@code IL} and {@code pub.P[65..130)} {@code K_par} left by {@link Derivation#derive};
  * {@code buf[0..65)} the independently computed leaf public key, then the {@code r ‖ s} output;
  * {@link Mem#W_DER} the sign/verify DER area. The leaf key, {@code IL} and the digest copy are
  * wiped by {@link Mem#wipeScratch} on every path.
@@ -64,7 +64,6 @@ final class Ecdsa {
     short sign(byte[] buf, short dataOff) {
         byte[] h = mem.H;
         byte[] n = mem.N;
-        byte[] p = mem.P;
         derivation.derive(buf, Derivation.CURVE_SECP, (short) (dataOff + 32));
         // after derive — its HMACs own all of H; the plaintext digest survives in buf
         Util.arrayCopy(buf, dataOff, h, (short) 0, Const.HASH_LEN);
@@ -76,7 +75,7 @@ final class Ecdsa {
             secp.wipeScalar();
         } else {
             // Q = IL·G + K_par, the §10.3 public derivation of the leaf
-            secp.mulAdd(p, (short) 0, p, Derivation.P_PAR, buf, (short) 0);
+            secp.mulAdd(mem.S, (short) 0, mem.pub.P, Derivation.P_PAR, buf, (short) 0);
         }
         // §5.4: one random byte picks the verify key; the setW is the only persistent
         // write of the command and runs outside any transaction (§16.1 item 1)

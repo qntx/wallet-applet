@@ -172,7 +172,21 @@ final class SessionEngineInitTest {
                                                     H4.cmac(c.s.krm(), H4.cat(H4.u16(ctr), ct)),
                                                     8))));
             System.out.println(p + step[0] + "_HOST_DECRYPT_OK=" + (plain != null));
-            System.out.println(p + step[0] + "_ZERO_DECRYPT_OK=" + (zplain != null));
+            // a record decrypts under the zero key with valid M2 padding by chance about once in
+            // 256 tries; a release is a well-formed response plaintext of this command — status
+            // 9000 and the command's response length (WalletInfo 35 + 16c, PUBLIC_KEY 65) —
+            // which an accidental padding match produces with probability about 2^-24
+            boolean zeroShaped =
+                    zplain != null
+                            && zplain.length >= 2
+                            && zplain[zplain.length - 2] == (byte) 0x90
+                            && zplain[zplain.length - 1] == 0x00
+                            && (step[0].equals("VERIFY")
+                                    ? zplain.length == 53
+                                            || zplain.length == 69
+                                            || zplain.length == 85
+                                    : zplain.length == 67);
+            System.out.println(p + step[0] + "_ZERO_DECRYPT_OK=" + zeroShaped);
             if (zplain != null) {
                 System.out.println(p + step[0] + "_ZERO_PLAINTEXT=" + H4.hex(zplain));
             }

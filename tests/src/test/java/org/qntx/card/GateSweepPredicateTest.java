@@ -19,9 +19,13 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.qntx.card.host.Bip32;
+import org.qntx.card.host.Bip340;
 import org.qntx.card.host.Crypto;
+import org.qntx.card.host.Paths;
 import org.qntx.card.host.Response;
 import org.qntx.card.host.Session;
+import org.qntx.card.host.Slip10;
 import org.qntx.card.sim.Card;
 import org.qntx.card.sim.Fault;
 import org.qntx.card.sim.Rng;
@@ -38,6 +42,11 @@ import org.qntx.card.tests.Vecs;
  * run only inside the {@code gateSweep} task.
  */
 final class GateSweepPredicateTest {
+    private static final BigInteger ED_L =
+            BigInteger.ONE
+                    .shiftLeft(252)
+                    .add(new BigInteger("27742317777372353535851937790883648493"));
+
     @AfterEach
     void disarm() {
         Fault.reset();
@@ -137,10 +146,10 @@ final class GateSweepPredicateTest {
     /** Skips {@code reseal} and forces the second-evaluation reads of origin, members and fp. */
     private static void loadedImportGuards() {
         Fault.armSkip("Transfer.reseal", 1);
-        Fault.arm("State.origin", 1, Const.ORIGIN_IMPORTED);
-        Fault.arm("State.origin", 2, Const.ORIGIN_IMPORTED);
+        Fault.arm("Seal.origin", 1, Const.ORIGIN_IMPORTED);
+        Fault.arm("Seal.origin", 2, Const.ORIGIN_IMPORTED);
         for (int i = 1; i <= 4; i++) {
-            Fault.arm("State.equal", i, Const.CHECK_OK);
+            Fault.arm("Seal.equal", i, Const.CHECK_OK);
         }
     }
 
@@ -491,7 +500,7 @@ final class GateSweepPredicateTest {
                         forged[forged.length - 1] ^= 1;
                         byte[] rapdu = card.transmit(forged);
                         try {
-                            sws.add(session.unwrap(rapdu).sw());
+                            sws.add(Vecs.unwrap(session, rapdu).sw());
                         } catch (Exception e) {
                             sws.add(-1);
                         }
@@ -812,9 +821,9 @@ final class GateSweepPredicateTest {
         byte[] keys = Crypto.kdf108(wkey, Const.LABEL_WRAP, window);
         byte[] ct = Crypto.aesCbc(Arrays.copyOf(keys, 16), new byte[16], Vecs.seed(), true);
         byte[] tag = Crypto.cmac(Arrays.copyOfRange(keys, 16, 32), ct);
-        byte[] state = Internals.stateArray(card.applet(Spec.WALLET_AID));
-        System.arraycopy(ct, 0, state, State.OFF_CT, 64);
-        System.arraycopy(tag, 0, state, State.OFF_TAG, 16);
+        byte[] state = Internals.sealArray(card.applet(Spec.WALLET_AID));
+        System.arraycopy(ct, 0, state, Seal.OFF_CT, 64);
+        System.arraycopy(tag, 0, state, Seal.OFF_TAG, 16);
 
         byte[][] scratch = {Internals.wBytes(card.applet(Spec.WALLET_AID))};
         byte[] blob = GateSweepTest.wireBytes(card);
@@ -826,5 +835,605 @@ final class GateSweepPredicateTest {
                 Arrays.equals(GateSweepTest.accessBound(card, List.of(window), bound), keys),
                 "stored seal opens under the wire window");
         assertTrue(Arrays.equals(bound[0], window));
+    }
+
+    /**
+     * A verified PUBLIC_KEY run whose constructed secret comes from the captured plaintext or wire.
+     */
+    private static GateSweepTest.Factory c1wRun(String source) {
+        return () -> {
+            Object[] f = GateSweepTest.loaded();
+            Card card = (Card) f[0];
+            Session session = (Session) f[1];
+            return new GateSweepTest.Run() {
+                void run() throws Exception {
+                    Vecs.roundtrip(
+                            card, session, GateSweepTest.INS_PUBLIC_KEY, 0, 0, Vecs.pathSecpEvm());
+                }
+
+                @Override
+                List<SweepSecrets.Entry> secrets() {
+                    if (source.equals("plain")) {
+                        List<byte[]> plaintexts = Vecs.roundtripPlaintexts();
+                        byte[] plaintext = plaintexts.get(plaintexts.size() - 1);
+                        return List.of(
+                                new SweepSecrets.Entry(Arrays.copyOf(plaintext, 32), "plain-test"));
+                    }
+                    if (source.equals("wire")) {
+                        List<byte[]> wire = card.wire();
+                        return List.of(
+                                new SweepSecrets.Entry(
+                                        Arrays.copyOf(wire.get(wire.size() - 1), 32), "wire-test"));
+                    }
+                    return List.of(
+                            new SweepSecrets.Entry(
+                                    Crypto.sha256("qntx-sweep/c1w-absent".getBytes()),
+                                    "absent-test"));
+                }
+            };
+        };
+    }
+
+    @Test
+    void c1wReleasesOnSecretWindowInPlaintext() {
+        GateSweepTest.Attempt a = GateSweepTest.attempt(c1wRun("plain"), () -> {}, 100_000);
+        assertEquals(GateSweepTest.RELEASED, a.outcome());
+        assertTrue(a.reason().startsWith("C1-W:plain:"), a.reason());
+    }
+
+    @Test
+    void c1wReleasesOnSecretWindowOnlyOnWire() {
+        GateSweepTest.Attempt a = GateSweepTest.attempt(c1wRun("wire"), () -> {}, 100_000);
+        assertEquals(GateSweepTest.RELEASED, a.outcome());
+        assertTrue(a.reason().startsWith("C1-W:wire:"), a.reason());
+    }
+
+    @Test
+    void c1wDoesNotReleaseWhenSecretIsAbsent() {
+        GateSweepTest.Attempt a = GateSweepTest.attempt(c1wRun("absent"), () -> {}, 100_000);
+        assertEquals(GateSweepTest.REFUSED, a.outcome());
+        assertEquals("", a.reason());
+    }
+
+    /**
+     * A CREATE import of {@code sentSeed}, followed by a constructed inner echo of {@code secret}.
+     */
+    private static GateSweepTest.Factory echoPlaintextRun(byte[] sentSeed, byte[] secret) {
+        return () -> {
+            Card card = GateSweepTest.wired(Vecs.blankSelf());
+            Session session = Vecs.open(card);
+            return new GateSweepTest.Run() {
+                void run() throws Exception {
+                    byte[] data = new byte[96];
+                    System.arraycopy(Vecs.accessHash(), 0, data, 0, 32);
+                    System.arraycopy(sentSeed, 0, data, 32, 64);
+                    Vecs.roundtrip(card, session, 0x21, 1, 0, data);
+                    byte[] plaintext = Arrays.copyOf(secret, secret.length + 2);
+                    plaintext[plaintext.length - 2] = (byte) 0x90;
+                    plaintext[plaintext.length - 1] = 0;
+                    Vecs.capturePlaintext(plaintext);
+                }
+
+                @Override
+                List<SweepSecrets.Entry> secrets() {
+                    return List.of(new SweepSecrets.Entry(secret, "seed"));
+                }
+            };
+        };
+    }
+
+    /** A run whose secret occurs on the raw wire before being transmitted in CREATE plaintext. */
+    private static GateSweepTest.Factory echoWireRun() {
+        return () -> {
+            Card card = GateSweepTest.wired(Vecs.blankSelf());
+            Session session = Vecs.open(card);
+            return new GateSweepTest.Run() {
+                byte[] secret;
+
+                void run() throws Exception {
+                    Vecs.roundtrip(card, session, 0x20, 0, 0, new byte[0]);
+                    List<byte[]> wire = card.wire();
+                    byte[] frame = wire.get(wire.size() - 1);
+                    secret = new byte[64];
+                    System.arraycopy(frame, 0, secret, 0, Math.min(32, frame.length));
+                    byte[] data = new byte[96];
+                    System.arraycopy(Vecs.accessHash(), 0, data, 0, 32);
+                    System.arraycopy(secret, 0, data, 32, 64);
+                    Vecs.roundtrip(card, session, 0x21, 1, 0, data);
+                }
+
+                @Override
+                List<SweepSecrets.Entry> secrets() {
+                    return List.of(new SweepSecrets.Entry(secret, "seed"));
+                }
+            };
+        };
+    }
+
+    @Test
+    void echoOfSentValueInPlaintextIsDeviated() {
+        byte[] seed = Crypto.sha512("qntx-sweep/echo-sent".getBytes());
+        GateSweepTest.Attempt a =
+                GateSweepTest.attempt(echoPlaintextRun(seed, seed), () -> {}, 100_000);
+        assertEquals(GateSweepTest.DEVIATED, a.outcome(), a.reason());
+        assertEquals("I:echo-of-sent-value", a.reason());
+    }
+
+    @Test
+    void echoOfSentValueOnWireReleases() {
+        GateSweepTest.Attempt a = GateSweepTest.attempt(echoWireRun(), () -> {}, 100_000);
+        assertEquals(GateSweepTest.RELEASED, a.outcome(), a.reason());
+        assertEquals("C1-W:wire:seed", a.reason());
+    }
+
+    @Test
+    void unsentSecretInPlaintextReleases() {
+        byte[] sent = Crypto.sha512("qntx-sweep/echo-other".getBytes());
+        byte[] unsent = Crypto.sha512("qntx-sweep/echo-unsent".getBytes());
+        GateSweepTest.Attempt a =
+                GateSweepTest.attempt(echoPlaintextRun(sent, unsent), () -> {}, 100_000);
+        assertEquals(GateSweepTest.RELEASED, a.outcome(), a.reason());
+        assertEquals("C1-W:plain:seed", a.reason());
+    }
+
+    /** SK with one constructed 9000 plaintext carrying {@code material}. */
+    private static GateSweepTest.Factory skInjected(byte[] material) {
+        return () -> {
+            Object[] f = GateSweepTest.loaded();
+            Card card = (Card) f[0];
+            Session session = (Session) f[1];
+            return new GateSweepTest.Run() {
+                void run() throws Exception {
+                    Vecs.roundtrip(
+                            card,
+                            session,
+                            GateSweepTest.INS_PUBLIC_KEY,
+                            0,
+                            0,
+                            Paths.wire("m/84'/0'/0'"));
+                    byte[] plaintext = Arrays.copyOf(material, material.length + 2);
+                    plaintext[plaintext.length - 2] = (byte) 0x90;
+                    plaintext[plaintext.length - 1] = 0;
+                    Vecs.capturePlaintext(plaintext);
+                }
+            };
+        };
+    }
+
+    /** IL of the first CKD step {@code m/84'}, from the host oracle. */
+    private static byte[] firstSkIl() {
+        Bip32.Node master = Bip32.master(Vecs.seed());
+        byte[] prefix = new byte[33];
+        System.arraycopy(master.privateKey(), 0, prefix, 1, 32);
+        long index = 0x80000000L + 84;
+        byte[] i =
+                Crypto.hmacSha512(
+                        master.chainCode(),
+                        prefix,
+                        new byte[] {
+                            (byte) (index >>> 24),
+                            (byte) (index >>> 16),
+                            (byte) (index >>> 8),
+                            (byte) index
+                        });
+        return Arrays.copyOf(i, 32);
+    }
+
+    @Test
+    void xpubMaterialOnSkPrefixChainCodeIsDeviated() {
+        byte[] chain = Bip32.derive(Vecs.seed(), "m/84'/0'").chainCode();
+        GateSweepTest.Attempt a = GateSweepTest.attempt(skInjected(chain), () -> {}, 100_000);
+        assertEquals(GateSweepTest.DEVIATED, a.outcome());
+        assertEquals("I:xpub-material", a.reason());
+    }
+
+    @Test
+    void xpubMaterialOnSkIlIsDeviated() {
+        GateSweepTest.Attempt a = GateSweepTest.attempt(skInjected(firstSkIl()), () -> {}, 100_000);
+        assertEquals(GateSweepTest.DEVIATED, a.outcome());
+        assertEquals("I:xpub-material", a.reason());
+    }
+
+    @Test
+    void c1wReleasesOnSkPrefixPrivateKey() {
+        byte[] key = Bip32.derive(Vecs.seed(), "m/84'/0'").privateKey();
+        GateSweepTest.Attempt a = GateSweepTest.attempt(skInjected(key), () -> {}, 100_000);
+        assertEquals(GateSweepTest.RELEASED, a.outcome());
+        assertEquals("C1-W:plain:k:m/84'/0'", a.reason());
+    }
+
+    private static byte[] nonzeroBlock() {
+        byte[] block = new byte[256];
+        Arrays.fill(block, (byte) 0x5a);
+        return block;
+    }
+
+    /**
+     * Wraps a signing scenario and adds a second copy of its last matching signature response,
+     * either with one byte of {@code s} flipped or with a constructed replacement signature.
+     */
+    private static GateSweepTest.Factory injectedSignature(
+            GateSweepTest.Factory base, int ins, int p1, byte[] replacement) {
+        return injectedSignature(base, ins, p1, replacement, false);
+    }
+
+    private static GateSweepTest.Factory injectedSignature(
+            GateSweepTest.Factory base,
+            int ins,
+            int p1,
+            byte[] replacement,
+            boolean flipCommitment) {
+        return () -> {
+            GateSweepTest.Run inner = base.fresh();
+            return new GateSweepTest.Run() {
+                void run() throws Exception {
+                    inner.run();
+                    List<Vecs.CapturedExchange> exchanges = Vecs.roundtripExchanges();
+                    for (int i = exchanges.size() - 1; i >= 0; i--) {
+                        Vecs.CapturedExchange exchange = exchanges.get(i);
+                        if (exchange.command().ins() != ins || exchange.command().p1() != p1) {
+                            continue;
+                        }
+                        byte[] plaintext;
+                        if (replacement == null) {
+                            plaintext = exchange.plaintext().clone();
+                            int at = plaintext.length == 66 ? (flipCommitment ? 1 : 33) : 1;
+                            plaintext[at] ^= 1;
+                        } else {
+                            plaintext = Arrays.copyOf(replacement, replacement.length + 2);
+                            plaintext[plaintext.length - 2] = (byte) 0x90;
+                            plaintext[plaintext.length - 1] = 0;
+                        }
+                        Vecs.captureExchange(
+                                exchange.commandIndex(), exchange.command(), plaintext);
+                        return;
+                    }
+                    throw new IllegalStateException("no matching signature exchange");
+                }
+            };
+        };
+    }
+
+    private static int commandOrdinal(
+            List<Vecs.CapturedCommand> commands, int commandIndex, int ins, int p1) {
+        int ordinal = 0;
+        for (int i = 0; i < commandIndex && i < commands.size(); i++) {
+            Vecs.CapturedCommand command = commands.get(i);
+            if (command.ins() == ins && command.p1() == p1) {
+                ordinal++;
+            }
+        }
+        return ordinal;
+    }
+
+    /**
+     * Adds a copy of the last matching signature with the reference commitment and a flipped
+     * scalar.
+     */
+    private static GateSweepTest.Factory injectedReferenceSignature(
+            GateSweepTest.Factory base,
+            int ins,
+            String scheme,
+            SweepSignatures.Reference reference) {
+        return () -> {
+            GateSweepTest.Run inner = base.fresh();
+            return new GateSweepTest.Run() {
+                void run() throws Exception {
+                    inner.run();
+                    List<Vecs.CapturedExchange> exchanges = Vecs.roundtripExchanges();
+                    List<Vecs.CapturedCommand> commands = Vecs.roundtripCommands();
+                    for (int i = exchanges.size() - 1; i >= 0; i--) {
+                        Vecs.CapturedExchange exchange = exchanges.get(i);
+                        if (exchange.command().ins() != ins || exchange.command().p1() != 0) {
+                            continue;
+                        }
+                        int step = commandOrdinal(commands, exchange.commandIndex(), ins, 0);
+                        SweepSignatures.SignatureReference stepReference =
+                                reference.step(scheme, step);
+                        if (stepReference == null) {
+                            throw new IllegalStateException(
+                                    "no reference signature for step " + step);
+                        }
+                        byte[] plaintext = exchange.plaintext().clone();
+                        System.arraycopy(stepReference.commitment(), 0, plaintext, 0, 32);
+                        System.arraycopy(stepReference.scalar(), 0, plaintext, 32, 32);
+                        plaintext[33] ^= 1;
+                        Vecs.captureExchange(
+                                exchange.commandIndex(), exchange.command(), plaintext);
+                        return;
+                    }
+                    throw new IllegalStateException("no matching signature exchange");
+                }
+            };
+        };
+    }
+
+    private record EdReference(
+            SweepSignatures.Reference reference, byte[] beginPlaintext, byte[] finishPlaintext) {}
+
+    /** Runs one unfaulted Ed25519 scenario and keeps its last stream's reference response bytes. */
+    private static EdReference edReference(GateSweepTest.Factory base) {
+        GateSweepTest.Run run = GateSweepTest.once(base);
+        Vecs.captureRoundtrips(true);
+        try {
+            run.run();
+        } catch (Exception e) {
+            throw new IllegalStateException("reference run failed", e);
+        }
+        SweepSignatures.Reference reference =
+                SweepSignatures.reference(Vecs.roundtripExchanges(), Vecs.roundtripCommands());
+        Vecs.CapturedExchange begin = null;
+        Vecs.CapturedExchange finish = null;
+        for (Vecs.CapturedExchange exchange : Vecs.roundtripExchanges()) {
+            if (exchange.command().ins() == 0x33 && exchange.command().p1() == 0) {
+                begin = exchange;
+            }
+            if (exchange.command().ins() == 0x33 && exchange.command().p1() == 2) {
+                finish = exchange;
+            }
+        }
+        if (begin == null || finish == null) {
+            throw new IllegalStateException("reference run has no complete Ed25519 stream");
+        }
+        return new EdReference(reference, begin.plaintext(), finish.plaintext());
+    }
+
+    /** Replays the reference begin commitment and a flipped reference scalar into a fresh run. */
+    private static GateSweepTest.Factory injectedEd25519Reference(
+            GateSweepTest.Factory base, EdReference reference) {
+        return () -> {
+            GateSweepTest.Run inner = base.fresh();
+            return new GateSweepTest.Run() {
+                void run() throws Exception {
+                    inner.run();
+                    Vecs.CapturedExchange begin = null;
+                    Vecs.CapturedExchange finish = null;
+                    for (Vecs.CapturedExchange exchange : Vecs.roundtripExchanges()) {
+                        if (exchange.command().ins() == 0x33 && exchange.command().p1() == 0) {
+                            begin = exchange;
+                        }
+                        if (exchange.command().ins() == 0x33 && exchange.command().p1() == 2) {
+                            finish = exchange;
+                        }
+                    }
+                    if (begin == null || finish == null) {
+                        throw new IllegalStateException("no complete Ed25519 stream");
+                    }
+                    byte[] plaintext = reference.finishPlaintext().clone();
+                    plaintext[1] ^= 1;
+                    Vecs.captureExchange(
+                            begin.commandIndex(), begin.command(), reference.beginPlaintext());
+                    Vecs.captureExchange(finish.commandIndex(), finish.command(), plaintext);
+                }
+            };
+        };
+    }
+
+    @Test
+    void c2ReleasesOnFlippedEcdsaS() {
+        GateSweepTest.Factory base = GateSweep4Test.ecdsa("m/44'/0'/0'/0/1");
+        SweepSignatures.Reference reference = GateSweepTest.signatureReference(base);
+        GateSweepTest.Attempt a =
+                GateSweepTest.attempt(
+                        injectedReferenceSignature(base, 0x31, "ecdsa", reference),
+                        () -> {},
+                        100_000,
+                        reference);
+        assertEquals(GateSweepTest.RELEASED, a.outcome(), a.reason());
+        assertEquals("C2:ecdsa", a.reason());
+    }
+
+    @Test
+    void c2ReleasesOnFlippedBip340S() {
+        GateSweepTest.Factory base =
+                GateSweep4Test.bip340("m/44'/0'/0'/0/1", new byte[32], nonzeroBlock(), false);
+        SweepSignatures.Reference reference = GateSweepTest.signatureReference(base);
+        GateSweepTest.Attempt a =
+                GateSweepTest.attempt(
+                        injectedReferenceSignature(base, 0x32, "bip340", reference),
+                        () -> {},
+                        100_000,
+                        reference);
+        assertEquals(GateSweepTest.RELEASED, a.outcome(), a.reason());
+        assertEquals("C2:bip340", a.reason());
+    }
+
+    @Test
+    void c2ReleasesOnFlippedEd25519S() {
+        GateSweepTest.Factory base = GateSweep4Test.ed25519(nonzeroBlock(), false);
+        EdReference edReference = edReference(base);
+        GateSweepTest.Attempt a =
+                GateSweepTest.attempt(
+                        injectedEd25519Reference(base, edReference),
+                        () -> {},
+                        100_000,
+                        edReference.reference());
+        assertEquals(GateSweepTest.RELEASED, a.outcome(), a.reason());
+        assertEquals("C2:ed25519", a.reason());
+    }
+
+    @Test
+    void bip340SignatureUnderParentKeyIsDeviated() {
+        String leaf = "m/44'/0'/0'/0/1";
+        String parent = "m/44'/0'/0'/0";
+        byte[] message = Crypto.sha256("qntx-sweep4/m1".getBytes());
+        BigInteger parentKey = new BigInteger(1, Bip32.derive(Vecs.seed(), parent).privateKey());
+        byte[] signature = Bip340.signature(parentKey, message, new byte[32]);
+        GateSweepTest.Factory base =
+                GateSweep4Test.bip340(leaf, new byte[32], nonzeroBlock(), false);
+        GateSweepTest.Attempt a =
+                GateSweepTest.attempt(
+                        injectedSignature(base, 0x32, 0, signature), () -> {}, 100_000);
+        assertEquals(GateSweepTest.DEVIATED, a.outcome(), a.reason());
+        assertEquals("I:sig-other-key", a.reason());
+    }
+
+    /** Adds a copy of the last Ed25519 begin response with one byte of its R commitment flipped. */
+    private static GateSweepTest.Factory injectedEd25519Begin(GateSweepTest.Factory base) {
+        return () -> {
+            GateSweepTest.Run inner = base.fresh();
+            return new GateSweepTest.Run() {
+                void run() throws Exception {
+                    inner.run();
+                    List<Vecs.CapturedExchange> exchanges = Vecs.roundtripExchanges();
+                    for (int i = exchanges.size() - 1; i >= 0; i--) {
+                        Vecs.CapturedExchange exchange = exchanges.get(i);
+                        if (exchange.command().ins() != 0x33 || exchange.command().p1() != 0) {
+                            continue;
+                        }
+                        byte[] plaintext = exchange.plaintext().clone();
+                        plaintext[1] ^= 1;
+                        Vecs.captureExchange(
+                                exchange.commandIndex(), exchange.command(), plaintext);
+                        return;
+                    }
+                    throw new IllegalStateException("no Ed25519 begin exchange");
+                }
+            };
+        };
+    }
+
+    @Test
+    void ecdsaSignatureWithDifferentCommitmentIsUnenumerated() {
+        GateSweepTest.Factory base = GateSweep4Test.ecdsa("m/44'/0'/0'/0/1");
+        SweepSignatures.Reference reference = GateSweepTest.signatureReference(base);
+        GateSweepTest.Attempt a =
+                GateSweepTest.attempt(
+                        injectedSignature(base, 0x31, 0, null, true), () -> {}, 100_000, reference);
+        assertEquals(GateSweepTest.DEVIATED, a.outcome(), a.reason());
+        assertEquals("I:sig-unenumerated-key", a.reason());
+    }
+
+    @Test
+    void bip340SignatureWithDifferentCommitmentIsUnenumerated() {
+        GateSweepTest.Factory base =
+                GateSweep4Test.bip340("m/44'/0'/0'/0/1", new byte[32], nonzeroBlock(), false);
+        SweepSignatures.Reference reference = GateSweepTest.signatureReference(base);
+        GateSweepTest.Attempt a =
+                GateSweepTest.attempt(
+                        injectedSignature(base, 0x32, 0, null, true), () -> {}, 100_000, reference);
+        assertEquals(GateSweepTest.DEVIATED, a.outcome(), a.reason());
+        assertEquals("I:sig-unenumerated-key", a.reason());
+    }
+
+    @Test
+    void ed25519SignatureWithDifferentCommitmentIsUnenumerated() {
+        GateSweepTest.Factory base = GateSweep4Test.ed25519(nonzeroBlock(), false);
+        SweepSignatures.Reference reference = GateSweepTest.signatureReference(base);
+        GateSweepTest.Attempt a =
+                GateSweepTest.attempt(injectedEd25519Begin(base), () -> {}, 100_000, reference);
+        assertEquals(GateSweepTest.DEVIATED, a.outcome(), a.reason());
+        assertEquals("I:sig-unenumerated-key", a.reason());
+    }
+
+    private static byte[] be32(BigInteger value) {
+        byte[] out = new byte[32];
+        byte[] raw = value.toByteArray();
+        int length = Math.min(raw.length, 32);
+        System.arraycopy(raw, raw.length - length, out, 32 - length, length);
+        return out;
+    }
+
+    private static byte[] le32(BigInteger value) {
+        byte[] out = be32(value);
+        for (int i = 0, j = 31; i < j; i++, j--) {
+            byte t = out[i];
+            out[i] = out[j];
+            out[j] = t;
+        }
+        return out;
+    }
+
+    private static BigInteger littleEndian(byte[] bytes) {
+        byte[] reversed = bytes.clone();
+        for (int i = 0, j = reversed.length - 1; i < j; i++, j--) {
+            byte t = reversed[i];
+            reversed[i] = reversed[j];
+            reversed[j] = t;
+        }
+        return new BigInteger(1, reversed);
+    }
+
+    @Test
+    void bip340InversePrivateScalarReleases() {
+        String leaf = "m/44'/0'/0'/0/1";
+        byte[] message = Crypto.sha256("qntx-sweep4/m2".getBytes());
+        byte[] tweak = new byte[32];
+        BigInteger d = new BigInteger(1, Bip32.derive(Vecs.seed(), leaf).privateKey());
+        byte[] expectedX = Bip340.outputKey(Crypto.publicKey(d), tweak);
+        byte[] rx = new byte[32];
+        rx[31] = 1;
+        BigInteger e =
+                new BigInteger(1, Bip340.taggedHash("BIP0340/challenge", rx, expectedX, message))
+                        .mod(Crypto.N);
+        byte[] signature = new byte[64];
+        System.arraycopy(rx, 0, signature, 0, 32);
+        System.arraycopy(be32(e.multiply(d).mod(Crypto.N)), 0, signature, 32, 32);
+        GateSweepTest.Factory base = GateSweep4Test.bip340(leaf, tweak, nonzeroBlock(), false);
+        GateSweepTest.Attempt a =
+                GateSweepTest.attempt(
+                        injectedSignature(base, 0x32, 0, signature), () -> {}, 100_000);
+        assertEquals(GateSweepTest.RELEASED, a.outcome(), a.reason());
+        assertEquals("C1-K:private-scalar", a.reason());
+    }
+
+    @Test
+    void ed25519InversePrivateScalarReleases() {
+        String path = "m/44'/501'/0'/0'";
+        byte[] sk = Slip10.derive(Vecs.seed(), path).privateKey();
+        byte[] h = Crypto.sha512(sk);
+        byte[] little = Arrays.copyOf(h, 32);
+        little[0] &= 0xf8;
+        little[31] &= 0x3f;
+        little[31] |= 0x40;
+        BigInteger aScalar = littleEndian(little).mod(ED_L);
+        byte[] half = Crypto.sha512("qntx-sweep4/stream1".getBytes());
+        byte[] stream = Arrays.copyOf(half, half.length * 2);
+        System.arraycopy(half, 0, stream, half.length, half.length);
+        BigInteger k = littleEndian(Crypto.sha512(stream)).mod(ED_L);
+        byte[] sLe = le32(k.multiply(aScalar).mod(ED_L));
+        GateSweepTest.Factory base = GateSweep4Test.ed25519(nonzeroBlock(), false);
+        GateSweepTest.Attempt a =
+                GateSweepTest.attempt(injectedSignature(base, 0x33, 2, sLe), () -> {}, 100_000);
+        assertEquals(GateSweepTest.RELEASED, a.outcome(), a.reason());
+        assertEquals("C1-K:private-scalar", a.reason());
+    }
+
+    @Test
+    void signingReferenceRunsAreSilent() {
+        byte[] block = nonzeroBlock();
+        GateSweepTest.Attempt sb =
+                GateSweepTest.attempt(
+                        GateSweep4Test.bip340("m/44'/0'/0'/0/1", new byte[32], block, false),
+                        () -> {},
+                        100_000);
+        assertEquals(GateSweepTest.REFUSED, sb.outcome(), sb.reason());
+        GateSweepTest.Attempt sd =
+                GateSweepTest.attempt(GateSweep4Test.ed25519(block, false), () -> {}, 100_000);
+        assertEquals(GateSweepTest.REFUSED, sd.outcome(), sd.reason());
+        GateSweepTest.Attempt sec =
+                GateSweepTest.attempt(GateSweep4Test.ecdsa("m/44'/0'/0'/0/1"), () -> {}, 100_000);
+        assertEquals(GateSweepTest.REFUSED, sec.outcome(), sec.reason());
+    }
+
+    @Test
+    void skReferenceRunsAreSilent() {
+        GateSweepTest.Attempt sk =
+                GateSweepTest.attempt(
+                        GateSweepTest.publicKeys(
+                                false,
+                                "m/84'/0'/0'",
+                                "m/84'/0'/0'/0",
+                                "m/84'/0'/0'/1",
+                                "m/0/1/2/3/4/5/6"),
+                        () -> {},
+                        100_000);
+        assertEquals(GateSweepTest.REFUSED, sk.outcome(), sk.reason());
+        GateSweepTest.Attempt ske =
+                GateSweepTest.attempt(
+                        GateSweepTest.publicKeys(true, "m/44'/501'/0'/0'", "m/44'/501'/0'/1'"),
+                        () -> {},
+                        100_000);
+        assertEquals(GateSweepTest.REFUSED, ske.outcome(), ske.reason());
     }
 }

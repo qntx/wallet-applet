@@ -121,10 +121,10 @@ final class VectorTest {
             loadedWith(hex(c, "accessHash"), hex(c, "seed"));
             Applet applet = applet();
             Internals.wrapKey(applet).setKey(hex(c, "wrapKey"), (short) 0);
-            byte[] state = Internals.stateArray(applet);
-            Util.arrayCopy(hex(c, "fp"), (short) 0, state, State.OFF_FP, (short) 32);
-            Util.arrayCopy(hex(c, "ct"), (short) 0, state, State.OFF_CT, (short) 64);
-            Util.arrayCopy(hex(c, "tag"), (short) 0, state, State.OFF_TAG, (short) 16);
+            byte[] state = Internals.sealArray(applet);
+            Util.arrayCopy(hex(c, "fp"), (short) 0, state, Seal.OFF_FP, (short) 32);
+            Util.arrayCopy(hex(c, "ct"), (short) 0, state, Seal.OFF_CT, (short) 64);
+            Util.arrayCopy(hex(c, "tag"), (short) 0, state, Seal.OFF_TAG, (short) 16);
 
             session = Vecs.open(card);
             Response r = Vecs.roundtrip(card, session, 0x22, 0, 0, hex(c, "accessHash"));

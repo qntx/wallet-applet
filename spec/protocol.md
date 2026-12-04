@@ -109,10 +109,10 @@ NXP JCOP 4 P71, J3R180 class):
 
 | API | Constants and methods | Use |
 | --- | --- | --- |
-| `javacard.framework` | `Applet`, `APDU`, `ISO7816`, `ISOException`, `Util`; `JCSystem.makeTransientByteArray(…, CLEAR_ON_DESELECT)`, `beginTransaction`, `commitTransaction`, `abortTransaction`, `getTransactionDepth` | Framework, transactions, transient memory |
+| `javacard.framework` | `Applet`, `APDU`, `ISO7816`, `ISOException`, `Util`; `JCSystem.makeTransientByteArray(…, CLEAR_ON_DESELECT)`, `makeTransientShortArray(…, CLEAR_ON_DESELECT)` (NDEF applet), `beginTransaction`, `commitTransaction`, `abortTransaction`, `getTransactionDepth` | Framework, transactions, transient memory |
 | `javacard.security.KeyBuilder` | `TYPE_EC_FP_PRIVATE`, `TYPE_EC_FP_PUBLIC`, `TYPE_EC_FP_PRIVATE_TRANSIENT_DESELECT` (all `LENGTH_EC_FP_256`); `TYPE_AES` and `TYPE_AES_TRANSIENT_DESELECT` (`LENGTH_AES_128`); `TYPE_RSA_PRIVATE` (`LENGTH_RSA_512`) | Key objects |
 | `javacard.security.KeyPair` | `ALG_EC_FP`, `genKeyPair` | Identity key, link key |
-| `javacard.security` key interfaces | `AESKey.setKey`, `AESKey.getKey`; `ECPrivateKey.setS`; `ECPublicKey.setW`, `ECPublicKey.getW`; the `ECKey` domain setters `setFieldFP`, `setA`, `setB`, `setG`, `setR`, `setK`; `Key.clearKey` (transient AES keys only) | Key material and domains |
+| `javacard.security` key interfaces | `AESKey.setKey`, `AESKey.getKey`; `ECPrivateKey.setS`; `ECPublicKey.setW`, `ECPublicKey.getW`; the `ECKey` domain setters `setFieldFP`, `setA`, `setB`, `setG`, `setR`, `setK`; `RSAPrivateKey.setModulus`, `RSAPrivateKey.setExponent`; `Key.clearKey` (transient AES keys only) | Key material and domains |
 | `javacard.security.Signature` | `ALG_ECDSA_SHA_256`: `sign`, `verify`, `signPreComputedHash`, `verifyPreComputedHash`; `ALG_AES_CMAC_128`: `sign`, `verify` | Identity signatures, ECDSA, CMAC |
 | `javacard.security.KeyAgreement` | `ALG_EC_SVDP_DH_PLAIN_XY`, `ALG_EC_PACE_GM` | Scalar multiplication, point addition |
 | `javacard.security.MessageDigest` | `ALG_SHA_256`, `ALG_SHA_512` | Hashing, HMAC-SHA512 |
@@ -492,10 +492,12 @@ successful `IMPORT` `P1 = 0x01` and teardown.
 
 **Paths.** `path = depth(1) ‖ u32(index₁) ‖ … ‖ u32(index_depth)`. A command whose last field is
 a path has a length that MUST equal the fixed part plus `1 + 4·depth`, where `depth` is the
-first byte of the path (else `6700`); `depth ∉ [1, 7]` returns `6A80`. The bound keeps every command within §16.6's 1500 ms on the
-baseline chip: a cold non-hardened secp256k1 level costs about 88 ms on card A, and
-`SIGN_BIP340` with a tweak measured 1 314 ms at depth 7 and 1 412 ms at depth 8 (worst of 10,
-cold), so 7 is the largest depth with at least 100 ms of margin. Every standard path fits
+first byte of the path (else `6700`); `depth ∉ [1, 6]` returns `6A80`. The bound keeps every
+command within §16.6's 1500 ms on the baseline chip with at least 150 ms of margin: a cold
+non-hardened secp256k1 level costs about 88 ms on card A, and `SIGN_BIP340` on the worst-case
+inputs of §16.6 (every level non-hardened, both parity negations taken) measured 1 355.6 ms at
+depth 7 and 1 267.6 ms at depth 6 (worst of 10, cold), so 6 is the largest depth with that
+margin. Every standard path fits
 (BIP-44/49/84/86 depth 5, BIP-48 depth 6, SLIP-10 ed25519 paths depth ≤ 5). For ed25519 every
 index MUST be hardened (else `6A80`).
 
@@ -519,10 +521,10 @@ check at that position). The command sections give the effects.
 | `CHANGE` | `LOADED` | `00 00` | 32 | required | — | — |
 | `ERASE` | `LOADED` | `00 00` | 0 | required | — | — |
 | `WAIT` | `LOADED` | `00 00` | 0 | — | — | — |
-| `PUBLIC_KEY` | `LOADED` | `P1 ∈ {00, 01}`, `P2 = 00` | `1 + 4d` | required | — | `d ∈ [1, 7]`; (ed25519) all indices hardened; every BIP-32 child valid |
-| `SIGN_ECDSA` | `LOADED` | `00 00` | `33 + 4d` | required | — | `d ∈ [1, 7]`; every child valid |
-| `SIGN_BIP340` | `LOADED` | `00 00` | `65 + 4d` | required | — | `d ∈ [1, 7]`; every child valid; `int(tweak) < n`; tweaked key ≠ 0 |
-| `SIGN_ED25519` begin | `LOADED` | `P1 ∈ {00, 01, 02}`, `P2 = 00` | `1 + 4d` | required | `edCounter ≠ 0xFFFFFFFF` | `d ∈ [1, 7]`; all indices hardened |
+| `PUBLIC_KEY` | `LOADED` | `P1 ∈ {00, 01}`, `P2 = 00` | `1 + 4d` | required | — | `d ∈ [1, 6]`; (ed25519) all indices hardened; every BIP-32 child valid |
+| `SIGN_ECDSA` | `LOADED` | `00 00` | `33 + 4d` | required | — | `d ∈ [1, 6]`; every child valid |
+| `SIGN_BIP340` | `LOADED` | `00 00` | `65 + 4d` | required | — | `d ∈ [1, 6]`; every child valid; `int(tweak) < n`; tweaked key ≠ 0 |
+| `SIGN_ED25519` begin | `LOADED` | `P1 ∈ {00, 01, 02}`, `P2 = 00` | `1 + 4d` | required | `edCounter ≠ 0xFFFFFFFF` | `d ∈ [1, 6]`; all indices hardened |
 | `SIGN_ED25519` update | `LOADED` | as above | 1–236 | required | active stream | — |
 | `SIGN_ED25519` finish | `LOADED` | as above | 1–236 | required | active stream | — |
 | `OFFER` | `BLANK`, `LOADED` | `00 00` | 0 | — | — | — |
@@ -1188,15 +1190,19 @@ random values followed by `clearKey`; the transient EC scalar slots by a fresh r
    compared in constant time with its source before the effect. The member block staged for
    T-INSTALL is compared the same way: count and IDs with the decrypted payload, padding with
    zero.
-6. Every signature is self-verified before output (§12): ECDSA with `verifyPreComputedHash` under
-   the leaf public key computed by public derivation (`K_par + IL·G`) for a non-hardened leaf, or
-   `k_leaf·G` for a hardened leaf; BIP-340 per BIP-340 `Verify` with `Q = P_even + t·G`; Ed25519 by
-   `S·G_W = R + k·A`. Self-verification detects faults in the computation of the signature from its
-   nonce and key — a wrong scalar, point, challenge or recombination. It does not detect a fault in
-   the nonce derivation: a signature over a public or repeated nonce verifies. Item 11 covers
-   nonces. For a hardened ECDSA leaf and for Ed25519 the verification key derives from the same
-   private value, so a fault that rewrote that value before signing is not detected by the card; the
-   host's verification against the public key it cached for that path rejects such a signature.
+6. Every signature is self-verified before output (§12), reading the signature from the response
+   buffer after its final copy, so a fault in the computation or in the copy of `r ‖ s`, `R_x ‖ s`
+   or `S` is refused: ECDSA with `verifyPreComputedHash` under the leaf public key computed by
+   public derivation (`K_par + IL·G`) for a non-hardened leaf, or `k_leaf·G` for a hardened leaf;
+   BIP-340 per BIP-340 `Verify` with `Q = P_even + t·G`, `s` read from the buffer and `s < n`;
+   Ed25519 by `S·G_W = R + k·A` with `S` read from the buffer and `S < ℓ`. The final comparison is
+   evaluated twice. Self-verification detects faults in the computation of the signature from its
+   nonce and key — a wrong scalar, point, challenge, recombination or copy. It does not detect a
+   fault in the nonce derivation: a signature over a public or repeated nonce verifies. Item 11
+   covers nonces. A signature that verifies under the key of another scalar (a consistently wrong
+   derivation) or over another message is not detected by the card; every nonce is fresh, so it
+   leaks nothing, and the host's verification under its persisted key over its own message
+   rejects it (`docs/threat-model.md` §9.1, class I).
 7. Secret products are computed on two additive shares re-drawn uniformly for every signature
    (`d = d₁ + d₂ mod n`, `a = a₁ + a₂ mod ℓ`) and recombined in this order:
    `s = ((k + e·d₁) mod n + e·d₂) mod n` and `S = ((r + k·a₁) mod ℓ + k·a₂) mod ℓ`. No intermediate
@@ -1249,9 +1255,22 @@ random values followed by `clearKey`; the transient EC scalar slots by a fresh r
     the stored `fp`, its reference outside transient memory, immediately before the effect: `CHANGE`
     compares the new seal's fingerprint before T-CHANGE, `EXPORT` `P1 = 0x01` recomputes the
     fingerprint of the staged payload seed before encrypting it; a mismatch returns `6F00`. Public
-    keys and signatures derived from an altered seed in the same session are not covered: they are
-    public values of a key no command persists, and every signature is still self-verified under the
-    public key it is output with (item 6).
+    keys and signatures derived from an altered seed, a zero node, the empty-seed master or a
+    stale or skipped cache entry in the same session are not covered: they are wrong but
+    secret-free outputs (class I of `docs/threat-model.md` §9.1); the host reads every account
+    node in two independent sessions and rejects a node of a seed-free tree, and every signature
+    is still self-verified under the key of the scalar that signed (item 6).
+13. Output assembly. Every array that holds a secret at any time — the session seed, the working
+    node, the HMAC area, the arithmetic and KDF scratch, the secret scratch, the node caches, the
+    Ed25519 scalars `a ‖ r` — is a field of one owner; the arrays a response is copied from — the
+    point scratch and the Ed25519 points `R ‖ A` — are fields of another owner and never hold a
+    secret (`docs/architecture.md` §5.1). A response byte is either written into the APDU buffer
+    by an engine, or copied from a public array, or one of three checked copies: the `PUBLIC_KEY`
+    chain code, compared in constant time after the copy with a second load of its source; the
+    signature bytes, verified from the buffer (item 6); the response record and `EXPORT`
+    `P1 = 0x01` ciphertext (item 10). Each public destination an engine writes a response value
+    into is cleared first, so a skipped write leaves zeros. This bounds a fault on an offset,
+    length or array reference of the assembly to public bytes or a refusal.
 
 ### 16.3 Secrets and wiping
 
@@ -1292,56 +1311,60 @@ use (§8.5). Each initialisation step of §4.3 MUST complete within
 1500 ms. Hosts MUST set the reader transceive timeout to at least 5000 ms.
 Measured on development card A (J3R180 hardware reporting JCOP build `J3R3510236310400`,
 contactless, host-side round trip including transport; ms, n). Path-dependent commands are
-measured at the maximum depth 7 (§9.2) on the slowest path — every level non-hardened where the
-scheme allows it — "cold" meaning the derivation cache does not hold the path's parent:
+measured at the maximum depth 6 (§9.2) on the slowest path — every level non-hardened where the
+scheme allows it, and for `SIGN_BIP340` also on the worst-case parity inputs, where both the
+negation of the leaf key and that of the tweaked key are taken (odd/odd; the inputs are listed in
+the record) — "cold" meaning the derivation cache does not hold the path's parent:
 
 | Command | median | max | n |
 | --- | --- | --- | --- |
-| `SELECT` | 42.5 | 92.7 | 20 |
-| `SELECT` after reset | 37.1 | 37.3 | 20 |
-| `GET_IDENTITY` | 31.6 | 31.6 | 1 |
-| initialisation step (max) | 61.8 | 137.5 | 7 |
-| `PERSONALIZE` | 610.4 | 610.4 | 1 |
-| `OPEN` | 391.1 | 391.6 | 20 |
-| `STATUS` | 48.2 | 48.4 | 20 |
-| `VERIFY` right | 231.7 | 232.0 | 20 |
-| `VERIFY` wrong | 95.3 | 95.5 | 20 |
-| `WAIT` | 984.8 | 985.1 | 20 |
-| `CHANGE` | 180.9 | 181.1 | 20 |
-| `CREATE` `P1 = 0` | 304.6 | 304.9 | 20 |
-| `CREATE` `P1 = 1` | 288.8 | 289.2 | 20 |
-| `ERASE` | 64.1 | 64.5 | 40 |
-| `PUBLIC_KEY` secp256k1, depth 7, cold | 736.4 | 737.1 | 10 |
-| `PUBLIC_KEY` secp256k1, depth 7, warm | 142.8 | 143.2 | 10 |
-| `PUBLIC_KEY` ed25519, depth 7, cold | 314.1 | 314.3 | 10 |
-| `PUBLIC_KEY` ed25519, depth 7, warm | 170.1 | 170.3 | 10 |
-| `SIGN_ECDSA`, depth 7, cold | 927.5 | 931.4 | 10 |
-| `SIGN_ECDSA`, depth 7, warm | 334.2 | 334.7 | 10 |
-| `SIGN_BIP340`, depth 7, cold | 1263.6 | 1264.9 | 10 |
-| `SIGN_BIP340` (tweak), depth 7, cold | 1325.8 | 1326.7 | 10 |
-| `SIGN_BIP340` (tweak), depth 7, warm | 733.5 | 733.7 | 10 |
-| `SIGN_ED25519` begin, depth 7, cold | 611.0 | 611.3 | 10 |
-| `SIGN_ED25519` update (236 B) | 61.6 | 62.1 | 880 |
-| `SIGN_ED25519` finish, depth 7, cold | 678.2 | 678.4 | 10 |
-| `OFFER` first | 232.4 | 232.4 | 1 |
-| `OFFER` valid | 178.4 | 178.9 | 20 |
-| `EXPORT` `P1 = 0x00` | 1134.2 | 1136.2 | 10 |
-| `EXPORT` `P1 = 0x01` | 113.4 | 113.7 | 10 |
-| `IMPORT` `P1 = 0x00` | 1169.0 | 1172.4 | 10 |
-| `IMPORT` `P1 = 0x01` | 345.4 | 348.2 | 10 |
+| `SELECT` | 43.8 | 93.9 | 20 |
+| `SELECT` after reset | 37.9 | 38.1 | 20 |
+| `GET_IDENTITY` | 32.6 | 32.6 | 1 |
+| initialisation step (max) | 63.1 | 155.0 | 7 |
+| `PERSONALIZE` | 605.8 | 605.8 | 1 |
+| `OPEN` | 393.1 | 394.9 | 20 |
+| `STATUS` | 49.2 | 49.5 | 20 |
+| `VERIFY` right | 233.1 | 234.7 | 20 |
+| `VERIFY` wrong | 96.5 | 96.7 | 20 |
+| `WAIT` | 986.5 | 986.7 | 20 |
+| `CHANGE` | 179.4 | 180.9 | 20 |
+| `CREATE` `P1 = 0` | 312.4 | 314.0 | 20 |
+| `CREATE` `P1 = 1` | 295.4 | 296.6 | 20 |
+| `ERASE` | 70.3 | 70.4 | 40 |
+| `PUBLIC_KEY` secp256k1, depth 6, cold | 653.9 | 654.3 | 10 |
+| `PUBLIC_KEY` secp256k1, depth 6, warm | 146.8 | 147.0 | 10 |
+| `PUBLIC_KEY` ed25519, depth 6, cold | 293.4 | 293.7 | 10 |
+| `PUBLIC_KEY` ed25519, depth 6, warm | 170.6 | 171.0 | 10 |
+| `SIGN_ECDSA`, depth 6, cold | 840.6 | 841.6 | 10 |
+| `SIGN_ECDSA`, depth 6, warm | 334.8 | 337.3 | 10 |
+| `SIGN_BIP340`, depth 6, cold | 1208.2 | 1208.9 | 10 |
+| `SIGN_BIP340` (tweak), depth 6, cold | 1249.1 | 1255.8 | 10 |
+| `SIGN_BIP340` (tweak), depth 6, warm | 749.0 | 749.5 | 10 |
+| `SIGN_BIP340` (odd/odd parity inputs), depth 6, cold | 1261.6 | 1267.7 | 10 |
+| `SIGN_ED25519` begin, depth 6, cold | 591.4 | 591.9 | 10 |
+| `SIGN_ED25519` update (236 B) | 62.8 | 63.1 | 880 |
+| `SIGN_ED25519` finish, depth 6, cold | 692.3 | 692.8 | 10 |
+| `OFFER` first | 233.9 | 233.9 | 1 |
+| `OFFER` valid | 179.8 | 180.2 | 20 |
+| `EXPORT` `P1 = 0x00` | 1136.5 | 1143.2 | 10 |
+| `EXPORT` `P1 = 0x01` | 114.9 | 115.0 | 10 |
+| `IMPORT` `P1 = 0x00` | 1203.0 | 1208.5 | 10 |
+| `IMPORT` `P1 = 0x01` | 352.4 | 354.8 | 10 |
 
-The slowest command is `SIGN_BIP340` with a tweak at depth 7, cold: 1 326.7 ms, a margin of 1.13× to
-the limit (an independent depth sweep in the same run, n = 10 per depth, measured 1 313.8 ms at
-depth 7; the previous run measured 1 411.6 ms at depth 8, which is why §9.2 bounds the depth at 7);
-`IMPORT` `P1 = 0x00` 1.28×; `WAIT` 1.5× (1.1× at the 1100 ms upper bound of §3 item 9). Each further
-non-hardened secp256k1 level costs about 88 ms cold. A command record costs about 47 ms (`STATUS`);
+The slowest command is `SIGN_BIP340` at depth 6, cold: 1 267.7 ms on the odd/odd inputs and
+1 268.2 ms in the independent depth sweep of the same run (depths 1–6, n = 10 per depth), a margin of
+1.18× to the limit; the depth-7 build of the same code measured 1 355.6 ms on the same inputs,
+which is why §9.2 bounds the depth at 6. `IMPORT` `P1 = 0x00` 1.24×; `WAIT` 1.52× (1.1× at the
+1100 ms upper bound of §3 item 9). Each further non-hardened secp256k1 level costs about 88 ms
+cold. A command record costs about 49 ms (`STATUS`);
 streaming a message of `m` bytes to `SIGN_ED25519` costs begin + ⌈m/236⌉ − 1 updates + finish — the
-1,232-byte message measured 1 530.0 ms cold on a standard Solana path (the streamed total is several
+1,232-byte message measured 1 552.7 ms cold on a standard Solana path (the streamed total is several
 commands, each within the bound). The NDEF applet's `SELECT` and `READ BINARY` are timed by the
-suite (NDEF rows in `timing.md`, worst 20.7 ms). `EXPORT`/`IMPORT` are timed against a member
+suite (NDEF rows in `timing.md`, worst 21.7 ms). `EXPORT`/`IMPORT` are timed against a member
 emulated by the host — the two-card flow on silicon is not run. `docs/architecture.md` §10 lists the
 real-card timing suite. The table is the run recorded in
-`realcard/5b341e69d4e222e9a048ded64a669ebdeac4e34774a9b89a4e2ed5db4f26aa53.txt`.
+`realcard/ba0fa1d59bcbb920fab9b7010e4209943eae190939a8141bc2c1742826b02baf.txt`.
 
 ### 16.7 Randomness
 

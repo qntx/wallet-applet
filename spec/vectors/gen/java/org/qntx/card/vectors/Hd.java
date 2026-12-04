@@ -134,8 +134,8 @@ final class Hd {
             throw new IllegalArgumentException("path must start with m/: " + path);
         }
         String[] parts = path.substring(2).split("/");
-        if (parts.length < 1 || parts.length > 7) {
-            throw new IllegalArgumentException("path depth must be in [1, 7]: " + path);
+        if (parts.length < 1 || parts.length > 6) {
+            throw new IllegalArgumentException("path depth must be in [1, 6]: " + path);
         }
         long[] out = new long[parts.length];
         for (int i = 0; i < parts.length; i++) {

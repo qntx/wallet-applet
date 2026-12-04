@@ -69,8 +69,8 @@ index 2c7ad1c..35d54d7 100644
      /** T-CHANGE (§4.3): fresh {@code wrapKey}, {@code ct} and {@code tag}. */
 @@ -382,7 +382,7 @@ final class Wallet {
          wrapKey.setKey(w, W_NEWKEY);
-         state.write(State.OFF_CT, w, W_CT, (short) 64);
-         state.write(State.OFF_TAG, w, W_TAG, (short) 16);
+         seal.write(Seal.OFF_CT, w, W_CT, (short) 64);
+         seal.write(Seal.OFF_TAG, w, W_TAG, (short) 16);
 -        JCSystem.commitTransaction();
 +        MemProbe.commit();
      }

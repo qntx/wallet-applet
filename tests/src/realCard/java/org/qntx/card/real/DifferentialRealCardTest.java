@@ -65,9 +65,16 @@ final class DifferentialRealCardTest {
         return Fixture.cmd(session(), ins, p1, 0, data);
     }
 
+    /** The bound of the extra-level draw: one to three levels, never beyond the §9.2 depth. */
+    private static int extraLevels(String family) {
+        int depth = family.split("/").length - 1;
+        return Math.min(3, Paths.MAX_DEPTH - depth);
+    }
+
     private static String randomSecpPath() {
-        StringBuilder p = new StringBuilder(SECP_FAMILIES[RND.nextInt(SECP_FAMILIES.length)]);
-        int extra = RND.nextInt(3);
+        String family = SECP_FAMILIES[RND.nextInt(SECP_FAMILIES.length)];
+        StringBuilder p = new StringBuilder(family);
+        int extra = RND.nextInt(extraLevels(family));
         for (int i = 0; i <= extra; i++) {
             long index = RND.nextInt(1 << 20);
             boolean hardened = RND.nextBoolean();
@@ -80,8 +87,9 @@ final class DifferentialRealCardTest {
     }
 
     private static String randomEdPath() {
-        StringBuilder p = new StringBuilder(ED_FAMILIES[RND.nextInt(ED_FAMILIES.length)]);
-        int extra = RND.nextInt(3);
+        String family = ED_FAMILIES[RND.nextInt(ED_FAMILIES.length)];
+        StringBuilder p = new StringBuilder(family);
+        int extra = RND.nextInt(extraLevels(family));
         for (int i = 0; i <= extra; i++) {
             p.append('/').append(RND.nextInt(1 << 20)).append('\'');
         }

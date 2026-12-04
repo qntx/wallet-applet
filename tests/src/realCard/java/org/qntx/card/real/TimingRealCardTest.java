@@ -11,6 +11,7 @@ import java.math.BigInteger;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -78,6 +79,20 @@ final class TimingRealCardTest {
     }
 
     private static final List<Row> ROWS = new ArrayList<>();
+    private static final Map<String, String> PARITY_INPUTS = new LinkedHashMap<>();
+
+    /** Records the searched input of an odd/odd BIP-340 row in timing.json/timing.md. */
+    private static void parityInput(String row, Bip340Parity.Input input) {
+        PARITY_INPUTS.put(
+                row,
+                input.path()
+                        + " tweak=0x"
+                        + HexFormat.of().formatHex(input.tweak())
+                        + " last="
+                        + input.last()
+                        + " t="
+                        + input.tweakValue());
+    }
 
     private static void sample(String name, long nanos) {
         for (Row r : ROWS) {
@@ -164,6 +179,8 @@ final class TimingRealCardTest {
                 Math.max(0, 32 - tb.length),
                 Math.min(32, tb.length));
         byte[] bip86wire = Vecs.hex(Vecs.secpTemplate("btc-bip86"), "wire");
+        Bip340Parity.Input maxOddOdd = Bip340Parity.oddOddInput(org.qntx.card.host.Paths.MAX_DEPTH);
+        parityInput("SIGN_BIP340 max-depth oddodd", maxOddOdd);
         // encode(A) for the ed25519 stream from the host derivation (§12.3) — never a card
         // PUBLIC_KEY, which would warm the derivation cache before the cold begin
         byte[] edLeaf =
@@ -214,6 +231,8 @@ final class TimingRealCardTest {
                 signBip340(s, "max-depth t0", new byte[32], SECP_MAX);
                 cold(s);
                 signBip340(s, "max-depth tweak", rndTweak, SECP_MAX);
+                cold(s);
+                signBip340(s, "max-depth oddodd", maxOddOdd.tweak(), maxOddOdd.wire());
                 cold(s);
                 signEd(s, 64, "max-depth cold", encodedA, ED_MAX);
             }
@@ -324,7 +343,7 @@ final class TimingRealCardTest {
 
     /**
      * Optional cold depth sweep for the §7 maximum-depth decision, enabled by {@code
-     * -PrealCardDepthSweep}: depths 5..MAX_DEPTH, n = 10, maxima reported with every other row.
+     * -PrealCardDepthSweep}: depths 1..MAX_DEPTH, n = 10, maxima reported with every other row.
      */
     @Test
     @Order(3)
@@ -342,9 +361,11 @@ final class TimingRealCardTest {
         byte[] tweak = new byte[32];
         tweak[31] = 1;
         Session s = Fixture.verified();
-        for (int depth = 5; depth <= org.qntx.card.host.Paths.MAX_DEPTH; depth++) {
+        for (int depth = 1; depth <= org.qntx.card.host.Paths.MAX_DEPTH; depth++) {
             byte[] secp = depthPath(depth, false);
             byte[] ed = depthPath(depth, true);
+            Bip340Parity.Input oddOdd = Bip340Parity.oddOddInput(depth);
+            parityInput("SIGN_BIP340 sweep oddodd d" + depth, oddOdd);
             for (int i = 0; i < 10; i++) {
                 cold(s);
                 publicKey(s, "sweep secp d" + depth, secp, 0);
@@ -352,6 +373,8 @@ final class TimingRealCardTest {
                 publicKey(s, "sweep ed d" + depth, ed, 1);
                 cold(s);
                 signEcdsa(s, "sweep d" + depth, secp);
+                cold(s);
+                signBip340(s, "sweep oddodd d" + depth, oddOdd.tweak(), oddOdd.wire());
                 cold(s);
                 signBip340(s, "sweep tweak d" + depth, tweak, secp);
                 cold(s);
@@ -584,6 +607,19 @@ final class TimingRealCardTest {
             j.put("p95Ms", r.p95());
             j.put("maxMs", r.max());
             json.put(r.name(), j);
+        }
+        if (!PARITY_INPUTS.isEmpty()) {
+            md.append("\nBIP-340 odd/odd inputs\n\n");
+            Map<String, Object> inputs = new LinkedHashMap<>();
+            for (Map.Entry<String, String> input : PARITY_INPUTS.entrySet()) {
+                md.append("- `")
+                        .append(input.getKey())
+                        .append("`: ")
+                        .append(input.getValue())
+                        .append('\n');
+                inputs.put(input.getKey(), input.getValue());
+            }
+            json.put("bip340OddOddInputs", inputs);
         }
         Files.writeString(
                 Fixture.out().resolve("timing.json"),

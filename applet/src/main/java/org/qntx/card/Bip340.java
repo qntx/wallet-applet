@@ -13,13 +13,14 @@ import javacard.security.MessageDigest;
  * product {@code e·d} recombined masked per §16.2 item 7, and the signature self-verified ({@code
  * s·G − e·Q = R}, §16.2 item 6) before output.
  *
- * <p>Scratch layout: {@code P[0..65)} {@code P}/{@code P_even}, then {@code R}; {@code P[65..130)}
- * {@code Q}, then the self-verify point {@code V}; {@code N[0..65)} the self-verify's {@code T =
- * c·Q}; {@code H[0..32)} {@code d}, then {@code mulMasked}'s {@code tmp}; {@code H[32..64)} {@code
- * k'}; {@code H[64..96)} {@code t_aux}, then {@code e}/{@code c}; {@code H[96..128)} {@code aux},
- * then share {@code s₁}; {@code H[128..160)} share {@code s₂}; {@code H[160..192)} {@code s}.
- * {@link Mem#W} belongs to {@link ModArith} throughout; every secret slot is wiped by {@link
- * Mem#wipeScratch} on every path.
+ * <p>Scratch layout: {@code pub.P[0..65)} {@code P}/{@code P_even}, then {@code R}; {@code
+ * pub.P[65..130)} {@code Q}, then the self-verify point {@code V}; {@code N[0..65)} the
+ * self-verify's {@code T = c'·Q} and {@code N[65..97)} the stashed message; {@code H[0..32)} {@code
+ * d}, then the recomputed {@code e'}/{@code c'}; {@code H[32..64)} {@code k'}; {@code H[64..96)}
+ * {@code t_aux}, then the signer's {@code e}; {@code H[96..128)} {@code aux}, then share {@code
+ * s₁}; {@code H[128..160)} share {@code s₂}; {@code H[160..192)} {@code s}. {@link Mem#W} belongs
+ * to {@link ModArith} throughout; every secret slot is wiped by {@link Mem#wipeScratch} on every
+ * path.
  */
 final class Bip340 {
     private final Mem mem;
@@ -43,7 +44,7 @@ final class Bip340 {
      */
     short sign(byte[] buf, short dataOff) {
         byte[] h = mem.H;
-        byte[] p = mem.P;
+        byte[] p = mem.pub.P;
         byte[] n = mem.N;
         short tweakOff = (short) (dataOff + 32);
         derivation.derive(buf, Derivation.CURVE_SECP, (short) (dataOff + 64));
@@ -95,7 +96,7 @@ final class Bip340 {
         mem.sha256.update(p, (short) 66, (short) 32);
         mem.sha256.doFinal(buf, dataOff, (short) 32, h, (short) 32);
         // run 2 loads every input itself. N[0..96) is dead between the d₀ copy and the
-        // self-verify's T = c·Q; P[0..32) is dead between Q and R, so the public-input hash
+        // self-verify's T = c·Q; pub.P[0..32) is dead between Q and R, so the public-input hash
         // can use it without another scratch array.
         tagged(Const.TAG_AUX);
         mem.sha256.doFinal(h, (short) 96, (short) 32, n, (short) 0);
@@ -148,15 +149,27 @@ final class Bip340 {
                 (short) 128,
                 (short) 160,
                 (short) 0);
-        // self-verify (§16.2 item 6): V = s·G − e·Q must equal R, even y — checked twice
-        modArith.negate(ModArith.MOD_N, h, (short) 64); // c = n − e; e ∈ [1, n−1]
-        secp.mul(h, (short) 64, p, (short) 65, n, (short) 0);
-        secp.wipeScalar();
-        secp.mulAdd(h, (short) 160, n, (short) 0, p, (short) 65);
-        if (verifyPoint(p) != Const.CHECK_OK) {
+        // self-verify (§16.2 item 6): the response copies overwrite the message (dataOff is
+        // inside the output area), so stash it first; then recompute the challenge from the
+        // output R_x, x(Q) and the stashed message instead of trusting the signer's e.
+        Util.arrayCopy(buf, dataOff, n, (short) 65, (short) 32);
+        Util.arrayCopy(p, (short) 1, buf, (short) 0, (short) 32);
+        Util.arrayCopy(h, (short) 160, buf, (short) 32, (short) 32);
+        tagged(Const.TAG_CHALLENGE);
+        mem.sha256.update(buf, (short) 0, (short) 32);
+        mem.sha256.update(p, (short) 66, (short) 32);
+        mem.sha256.doFinal(n, (short) 65, (short) 32, h, (short) 0);
+        if (modArith.reduce(ModArith.MOD_N, h, (short) 0) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        if (verifyPoint(p) != Const.CHECK_OK) {
+        modArith.negate(ModArith.MOD_N, h, (short) 0); // c' = n − e'; e' ∈ [1, n−1]
+        secp.mul(h, (short) 0, p, (short) 65, n, (short) 0);
+        secp.wipeScalar();
+        secp.mulAdd(buf, (short) 32, n, (short) 0, p, (short) 65);
+        if (verifyPoint(p, buf) != Const.CHECK_OK) {
+            ISOException.throwIt(Const.SW_FAULT);
+        }
+        if (verifyPoint(p, buf) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         // the guarded check, evaluated twice, immediately before the output (§16.2 item 4);
@@ -167,8 +180,6 @@ final class Bip340 {
         if (session.verifiedShadow() != Const.VERIFIED_YES) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        Util.arrayCopy(p, (short) 1, buf, (short) 0, (short) 32);
-        Util.arrayCopy(h, (short) 160, buf, (short) 32, (short) 32);
         return (short) 64;
     }
 
@@ -181,12 +192,14 @@ final class Bip340 {
     }
 
     /**
-     * The self-verify check {@code x(V) = x(R)} (constant time) and {@code y(V)} even; {@code V} at
-     * {@code p[65..130)}, {@code R} at {@code p[0..65)}. Coded result.
+     * The output self-verify check of §16.2 item 6: {@code s < n}, {@code x(V)} equals the
+     * response-buffer {@code R_x} (constant time), and {@code y(V)} is even; {@code V} at {@code
+     * p[65..130)}. Coded result.
      */
-    private short verifyPoint(byte[] p) {
+    private short verifyPoint(byte[] p, byte[] buf) {
         short r = Const.CHECK_FAIL;
-        if (Bytes.equal(p, (short) 66, p, (short) 1, (short) 32) == Const.CHECK_OK
+        if (modArith.below(ModArith.MOD_N, buf, (short) 32) == Const.CHECK_OK
+                && Bytes.equal(p, (short) 66, buf, (short) 0, (short) 32) == Const.CHECK_OK
                 && (p[129] & 1) == 0) {
             r = Const.CHECK_OK;
         }

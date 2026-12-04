@@ -185,7 +185,7 @@ PATH_SOLANA = "04" + "8000002c" + "800001f5" + "80000000" + "80000000"  # m/44'/
 PATH_SOLANA_SOFT = "04" + "8000002c" + "800001f5" + "80000000" + "00000000"  # m/44'/501'/0'/0
 PATH_BIP84_ACCOUNT = "03" + "80000054" + "80000000" + "80000000"  # m/84'/0'/0'
 PATH_BIP86 = "05" + "80000056" + "80000000" + "80000000" + "00000000" + "00000000"  # m/86'/0'/0'/0/0
-DEPTH_EIGHT = "08" + "80000000" * 8
+DEPTH_SEVEN = "07" + "80000000" * 7
 # secp256k1 group order n and the largest 32-byte value, both rejected as tweaks (§12.2)
 ORDER_N = "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141"
 MAX_32 = "ff" * 32
@@ -476,7 +476,7 @@ COMMANDS = [
             case("length-long", "LOADED", "verified", "300000" + PATH_EVM + "00", True, "6700"),
             case("unverified", "LOADED", "open", "300000" + PATH_EVM, True, "6982"),
             case("depth-zero", "LOADED", "verified", "30000000", True, "6a80"),
-            case("depth-eight", "LOADED", "verified", "30000008" + "80000000" * 8, True, "6a80"),
+            case("depth-seven", "LOADED", "verified", "300000" + DEPTH_SEVEN, True, "6a80"),
             case("ed25519-depth-zero", "LOADED", "verified", "30010000", True, "6a80"),
             case("ed25519-not-hardened", "LOADED", "verified", "300100" + PATH_SOLANA_SOFT, True, "6a80"),
             case("success-secp256k1", "LOADED", "verified", "300000" + PATH_EVM, True, "9000", "{pk.secp.evm}"),
@@ -498,7 +498,7 @@ COMMANDS = [
             case("length-long", "LOADED", "verified", "310000{digest}" + PATH_EVM + "00", True, "6700"),
             case("unverified", "LOADED", "open", "310000{digest}" + PATH_EVM, True, "6982"),
             case("depth-zero", "LOADED", "verified", "310000{digest}00", True, "6a80"),
-            case("depth-eight", "LOADED", "verified", "310000{digest}" + DEPTH_EIGHT, True, "6a80"),
+            case("depth-seven", "LOADED", "verified", "310000{digest}" + DEPTH_SEVEN, True, "6a80"),
             # a non-hardened leaf (public derivation check) and a hardened leaf (k·G check)
             case("success-evm", "LOADED", "verified", "310000{digest}" + PATH_EVM, True, "9000", "{sig.ecdsa.evm}"),
             case("success-hardened-leaf", "LOADED", "verified", "310000{digest}" + PATH_BIP84_ACCOUNT, True, "9000", "{sig.ecdsa.bip84Account}"),
@@ -519,7 +519,7 @@ COMMANDS = [
             case("unverified", "LOADED", "open", "320000{message}{tweak.bip86}" + PATH_BIP86, True, "6982"),
             # path before tweak: the tweak is also invalid here
             case("depth-zero", "LOADED", "verified", "320000{message}" + ORDER_N + "00", True, "6a80"),
-            case("depth-eight", "LOADED", "verified", "320000{message}{tweak.bip86}" + DEPTH_EIGHT, True, "6a80"),
+            case("depth-seven", "LOADED", "verified", "320000{message}{tweak.bip86}" + DEPTH_SEVEN, True, "6a80"),
             case("tweak-n", "LOADED", "verified", "320000{message}" + ORDER_N + PATH_BIP86, True, "6a80"),
             case("tweak-max", "LOADED", "verified", "320000{message}" + MAX_32 + PATH_BIP86, True, "6a80"),
             case("tweaked-key-zero", "LOADED", "verified", "320000{message}{tweak.zeroKey}" + PATH_BIP86, True, "6a80"),
@@ -546,7 +546,7 @@ COMMANDS = [
             case("update-no-stream", "LOADED", "verified", "330100aa", True, "6985"),
             case("finish-no-stream", "LOADED", "verified", "330200aa", True, "6985"),
             case("begin-depth-zero", "LOADED", "verified", "33000000", True, "6a80"),
-            case("begin-depth-eight", "LOADED", "verified", "330000" + DEPTH_EIGHT, True, "6a80"),
+            case("begin-depth-seven", "LOADED", "verified", "330000" + DEPTH_SEVEN, True, "6a80"),
             case("begin-not-hardened", "LOADED", "verified", "330000" + PATH_SOLANA_SOFT, True, "6a80"),
             case("begin-success", "LOADED", "verified", "330000" + PATH_SOLANA, True, "9000", "{wei.any}"),
             case("update-success", "LOADED", "streaming", "330100" + "00112233", True, "9000", ""),

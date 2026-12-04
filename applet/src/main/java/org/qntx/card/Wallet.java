@@ -36,12 +36,15 @@ final class Wallet {
     private static final short W_FP = 192;
     private static final short W_TAG2 = 224;
 
-    /** {@link Mem#P} layout: stored tag/fingerprint staging and {@code ID(A)} for CREATE. */
+    /**
+     * Public {@link Pub#P} stored-tag staging and {@code ID(A)} slots; secret fingerprints use
+     * {@link Mem#S}.
+     */
     private static final short P_STAG = 0;
 
     private static final short P_SFP = 16;
 
-    /** VERIFY's second fingerprint output ({@code P[48..80)}), disjoint from the stored-fp read. */
+    /** VERIFY's second fingerprint output ({@code S[48..80)}), disjoint from the stored-fp read. */
     private static final short P_FP2 = 48;
 
     private static final short P_IDA = 113;
@@ -65,6 +68,7 @@ final class Wallet {
 
     private final Mem mem;
     private final State state;
+    final Seal seal;
     private final Session session;
     private final Identity identity;
     private final Derivation derivation;
@@ -93,6 +97,7 @@ final class Wallet {
             ECPrivateKey linkPrivate) {
         this.mem = mem;
         this.state = state;
+        seal = new Seal();
         this.session = session;
         this.identity = identity;
         this.derivation = derivation;
@@ -154,7 +159,7 @@ final class Wallet {
      */
     short create(byte[] buf, byte p1, short dataOff, short dataLen) {
         byte[] w = mem.W;
-        byte[] p = mem.P;
+        byte[] p = mem.pub.P;
         short base = (short) (p1 == 0 ? 64 : 96);
         short m = (short) ((short) (dataLen - base) / 16);
         identity.id(p, P_IDA);
@@ -328,7 +333,7 @@ final class Wallet {
             Bytes.wipe(mem.seed, (short) 0, (short) mem.seed.length);
             ISOException.throwIt(Const.SW_FAULT);
         }
-        if (seedFingerprint(mem.seed, (short) 0, mem.P, P_FP2, (byte) 0x5A) != Const.CHECK_OK) {
+        if (seedFingerprint(mem.seed, (short) 0, mem.S, P_FP2, (byte) 0x5A) != Const.CHECK_OK) {
             Bytes.wipe(mem.seed, (short) 0, (short) mem.seed.length);
             ISOException.throwIt(Const.SW_FAULT);
         }
@@ -417,11 +422,11 @@ final class Wallet {
         byte[] w = mem.W;
         JCSystem.beginTransaction();
         wrapKey.setKey(w, W_NEWKEY);
-        state.write(State.OFF_CT, w, W_CT, (short) 64);
-        state.write(State.OFF_TAG, w, W_TAG, (short) 16);
-        state.write(State.OFF_FP, w, W_FP, Const.HASH_LEN);
-        state.setCoded(State.OFF_ORIGIN, origin);
-        state.write(State.OFF_MEMBERS, members, (short) 0, (short) 49);
+        seal.write(Seal.OFF_CT, w, W_CT, (short) 64);
+        seal.write(Seal.OFF_TAG, w, W_TAG, (short) 16);
+        seal.write(Seal.OFF_FP, w, W_FP, Const.HASH_LEN);
+        seal.setCoded(Seal.OFF_ORIGIN, origin);
+        seal.write(Seal.OFF_MEMBERS, members, (short) 0, (short) 49);
         state.writeFails((short) 0);
         linkPrivate.setS(w, W_T, Const.HASH_LEN);
         state.setCoded(State.OFF_OFFER, Const.OFFER_NONE);
@@ -448,16 +453,16 @@ final class Wallet {
         byte[] w = mem.W;
         JCSystem.beginTransaction();
         wrapKey.setKey(w, W_NEWKEY);
-        state.write(State.OFF_CT, w, W_CT, (short) 64);
-        state.write(State.OFF_TAG, w, W_TAG, (short) 16);
+        seal.write(Seal.OFF_CT, w, W_CT, (short) 64);
+        seal.write(Seal.OFF_TAG, w, W_TAG, (short) 16);
         JCSystem.commitTransaction();
     }
 
     /**
      * T-ERASE (§4.3): {@code life ← BLANK}; {@code wrapKey} overwritten with fresh random drawn
-     * before the transaction opens; {@code ct}, {@code tag}, {@code fp}, {@code origin} and {@code
-     * members} cleared (offsets 6–8 and 14–175; {@code edCounter} and {@code cert} survive); {@code
-     * fails ← 0}; {@code offer ← NONE}.
+     * before the transaction opens; the seal's {@code ct}, {@code tag}, {@code fp}, {@code origin}
+     * and {@code members} cleared ({@code edCounter} and {@code cert} survive); {@code fails ← 0};
+     * {@code offer ← NONE}.
      */
     private void tErase() {
         byte[] w = mem.W;
@@ -466,8 +471,8 @@ final class Wallet {
         JCSystem.beginTransaction();
         state.setLife(Const.LIFE_BLANK);
         wrapKey.setKey(w, W_NEWKEY);
-        state.clear(State.OFF_ORIGIN, (short) 2);
-        state.clear(State.OFF_MEMBERS, (short) (State.OFF_TAG + 16 - State.OFF_MEMBERS));
+        seal.clear(Seal.OFF_ORIGIN, (short) 2);
+        seal.clear(Seal.OFF_MEMBERS, (short) (Seal.OFF_TAG + 16 - Seal.OFF_MEMBERS));
         state.writeFails((short) 0);
         linkPrivate.setS(w, W_T, Const.HASH_LEN);
         state.setCoded(State.OFF_OFFER, Const.OFFER_NONE);
@@ -519,12 +524,12 @@ final class Wallet {
                 mem, mem.verifyMac, wrapKey, Const.LABEL_WRAP, w, W_H, Const.HASH_LEN, w, W_KEYS);
         mem.kEnc.setKey(w, W_KEYS);
         mem.kMac.setKey(w, (short) (W_KEYS + 16));
-        state.read(State.OFF_CT, w, W_CT, (short) 64);
+        seal.read(Seal.OFF_CT, w, W_CT, (short) 64);
         Util.arrayFillNonAtomic(w, tagOff, (short) 16, fill);
         mem.verifyMac.init(mem.kMac, Signature.MODE_SIGN);
         mem.verifyMac.sign(w, W_CT, (short) 64, w, tagOff);
-        state.read(State.OFF_TAG, mem.P, P_STAG, (short) 16);
-        return Bytes.equal(w, tagOff, mem.P, P_STAG, (short) 16);
+        seal.read(Seal.OFF_TAG, mem.pub.P, P_STAG, (short) 16);
+        return Bytes.equal(w, tagOff, mem.pub.P, P_STAG, (short) 16);
     }
 
     /** VERIFY step 9–10: {@code f₁ = fb + 1} — {@code f₁ = L} erases, else {@code 63Cx}. */
@@ -548,8 +553,8 @@ final class Wallet {
     short seedFingerprint(byte[] seed, short sOff, byte[] out, short outOff, byte fill) {
         Util.arrayFillNonAtomic(out, outOff, Const.HASH_LEN, fill);
         fpHash(seed, sOff, out, outOff);
-        state.read(State.OFF_FP, mem.P, P_SFP, Const.HASH_LEN);
-        return Bytes.equal(out, outOff, mem.P, P_SFP, Const.HASH_LEN);
+        seal.read(Seal.OFF_FP, mem.S, P_SFP, Const.HASH_LEN);
+        return Bytes.equal(out, outOff, mem.S, P_SFP, Const.HASH_LEN);
     }
 
     /**
@@ -557,8 +562,8 @@ final class Wallet {
      * already computed (CHANGE's new seal, whose {@code fpHash} ran inside {@link #wrap}).
      */
     short storedFingerprint(byte[] fp, short off) {
-        state.read(State.OFF_FP, mem.P, P_SFP, Const.HASH_LEN);
-        return Bytes.equal(fp, off, mem.P, P_SFP, Const.HASH_LEN);
+        seal.read(Seal.OFF_FP, mem.S, P_SFP, Const.HASH_LEN);
+        return Bytes.equal(fp, off, mem.S, P_SFP, Const.HASH_LEN);
     }
 
     /**
@@ -611,14 +616,14 @@ final class Wallet {
      * {@code VERIFY} engines — independent of the storage engines that produced it — re-derive the
      * keys from the staged access hash and the new wrap key, recompute the tag, decrypt the
      * ciphertext and re-hash the fingerprint, each into its own pre-filled buffer ({@code
-     * H[64..176)}, {@code P[0..32)}, free in all three callers once the members block is staged in
+     * H[64..176)}, {@code S[0..32)}, free in all three callers once the members block is staged in
      * {@code H[0..49)}) and compared with what {@link #wrap} produced and with the seed it wrapped.
      * The seed is not a parameter: §16.2 item 10 requires this check to load it independently of
      * {@link #wrap}, so one substituted reference makes the operands differ.
      */
     private void wrapCheck() {
         Util.arrayFillNonAtomic(mem.H, H_CHK_SEED, (short) 112, (byte) 0xA5);
-        Util.arrayFillNonAtomic(mem.P, P_CHK_FP, Const.HASH_LEN, (byte) 0x5A);
+        Util.arrayFillNonAtomic(mem.S, P_CHK_FP, Const.HASH_LEN, (byte) 0x5A);
         mem.kMac.setKey(mem.W, W_NEWKEY);
         Kdf.kdf108(
                 mem,
@@ -645,12 +650,12 @@ final class Wallet {
         if (Bytes.equal(mem.H, H_CHK_SEED, mem.seed, (short) 0, (short) 64) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
-        fpHash(mem.H, H_CHK_SEED, mem.P, P_CHK_FP);
-        if (Bytes.equal(mem.P, P_CHK_FP, mem.W, W_FP, Const.HASH_LEN) != Const.CHECK_OK) {
+        fpHash(mem.H, H_CHK_SEED, mem.S, P_CHK_FP);
+        if (Bytes.equal(mem.S, P_CHK_FP, mem.W, W_FP, Const.HASH_LEN) != Const.CHECK_OK) {
             ISOException.throwIt(Const.SW_FAULT);
         }
         Bytes.wipe(mem.H, H_CHK_SEED, (short) 112);
-        Bytes.wipe(mem.P, P_CHK_FP, Const.HASH_LEN);
+        Bytes.wipe(mem.S, P_CHK_FP, Const.HASH_LEN);
     }
 
     /**
@@ -723,11 +728,11 @@ final class Wallet {
      * detected fault.
      */
     private short walletInfo(byte[] buf) {
-        byte[] p = mem.P;
+        byte[] p = mem.pub.P;
         derivation.masterPublicKey(buf, (short) 0);
-        short o = state.origin();
+        short o = seal.origin();
         buf[Const.COMPRESSED_LEN] = o == Const.ORIGIN_GENERATED ? (byte) 0x01 : (byte) 0x02;
-        state.read(State.OFF_MEMBERS, p, (short) 0, (short) 49);
+        seal.read(Seal.OFF_MEMBERS, p, (short) 0, (short) 49);
         short c = (short) (p[0] & 0xFF);
         if (c < 1 || c > 3) {
             ISOException.throwIt(Const.SW_FAULT);

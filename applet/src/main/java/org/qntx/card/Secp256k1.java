@@ -88,7 +88,7 @@ final class Secp256k1 {
     };
 
     /**
-     * {@link Mem#P} offsets of the {@link #onCurve} operands (all of {@link Mem#W} is ModArith's).
+     * {@link Pub#P} offsets of the {@link #onCurve} operands (all of {@link Mem#W} is ModArith's).
      */
     private static final short P_Y2 = 0;
 
@@ -249,7 +249,7 @@ final class Secp256k1 {
         if (compare(in, (short) (iOff + 1), P, (short) 0) >= 0) {
             return Const.CHECK_FAIL;
         }
-        byte[] p = mem.P;
+        byte[] p = mem.pub.P;
         modArith.mul(ModArith.MOD_P, in, (short) (iOff + 1), in, (short) (iOff + 1), p, P_X2);
         modArith.mul(ModArith.MOD_P, p, P_X2, in, (short) (iOff + 1), p, P_RHS);
         modArith.addMod(ModArith.MOD_P, p, P_RHS, B32, (short) 0, p, P_Y2); // P_Y2 = z
@@ -309,7 +309,7 @@ final class Secp256k1 {
                 || compare(point, (short) (off + 33), P, (short) 0) >= 0) {
             return Const.CHECK_FAIL;
         }
-        byte[] p = mem.P;
+        byte[] p = mem.pub.P;
         modArith.square(ModArith.MOD_P, point, (short) (off + 33), p, P_Y2);
         modArith.mul(ModArith.MOD_P, point, (short) (off + 1), point, (short) (off + 1), p, P_X2);
         modArith.mul(ModArith.MOD_P, p, P_X2, point, (short) (off + 1), p, P_RHS);

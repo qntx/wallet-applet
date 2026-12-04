@@ -29,7 +29,13 @@ class SecureRandomNullProvider extends SecureRandom {
             {
                 // unseeded every card would draw the same stream: identical identities,
                 // identical link keys. Real cards differ, so seed like RandomDataImpl.
-                engine.addSeedMaterial(new SecureRandom().generateSeed(8));
+                // qntx: a test that needs reproducible card identities (ordinal fault arming
+                // over data-dependent arithmetic) sets qntx.sim.keygenSeed in its own JVM
+                String fixed = System.getProperty("qntx.sim.keygenSeed");
+                engine.addSeedMaterial(
+                        fixed != null
+                                ? fixed.getBytes(java.nio.charset.StandardCharsets.UTF_8)
+                                : new SecureRandom().generateSeed(8));
             }
             @Override
             protected void engineSetSeed(byte[] arg) {

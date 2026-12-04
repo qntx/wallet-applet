@@ -10,7 +10,7 @@ package org.qntx.card.host;
  */
 public final class Paths {
     /** Maximum derivation depth of spec/protocol.md §9.2. */
-    public static final int MAX_DEPTH = 7;
+    public static final int MAX_DEPTH = 6;
 
     static final long HARDENED = 0x80000000L;
 

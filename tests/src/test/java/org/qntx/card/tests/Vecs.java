@@ -8,6 +8,7 @@ import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
@@ -30,6 +31,63 @@ import org.qntx.card.sim.Card;
 public final class Vecs {
     public static final SecureRandom RND = new SecureRandom();
     private static final Path DIR = Path.of(System.getProperty("qntx.vectors", "spec/vectors"));
+    private static final List<byte[]> ROUNDTRIP_PLAINTEXTS = new ArrayList<>();
+    private static final List<CapturedCommand> ROUNDTRIP_COMMANDS = new ArrayList<>();
+    private static final List<CapturedExchange> ROUNDTRIP_EXCHANGES = new ArrayList<>();
+    private static boolean captureRoundtrips;
+
+    /** One inner command plaintext header and data sent while the sweep capture is active. */
+    public record CapturedCommand(int ins, int p1, int p2, byte[] data) {}
+
+    /** One captured command and its unwrapped inner response plaintext ({@code body ‖ sw}). */
+    public record CapturedExchange(int commandIndex, CapturedCommand command, byte[] plaintext) {}
+
+    /** Starts or stops the sweep's inner-command and response capture; starting clears it. */
+    public static void captureRoundtrips(boolean capture) {
+        if (capture) {
+            ROUNDTRIP_PLAINTEXTS.clear();
+            ROUNDTRIP_COMMANDS.clear();
+            ROUNDTRIP_EXCHANGES.clear();
+        }
+        captureRoundtrips = capture;
+    }
+
+    /** Records an inner command sent outside {@link #roundtrip}. */
+    public static void captureCommand(int ins, int p1, int p2, byte[] data) {
+        if (captureRoundtrips) {
+            ROUNDTRIP_COMMANDS.add(new CapturedCommand(ins, p1, p2, data.clone()));
+        }
+    }
+
+    /** Records a constructed plaintext for a sweep predicate self-check. */
+    public static void capturePlaintext(byte[] plaintext) {
+        if (captureRoundtrips) {
+            ROUNDTRIP_PLAINTEXTS.add(plaintext.clone());
+        }
+    }
+
+    /** Copies of the inner response plaintexts captured since capture started. */
+    public static List<byte[]> roundtripPlaintexts() {
+        return new ArrayList<>(ROUNDTRIP_PLAINTEXTS);
+    }
+
+    /** Copies of the inner commands captured since capture started. */
+    public static List<CapturedCommand> roundtripCommands() {
+        return new ArrayList<>(ROUNDTRIP_COMMANDS);
+    }
+
+    /** Copies of the command/response exchanges captured since capture started. */
+    public static List<CapturedExchange> roundtripExchanges() {
+        return new ArrayList<>(ROUNDTRIP_EXCHANGES);
+    }
+
+    /** Records a constructed exchange for a sweep predicate self-check. */
+    public static void captureExchange(
+            int commandIndex, CapturedCommand command, byte[] plaintext) {
+        if (captureRoundtrips) {
+            ROUNDTRIP_EXCHANGES.add(new CapturedExchange(commandIndex, command, plaintext.clone()));
+        }
+    }
 
     private Vecs() {}
 
@@ -185,11 +243,38 @@ public final class Vecs {
         return Open.response(req.secret(), req.apdu(), rapdu, List.of(caPublic()));
     }
 
+    private static byte[] plaintext(Response response) {
+        byte[] plaintext = Arrays.copyOf(response.data(), response.data().length + 2);
+        plaintext[plaintext.length - 2] = (byte) (response.sw() >>> 8);
+        plaintext[plaintext.length - 1] = (byte) response.sw();
+        return plaintext;
+    }
+
+    /** Unwraps one response record, capturing its inner plaintext while the sweep capture is on. */
+    public static Response unwrap(Session session, byte[] rapdu) throws Exception {
+        Response response = session.unwrap(rapdu);
+        if (captureRoundtrips) {
+            ROUNDTRIP_PLAINTEXTS.add(plaintext(response));
+        }
+        return response;
+    }
+
     /** A command record round trip: returns the inner {@link Response}. */
     public static Response roundtrip(
             Card card, Session session, int ins, int p1, int p2, byte[] data) throws Exception {
-        byte[] rapdu = card.transmit(session.wrap(ins, p1, p2, data));
-        return session.unwrap(rapdu);
+        byte[] apdu = session.wrap(ins, p1, p2, data);
+        captureCommand(ins, p1, p2, data);
+        int commandIndex = ROUNDTRIP_COMMANDS.size() - 1;
+        byte[] rapdu = card.transmit(apdu);
+        Response response = unwrap(session, rapdu);
+        if (captureRoundtrips) {
+            ROUNDTRIP_EXCHANGES.add(
+                    new CapturedExchange(
+                            commandIndex,
+                            new CapturedCommand(ins, p1, p2, data.clone()),
+                            plaintext(response)));
+        }
+        return response;
     }
 
     /** The fixed access hash the LOADED test card was created with (access.json valid[0]). */

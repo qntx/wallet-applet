@@ -34,6 +34,13 @@ jobs:
         with:
           validate-wrappers: true
           cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - name: Resolve build logic
+        # R5-07: a transient repository error must not fail a required check; the
+        # configuration phase (buildSrc, plugins) is retried before the real step runs
+        run: |
+          ./gradlew help -q && exit 0
+          for i in 1 2; do sleep 30; ./gradlew help -q --refresh-dependencies && exit 0; done
+          exit 1
       - name: Spotless
         run: ./gradlew spotlessCheck
 
@@ -56,6 +63,14 @@ jobs:
         with:
           validate-wrappers: true
           cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - name: Resolve dependencies
+        # R5-07: a transient repository error must not fail a required check; buildSrc, the
+        # plugins and every compile classpath are resolved (retried, refreshing the cached
+        # "not found") before the real step runs
+        run: |
+          ./gradlew :tests:testClasses -q && exit 0
+          for i in 1 2; do sleep 30; ./gradlew :tests:testClasses -q --refresh-dependencies && exit 0; done
+          exit 1
       - name: Build and test
         run: ./gradlew build --no-build-cache
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -127,28 +142,30 @@ jobs:
         with:
           validate-wrappers: true
           cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - name: Resolve build logic
+        # R5-07: a transient repository error must not fail a required check; the
+        # configuration phase (buildSrc, plugins) is retried before the real step runs
+        run: |
+          ./gradlew help -q && exit 0
+          for i in 1 2; do sleep 30; ./gradlew help -q --refresh-dependencies && exit 0; done
+          exit 1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.4.5"
       - name: Both generators agree
         run: spec/vectors/gen/check.sh
 
-  # the single-fault sweep (GateSweepTest + GateSweep4Test) is single-forked and
-  # hours in total — too long for the build job; it runs here in eight job shards
-  # per platform key semantics (copy, read), hashed by (scenario, site, occurrence,
-  # mode) so every shard gets an even share of attempts. Branch, invoke and
-  # forced-return attempts run in full; data, store, arithmetic, argument, handle
-  # and skip2 attempts at a deterministic half (qntx.sweepSample=1/2 — the full
-  # plan is the local run recorded with each release). The woven fault tests and
-  # release-predicate self-checks stay in `build` via the faultGates task
-  sweep:
+
+  # repository hand mutants: one temporary copy per mutant, never the checkout itself.
+  # eight shards keep the fast killer-class mode inside the job timeout while preserving
+  # the one-mutant-at-a-time isolation of tools/mutants/run.py
+  hand-mutants:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        semantics: [copy, read]
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -162,10 +179,71 @@ jobs:
         with:
           validate-wrappers: true
           cache-read-only: ${{ github.event_name == 'pull_request' }}
-      - name: Gate sweep ${{ matrix.semantics }} shard ${{ matrix.shard }}/8
+      - name: Resolve dependencies
+        # R5-07: a transient repository error must not fail a required check; buildSrc, the
+        # plugins and every compile classpath are resolved (retried, refreshing the cached
+        # "not found") before the real step runs
+        run: |
+          ./gradlew :tests:testClasses -q && exit 0
+          for i in 1 2; do sleep 30; ./gradlew :tests:testClasses -q --refresh-dependencies && exit 0; done
+          exit 1
+      - name: Hand mutants shard ${{ matrix.shard }}/8
+        run: |
+          mkdir -p build/mutants/ci
+          awk 'FNR == 1 && NR != 1 { next } { print }' \
+            tests/mutants/review5.tsv tests/mutants/harden5.tsv > build/mutants/all.tsv
+          tools/mutants/run.sh build/mutants/all.tsv \
+            --mode fast --out build/mutants/ci --jobs 2 \
+            --shard ${{ matrix.shard }}/8
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: hand-mutants-${{ matrix.shard }}
+          path: build/mutants/ci/
+          if-no-files-found: warn
+          retention-days: 14
+
+  # the single-fault sweep (GateSweepTest + GateSweep4Test) is single-forked and
+  # hours in total — too long for the build job; it runs here in ten job shards
+  # per platform key semantics (copy, read), hashed by (scenario, site, occurrence,
+  # mode) so every shard gets an even share of attempts. Branch, invoke and
+  # forced-return attempts run in full; data, store, arithmetic, argument, handle
+  # and skip2 attempts at a deterministic half (qntx.sweepSample=1/2 — the full
+  # plan is the local run recorded with each release). The woven fault tests and
+  # release-predicate self-checks stay in `build` via the faultGates task
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        semantics: [copy, read]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/setup-java@dd06d9cba3e5552c54d9f8ea23572deb30010f7c # v6.0.0
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
+        with:
+          validate-wrappers: true
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - name: Resolve dependencies
+        # R5-07: a transient repository error must not fail a required check; buildSrc, the
+        # plugins and every compile classpath are resolved (retried, refreshing the cached
+        # "not found") before the real step runs
+        run: |
+          ./gradlew :tests:testClasses -q && exit 0
+          for i in 1 2; do sleep 30; ./gradlew :tests:testClasses -q --refresh-dependencies && exit 0; done
+          exit 1
+      - name: Gate sweep ${{ matrix.semantics }} shard ${{ matrix.shard }}/10
         run: >-
           ./gradlew :tests:gateSweep --no-build-cache
-          -Dqntx.sweepShard=${{ matrix.shard }}/8
+          -Dqntx.sweepShard=${{ matrix.shard }}/10
           -Dqntx.sim.keySemantics=${{ matrix.semantics }}
           -Dqntx.sweepSample=1/2
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

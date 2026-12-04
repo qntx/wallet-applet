@@ -107,6 +107,8 @@ public final class Fault {
     private static short storeValue;
     private static int ecdsaFlipArmed;
     private static int ecdsaCalls;
+    private static int agreementSkipArmed;
+    private static int agreementCalls;
     private static int verifyTrueArmed;
     private static int verifyTrueSeen;
     private static int digestLengthArmed;
@@ -325,6 +327,8 @@ public final class Fault {
         active = false;
         storeArmed = 0;
         ecdsaFlipArmed = 0;
+        agreementSkipArmed = 0;
+        agreementCalls = 0;
         verifyTrueArmed = 0;
         verifyTrueSeen = 0;
         digestLengthArmed = 0;
@@ -332,6 +336,22 @@ public final class Fault {
         digestLengthMatch = null;
         hitBudget = 0;
         hits = 0;
+    }
+
+    /** Skips the output write of the armed nth {@code KeyAgreement.generateSecret} call. */
+    public static void armAgreementSkip(int nth) {
+        agreementSkipArmed = nth;
+        agreementCalls = 0;
+        active = true;
+    }
+
+    /** The {@link SkippingAgreement} hook; {@code true} only on the armed call. */
+    static boolean agreementSkip() {
+        if (agreementSkipArmed == 0) {
+            return false;
+        }
+        hit();
+        return ++agreementCalls == agreementSkipArmed;
     }
 
     /**
@@ -479,6 +499,7 @@ public final class Fault {
             case SITE_ZERO -> 0;
             case SITE_ONES -> -1;
             case SITE_FLIP -> value ^ 1;
+            case SITE_FORCED -> s.value;
             default -> value;
         };
     }

@@ -27,6 +27,14 @@
           { "context": "lint", "integration_id": 15368 },
           { "context": "build", "integration_id": 15368 },
           { "context": "vectors", "integration_id": 15368 },
+          { "context": "hand-mutants (1)", "integration_id": 15368 },
+          { "context": "hand-mutants (2)", "integration_id": 15368 },
+          { "context": "hand-mutants (3)", "integration_id": 15368 },
+          { "context": "hand-mutants (4)", "integration_id": 15368 },
+          { "context": "hand-mutants (5)", "integration_id": 15368 },
+          { "context": "hand-mutants (6)", "integration_id": 15368 },
+          { "context": "hand-mutants (7)", "integration_id": 15368 },
+          { "context": "hand-mutants (8)", "integration_id": 15368 },
           { "context": "sweep (copy, 0)", "integration_id": 15368 },
           { "context": "sweep (copy, 1)", "integration_id": 15368 },
           { "context": "sweep (copy, 2)", "integration_id": 15368 },
@@ -35,6 +43,8 @@
           { "context": "sweep (copy, 5)", "integration_id": 15368 },
           { "context": "sweep (copy, 6)", "integration_id": 15368 },
           { "context": "sweep (copy, 7)", "integration_id": 15368 },
+          { "context": "sweep (copy, 8)", "integration_id": 15368 },
+          { "context": "sweep (copy, 9)", "integration_id": 15368 },
           { "context": "sweep (read, 0)", "integration_id": 15368 },
           { "context": "sweep (read, 1)", "integration_id": 15368 },
           { "context": "sweep (read, 2)", "integration_id": 15368 },
@@ -42,7 +52,9 @@
           { "context": "sweep (read, 4)", "integration_id": 15368 },
           { "context": "sweep (read, 5)", "integration_id": 15368 },
           { "context": "sweep (read, 6)", "integration_id": 15368 },
-          { "context": "sweep (read, 7)", "integration_id": 15368 }
+          { "context": "sweep (read, 7)", "integration_id": 15368 },
+          { "context": "sweep (read, 8)", "integration_id": 15368 },
+          { "context": "sweep (read, 9)", "integration_id": 15368 }
         ]
       }
     }

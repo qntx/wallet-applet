@@ -2248,15 +2248,15 @@ public final class ConformanceMatrix4 {
                 p + "pk-depth0",
                 0x6A80,
                 got,
-                "§9.2 paths Lc=1+4*0 ok then depth not in [1,7] -> 6A80");
-        byte[] d8 = new byte[33];
-        d8[0] = 0x08;
-        got = sendInner(m, H4.cat(new byte[] {0x30, 0, 0}, d8));
-        mrow(p + "pk-depth8", 0x6A80, got, "§9.2 paths depth 8 -> 6A80");
-        byte[] l33d7 = new byte[33];
-        l33d7[0] = 0x07;
-        got = sendInner(m, H4.cat(new byte[] {0x30, 0, 0}, l33d7));
-        mrow(p + "pk-len33-d7", 0x6700, got, "§9.2 paths length = 1+4d else 6700 (33 != 29)");
+                "§9.2 paths Lc=1+4*0 ok then depth not in [1,6] -> 6A80");
+        byte[] d7 = new byte[29];
+        d7[0] = 0x07;
+        got = sendInner(m, H4.cat(new byte[] {0x30, 0, 0}, d7));
+        mrow(p + "pk-depth7", 0x6A80, got, "§9.2 paths depth 7 -> 6A80");
+        byte[] l33d6 = new byte[33];
+        l33d6[0] = 0x06;
+        got = sendInner(m, H4.cat(new byte[] {0x30, 0, 0}, l33d6));
+        mrow(p + "pk-len33-d6", 0x6700, got, "§9.2 paths length = 1+4d else 6700 (33 != 25)");
         byte[] nonhard = {0x01, 0, 0, 0, 0x2C};
         got = sendInner(m, H4.cat(new byte[] {0x30, 1, 0}, nonhard));
         mrow(p + "pk-ed-nonhardened", 0x6A80, got, "§9.2 paths ed25519 indices hardened else 6A80");

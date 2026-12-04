@@ -117,8 +117,8 @@ final class RuleDFaultRegressionTest {
         Response control = Vecs.roundtrip(card, host, INS_VERIFY, 0, 0, Vecs.accessHash());
         System.out.println("CONTROL_VERIFY_OK=" + (control.sw() == 0x9000));
         Applet applet = card.applet(Spec.WALLET_AID);
-        byte[] state = Internals.stateArray(applet);
-        Arrays.fill(state, State.OFF_TAG, State.OFF_TAG + 16, (byte) 0xA5);
+        byte[] state = Internals.sealArray(applet);
+        Arrays.fill(state, Seal.OFF_TAG, Seal.OFF_TAG + 16, (byte) 0xA5);
         Poc4.Site site =
                 Poc4.site(
                         "org.qntx.card.Wallet", "match", "javacard/security/Signature", "sign", 1);
@@ -133,8 +133,8 @@ final class RuleDFaultRegressionTest {
         Card card = Vecs.blankSelf();
         Session host = Vecs.loadWallet(card);
         Applet applet = card.applet(Spec.WALLET_AID);
-        byte[] state = Internals.stateArray(applet);
-        Arrays.fill(state, State.OFF_FP, State.OFF_FP + 32, (byte) 0xA5);
+        byte[] state = Internals.sealArray(applet);
+        Arrays.fill(state, Seal.OFF_FP, Seal.OFF_FP + 32, (byte) 0xA5);
         Poc4.Site site =
                 Poc4.site(
                         "org.qntx.card.Wallet",
