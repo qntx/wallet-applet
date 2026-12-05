@@ -674,8 +674,9 @@ development card A (J3R180 hardware reporting JCOP build `J3R3510236310400`, CPL
 (`$A/audit-impl/evidence/card/functional.out`); admission must be repeated on each production
 batch. Multi-card flows are simulation-only while only one development card exists.
 
-Final card-A run (2026-12-04, CAP sha256 `ba0fa1d5…2baf`, record
-`realcard/ba0fa1d5….txt`): the whole suite passed once,
+Final card-A run (2026-12-05, CAP sha256 `c57a7175…3217`, record
+`realcard/c57a7175….txt`; the earlier CAP `ba0fa1d5…2baf` ran the same way on 2026-12-04): the
+whole suite passed once,
 65 tests green, flows/tearing/NVM rows `unavailable` as designed; admission 6 ran the full
 §4.2 decision rule (80 × 10⁶ bits, every statistic's proportion and P-value_T inside bounds,
 `rng.json`); every bounded timing row is inside its bound (`timing.md`, reproduced in the README;

@@ -1330,7 +1330,7 @@ the record) — "cold" meaning the derivation cache does not hold the path's par
 | `SELECT` after reset | 37.9 | 38.1 | 20 |
 | `GET_IDENTITY` | 32.6 | 32.6 | 1 |
 | initialisation step (max) | 63.1 | 155.0 | 7 |
-| `PERSONALIZE` | 605.8 | 605.8 | 1 |
+| `PERSONALIZE` | 612.1 | 612.1 | 1 |
 | `OPEN` | 393.1 | 394.9 | 20 |
 | `STATUS` | 49.2 | 49.5 | 20 |
 | `VERIFY` right | 233.1 | 234.7 | 20 |
@@ -1339,17 +1339,17 @@ the record) — "cold" meaning the derivation cache does not hold the path's par
 | `CHANGE` | 179.4 | 180.9 | 20 |
 | `CREATE` `P1 = 0` | 312.4 | 314.0 | 20 |
 | `CREATE` `P1 = 1` | 295.4 | 296.6 | 20 |
-| `ERASE` | 70.3 | 70.4 | 40 |
+| `ERASE` | 69.8 | 70.8 | 40 |
 | `PUBLIC_KEY` secp256k1, depth 6, cold | 653.9 | 654.3 | 10 |
-| `PUBLIC_KEY` secp256k1, depth 6, warm | 146.8 | 147.0 | 10 |
+| `PUBLIC_KEY` secp256k1, depth 6, warm | 146.4 | 147.5 | 10 |
 | `PUBLIC_KEY` ed25519, depth 6, cold | 293.4 | 293.7 | 10 |
 | `PUBLIC_KEY` ed25519, depth 6, warm | 170.6 | 171.0 | 10 |
 | `SIGN_ECDSA`, depth 6, cold | 840.6 | 841.6 | 10 |
 | `SIGN_ECDSA`, depth 6, warm | 334.8 | 337.3 | 10 |
-| `SIGN_BIP340`, depth 6, cold | 1208.2 | 1208.9 | 10 |
+| `SIGN_BIP340`, depth 6, cold | 1202.2 | 1209.0 | 10 |
 | `SIGN_BIP340` (tweak), depth 6, cold | 1249.1 | 1255.8 | 10 |
 | `SIGN_BIP340` (tweak), depth 6, warm | 749.0 | 749.5 | 10 |
-| `SIGN_BIP340` (odd/odd parity inputs), depth 6, cold | 1261.6 | 1267.7 | 10 |
+| `SIGN_BIP340` (odd/odd parity inputs), depth 6, cold | 1264.1 | 1273.5 | 30 |
 | `SIGN_ED25519` begin, depth 6, cold | 591.4 | 591.9 | 10 |
 | `SIGN_ED25519` update (236 B) | 62.8 | 63.1 | 880 |
 | `SIGN_ED25519` finish, depth 6, cold | 692.3 | 692.8 | 10 |
@@ -1360,9 +1360,9 @@ the record) — "cold" meaning the derivation cache does not hold the path's par
 | `IMPORT` `P1 = 0x00` | 1203.0 | 1208.5 | 10 |
 | `IMPORT` `P1 = 0x01` | 352.4 | 354.8 | 10 |
 
-The slowest command is `SIGN_BIP340` at depth 6, cold: 1 267.7 ms on the odd/odd inputs and
-1 268.2 ms in the independent depth sweep of the same run (depths 1–6, n = 10 per depth), a margin of
-1.18× to the limit; the depth-7 build of the same code measured 1 355.6 ms on the same inputs,
+The slowest command is `SIGN_BIP340` at depth 6, cold: 1 273.5 ms on the odd/odd inputs (n = 30)
+and 1 268.4 ms in the independent depth sweep of the current CAP's run (depths 1–6, n = 10 per
+depth), a margin of 1.18× to the limit; the depth-7 build of the same code measured 1 355.6 ms on the same inputs,
 which is why §9.2 bounds the depth at 6. `IMPORT` `P1 = 0x00` 1.24×; `WAIT` 1.52× (1.1× at the
 1100 ms upper bound of §3 item 9). Each further non-hardened secp256k1 level costs about 88 ms
 cold. A command record costs about 49 ms (`STATUS`);
@@ -1372,7 +1372,10 @@ commands, each within the bound). The NDEF applet's `SELECT` and `READ BINARY` a
 suite (NDEF rows in `timing.md`, worst 21.7 ms). `EXPORT`/`IMPORT` are timed against a member
 emulated by the host — the two-card flow on silicon is not run. `docs/architecture.md` §10 lists the
 real-card timing suite. The table is the run recorded in
-`realcard/ba0fa1d59bcbb920fab9b7010e4209943eae190939a8141bc2c1742826b02baf.txt`.
+`realcard/ba0fa1d59bcbb920fab9b7010e4209943eae190939a8141bc2c1742826b02baf.txt`, except the rows
+whose maximum rose in the run of the current CAP, recorded in
+`realcard/c57a7175a22cad787721effb867d32711b86338997722ffcf5137cd1a46d3217.txt`, which take that
+run's values; the odd/odd row is a separate cold run of 30 signatures on the same CAP.
 
 ### 16.7 Randomness
 

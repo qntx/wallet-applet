@@ -1,0 +1,200 @@
+qntx-card real-card record 3
+cap c57a7175a22cad787721effb867d32711b86338997722ffcf5137cd1a46d3217
+commit 454f70c63ba63eefcd3504ba1ee25c77f5560e74
+tree-tests 4339cc16f23de6084ef8f6189f8eefee3e314a8f
+tree-applet 9d6f55ca2d8c715bb8e984300f6e7b86b1737754
+tree-host f14d05272ed46765998ac9c069675cb5e650ea1f
+tree-sim 03e82b5c7ea24c32430746846413e6898ae2befd
+tree-buildSrc ef06fb7258993254d647f7ea03d52cda78230f2e
+params differential=1000 sequences=80 prims=all keep=false cap=tree memcap=tree probecap=tree
+date 2026-12-05T05:46:48.260927Z
+reader ACS ACR1552 1S CL Reader PICC
+atr 3B8580018073C821100E
+cplc 9f7f2a4790d3214700000000005021499178212092000000000000000016583f39393137380000000000000000
+identify fe45df2842010c0001a9525a431002c773f91f0208000000000000000103184a335233353130323336333130343030dce5c19cfe6d0dcf05010007010108082e5ad88409c9badb
+apdu-log-sha256 c4ad7711b5631662d42e1ffb544ab44ae218974632006fd99fe54cc3210b22ad
+passed 65
+failed 0
+skipped 3
+class org.qntx.card.real.AdmissionRealCardTest PASS
+class org.qntx.card.real.CoreRealCardTest PASS
+class org.qntx.card.real.DifferentialRealCardTest PASS
+class org.qntx.card.real.FlowRealCardTest SKIP
+  skip flowsOnTheReferencePhones(): org.opentest4j.TestAbortedException: Assumption failed: unavailable: no phone harness yet (§10, before freeze)
+class org.qntx.card.real.InstallRealCardTest PASS
+class org.qntx.card.real.KeySemanticsRealCardTest PASS
+class org.qntx.card.real.MemoryRealCardTest PASS
+class org.qntx.card.real.NvmRealCardTest SKIP
+  skip enduranceOnASacrificialCard(): org.opentest4j.TestAbortedException: Assumption failed: unavailable: no sacrificial card (never a development card, §10)
+class org.qntx.card.real.PrimitiveRealCardTest PASS
+class org.qntx.card.real.SignRealCardTest PASS
+class org.qntx.card.real.TearingRealCardTest SKIP
+  skip fieldCutAtProgrammableInstants(): org.opentest4j.TestAbortedException: Assumption failed: unavailable: no programmable reader yet (§10)
+class org.qntx.card.real.TimingRealCardTest PASS
+class org.qntx.card.real.WalletRealCardTest PASS
+
+| command | n | min | median | p95 | max | bound ms | ≤bound |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| INIT_STEP | 7 | 32.1 | 62.2 | 154.8 | 154.8 | 500 | yes |
+| GET_IDENTITY | 1 | 32.1 | 32.1 | 32.1 | 32.1 | 1500 | yes |
+| PERSONALIZE | 1 | 612.1 | 612.1 | 612.1 | 612.1 | 1500 | yes |
+| OPEN | 20 | 389.6 | 391.7 | 392.5 | 392.7 | 1500 | yes |
+| VERIFY wrong | 20 | 95.3 | 95.8 | 96.0 | 96.6 | 1500 | yes |
+| VERIFY right | 20 | 231.7 | 232.3 | 232.6 | 232.6 | 1500 | yes |
+| STATUS | 20 | 48.4 | 48.8 | 49.2 | 49.2 | 1500 | yes |
+| CHANGE | 20 | 178.1 | 178.7 | 178.8 | 179.3 | 1500 | yes |
+| PUBLIC_KEY secp depth3 cold | 20 | 256.5 | 257.1 | 257.6 | 257.8 | 1500 | yes |
+| PUBLIC_KEY secp depth3 warm | 20 | 144.2 | 144.8 | 145.1 | 145.5 | 1500 | yes |
+| PUBLIC_KEY secp depth5 cold | 20 | 433.1 | 433.6 | 434.1 | 434.2 | 1500 | yes |
+| PUBLIC_KEY secp depth5 warm | 20 | 145.5 | 145.9 | 146.4 | 146.6 | 1500 | yes |
+| PUBLIC_KEY ed25519 depth3 cold | 20 | 228.8 | 229.3 | 229.6 | 229.7 | 1500 | yes |
+| PUBLIC_KEY ed25519 depth3 warm | 20 | 168.4 | 168.7 | 169.0 | 169.0 | 1500 | yes |
+| PUBLIC_KEY ed25519 depth5 cold | 20 | 271.3 | 271.6 | 271.9 | 271.9 | 1500 | yes |
+| PUBLIC_KEY ed25519 depth5 warm | 20 | 169.3 | 169.6 | 169.9 | 170.2 | 1500 | yes |
+| SIGN_ECDSA depth5 cold | 20 | 623.8 | 624.5 | 626.6 | 627.4 | 1500 | yes |
+| SIGN_ECDSA depth5 warm | 20 | 332.9 | 333.8 | 334.4 | 336.7 | 1500 | yes |
+| SIGN_BIP340 untweaked cold | 20 | 971.5 | 972.2 | 974.8 | 975.2 | 1500 | yes |
+| SIGN_BIP340 untweaked warm | 20 | 680.4 | 683.8 | 687.0 | 687.1 | 1500 | yes |
+| SIGN_BIP340 tweak cold | 20 | 1028.0 | 1029.1 | 1035.7 | 1035.7 | 1500 | yes |
+| SIGN_BIP340 tweak warm | 20 | 741.8 | 748.2 | 749.1 | 749.2 | 1500 | yes |
+| PUBLIC_KEY secp max-depth worst cold | 10 | 651.9 | 653.5 | 654.0 | 654.0 | 1500 | yes |
+| PUBLIC_KEY secp max-depth worst warm | 10 | 146.3 | 146.4 | 147.5 | 147.5 | 1500 | yes |
+| PUBLIC_KEY ed25519 max-depth worst cold | 10 | 292.6 | 292.8 | 293.2 | 293.2 | 1500 | yes |
+| PUBLIC_KEY ed25519 max-depth worst warm | 10 | 170.0 | 170.2 | 170.5 | 170.5 | 1500 | yes |
+| SIGN_ECDSA max-depth worst cold | 10 | 839.8 | 840.5 | 840.9 | 840.9 | 1500 | yes |
+| SIGN_ECDSA max-depth worst warm | 10 | 333.8 | 334.3 | 334.7 | 334.7 | 1500 | yes |
+| SIGN_BIP340 max-depth t0 cold | 10 | 1201.0 | 1202.2 | 1209.0 | 1209.0 | 1500 | yes |
+| SIGN_BIP340 max-depth t0 warm | 10 | 692.8 | 697.7 | 699.1 | 699.1 | 1500 | yes |
+| SIGN_BIP340 max-depth tweak cold | 10 | 1247.4 | 1248.2 | 1255.0 | 1255.0 | 1500 | yes |
+| SIGN_BIP340 max-depth tweak warm | 10 | 742.4 | 742.7 | 749.3 | 749.3 | 1500 | yes |
+| SIGN_BIP340 max-depth oddodd cold | 10 | 1260.6 | 1261.5 | 1267.4 | 1267.4 | 1500 | yes |
+| SIGN_BIP340 max-depth oddodd warm | 10 | 754.9 | 758.5 | 762.4 | 762.4 | 1500 | yes |
+| SIGN_ED25519 begin max-depth cold | 10 | 590.5 | 590.9 | 591.8 | 591.8 | 1500 | yes |
+| SIGN_ED25519 finish max-depth cold | 10 | 691.6 | 692.0 | 692.8 | 692.8 | 1500 | yes |
+| SIGN_ED25519 64B total max-depth cold | 10 | 1282.3 | 1283.1 | 1284.2 | 1284.2 | — | — |
+| SIGN_ED25519 begin cold | 60 | 543.6 | 549.9 | 550.3 | 550.7 | 1500 | yes |
+| SIGN_ED25519 finish cold | 60 | 686.0 | 689.0 | 692.1 | 692.7 | 1500 | yes |
+| SIGN_ED25519 64B total cold | 20 | 1235.7 | 1239.7 | 1242.1 | 1242.6 | — | — |
+| SIGN_ED25519 begin warm | 60 | 466.2 | 467.0 | 467.4 | 467.7 | 1500 | yes |
+| SIGN_ED25519 finish warm | 60 | 686.2 | 688.7 | 689.5 | 689.6 | 1500 | yes |
+| SIGN_ED25519 64B total warm | 20 | 1155.2 | 1156.3 | 1156.8 | 1156.8 | — | — |
+| SIGN_ED25519 update | 880 | 59.4 | 62.3 | 62.6 | 63.0 | 1500 | yes |
+| SIGN_ED25519 1232B total cold | 20 | 1547.2 | 1548.1 | 1549.5 | 1552.3 | — | — |
+| SIGN_ED25519 1232B total warm | 20 | 1464.0 | 1464.8 | 1466.6 | 1467.6 | — | — |
+| SIGN_ED25519 4032B total cold | 20 | 2286.9 | 2289.2 | 2291.8 | 2292.4 | — | — |
+| SIGN_ED25519 4032B total warm | 20 | 2203.8 | 2206.7 | 2207.6 | 2208.1 | — | — |
+| WAIT | 20 | 985.5 | 985.9 | 986.3 | 986.4 | 1500 | yes |
+| PUBLIC_KEY sweep secp d1 cold | 10 | 210.4 | 210.8 | 211.2 | 211.2 | 1500 | yes |
+| PUBLIC_KEY sweep secp d1 warm | 10 | 210.3 | 210.8 | 211.2 | 211.2 | 1500 | yes |
+| PUBLIC_KEY sweep ed d1 cold | 10 | 185.7 | 185.9 | 186.1 | 186.1 | 1500 | yes |
+| PUBLIC_KEY sweep ed d1 warm | 10 | 183.1 | 183.3 | 183.4 | 183.4 | 1500 | yes |
+| SIGN_ECDSA sweep d1 cold | 10 | 400.2 | 400.8 | 401.4 | 401.4 | 1500 | yes |
+| SIGN_ECDSA sweep d1 warm | 10 | 397.8 | 398.1 | 398.7 | 398.7 | 1500 | yes |
+| SIGN_BIP340 sweep oddodd d1 cold | 10 | 819.0 | 821.8 | 822.7 | 822.7 | 1500 | yes |
+| SIGN_BIP340 sweep oddodd d1 warm | 10 | 819.6 | 822.0 | 822.8 | 822.8 | 1500 | yes |
+| SIGN_BIP340 sweep tweak d1 cold | 10 | 807.2 | 813.3 | 814.2 | 814.2 | 1500 | yes |
+| SIGN_BIP340 sweep tweak d1 warm | 10 | 806.7 | 810.2 | 813.8 | 813.8 | 1500 | yes |
+| SIGN_BIP340 sweep t0 d1 cold | 10 | 747.9 | 748.7 | 755.3 | 755.3 | 1500 | yes |
+| SIGN_BIP340 sweep t0 d1 warm | 10 | 747.3 | 748.7 | 754.9 | 754.9 | 1500 | yes |
+| SIGN_ED25519 begin sweep d1 cold | 10 | 483.4 | 483.8 | 484.5 | 484.5 | 1500 | yes |
+| SIGN_ED25519 finish sweep d1 cold | 10 | 691.6 | 692.0 | 692.8 | 692.8 | 1500 | yes |
+| SIGN_ED25519 64B total sweep d1 cold | 10 | 1175.1 | 1175.8 | 1177.3 | 1177.3 | — | — |
+| PUBLIC_KEY sweep secp d2 cold | 10 | 298.3 | 298.8 | 299.3 | 299.3 | 1500 | yes |
+| PUBLIC_KEY sweep secp d2 warm | 10 | 143.6 | 143.9 | 144.4 | 144.4 | 1500 | yes |
+| PUBLIC_KEY sweep ed d2 cold | 10 | 207.1 | 207.4 | 207.7 | 207.7 | 1500 | yes |
+| PUBLIC_KEY sweep ed d2 warm | 10 | 167.1 | 167.5 | 168.0 | 168.0 | 1500 | yes |
+| SIGN_ECDSA sweep d2 cold | 10 | 489.3 | 489.9 | 490.8 | 490.8 | 1500 | yes |
+| SIGN_ECDSA sweep d2 warm | 10 | 332.0 | 332.4 | 332.8 | 332.8 | 1500 | yes |
+| SIGN_BIP340 sweep oddodd d2 cold | 10 | 908.1 | 908.5 | 914.8 | 914.8 | 1500 | yes |
+| SIGN_BIP340 sweep oddodd d2 warm | 10 | 752.8 | 753.8 | 760.2 | 760.2 | 1500 | yes |
+| SIGN_BIP340 sweep tweak d2 cold | 10 | 882.7 | 888.6 | 889.6 | 889.6 | 1500 | yes |
+| SIGN_BIP340 sweep tweak d2 warm | 10 | 727.1 | 734.1 | 735.0 | 735.0 | 1500 | yes |
+| SIGN_BIP340 sweep t0 d2 cold | 10 | 833.5 | 834.3 | 840.7 | 840.7 | 1500 | yes |
+| SIGN_BIP340 sweep t0 d2 warm | 10 | 677.3 | 685.2 | 685.8 | 685.8 | 1500 | yes |
+| SIGN_ED25519 begin sweep d2 cold | 10 | 504.9 | 505.5 | 505.8 | 505.8 | 1500 | yes |
+| SIGN_ED25519 finish sweep d2 cold | 10 | 691.4 | 691.9 | 692.6 | 692.6 | 1500 | yes |
+| SIGN_ED25519 64B total sweep d2 cold | 10 | 1196.3 | 1197.5 | 1198.4 | 1198.4 | — | — |
+| PUBLIC_KEY sweep secp d3 cold | 10 | 387.4 | 388.0 | 388.5 | 388.5 | 1500 | yes |
+| PUBLIC_KEY sweep secp d3 warm | 10 | 144.6 | 145.0 | 145.6 | 145.6 | 1500 | yes |
+| PUBLIC_KEY sweep ed d3 cold | 10 | 228.8 | 229.3 | 230.2 | 230.2 | 1500 | yes |
+| PUBLIC_KEY sweep ed d3 warm | 10 | 168.1 | 168.5 | 169.0 | 169.0 | 1500 | yes |
+| SIGN_ECDSA sweep d3 cold | 10 | 577.2 | 577.8 | 578.5 | 578.5 | 1500 | yes |
+| SIGN_ECDSA sweep d3 warm | 10 | 332.3 | 332.8 | 333.4 | 333.4 | 1500 | yes |
+| SIGN_BIP340 sweep oddodd d3 cold | 10 | 992.9 | 998.9 | 999.5 | 999.5 | 1500 | yes |
+| SIGN_BIP340 sweep oddodd d3 warm | 10 | 753.2 | 760.0 | 761.1 | 761.1 | 1500 | yes |
+| SIGN_BIP340 sweep tweak d3 cold | 10 | 992.7 | 998.5 | 1000.7 | 1000.7 | 1500 | yes |
+| SIGN_BIP340 sweep tweak d3 warm | 10 | 753.2 | 759.9 | 760.4 | 760.4 | 1500 | yes |
+| SIGN_BIP340 sweep t0 d3 cold | 10 | 941.4 | 942.2 | 942.9 | 942.9 | 1500 | yes |
+| SIGN_BIP340 sweep t0 d3 warm | 10 | 691.2 | 697.0 | 697.7 | 697.7 | 1500 | yes |
+| SIGN_ED25519 begin sweep d3 cold | 10 | 526.5 | 527.0 | 527.8 | 527.8 | 1500 | yes |
+| SIGN_ED25519 finish sweep d3 cold | 10 | 691.4 | 692.0 | 692.3 | 692.3 | 1500 | yes |
+| SIGN_ED25519 64B total sweep d3 cold | 10 | 1217.9 | 1219.0 | 1219.8 | 1219.8 | — | — |
+| PUBLIC_KEY sweep secp d4 cold | 10 | 476.2 | 476.5 | 477.5 | 477.5 | 1500 | yes |
+| PUBLIC_KEY sweep secp d4 warm | 10 | 145.0 | 145.3 | 145.6 | 145.6 | 1500 | yes |
+| PUBLIC_KEY sweep ed d4 cold | 10 | 249.9 | 250.2 | 250.6 | 250.6 | 1500 | yes |
+| PUBLIC_KEY sweep ed d4 warm | 10 | 168.4 | 168.8 | 169.2 | 169.2 | 1500 | yes |
+| SIGN_ECDSA sweep d4 cold | 10 | 664.9 | 666.3 | 667.0 | 667.0 | 1500 | yes |
+| SIGN_ECDSA sweep d4 warm | 10 | 332.9 | 333.2 | 333.7 | 333.7 | 1500 | yes |
+| SIGN_BIP340 sweep oddodd d4 cold | 10 | 1087.6 | 1088.9 | 1089.5 | 1089.5 | 1500 | yes |
+| SIGN_BIP340 sweep oddodd d4 warm | 10 | 753.8 | 757.3 | 761.2 | 761.2 | 1500 | yes |
+| SIGN_BIP340 sweep tweak d4 cold | 10 | 1074.7 | 1076.1 | 1082.8 | 1082.8 | 1500 | yes |
+| SIGN_BIP340 sweep tweak d4 warm | 10 | 741.3 | 747.9 | 748.5 | 748.5 | 1500 | yes |
+| SIGN_BIP340 sweep t0 d4 cold | 10 | 1010.4 | 1011.1 | 1017.9 | 1017.9 | 1500 | yes |
+| SIGN_BIP340 sweep t0 d4 warm | 10 | 679.7 | 685.6 | 688.7 | 688.7 | 1500 | yes |
+| SIGN_ED25519 begin sweep d4 cold | 10 | 543.2 | 549.6 | 549.8 | 549.8 | 1500 | yes |
+| SIGN_ED25519 finish sweep d4 cold | 10 | 691.2 | 691.6 | 692.0 | 692.0 | 1500 | yes |
+| SIGN_ED25519 64B total sweep d4 cold | 10 | 1235.0 | 1241.1 | 1241.7 | 1241.7 | — | — |
+| PUBLIC_KEY sweep secp d5 cold | 10 | 563.9 | 564.5 | 565.1 | 565.1 | 1500 | yes |
+| PUBLIC_KEY sweep secp d5 warm | 10 | 145.4 | 145.8 | 146.0 | 146.0 | 1500 | yes |
+| PUBLIC_KEY sweep ed d5 cold | 10 | 271.0 | 271.6 | 271.9 | 271.9 | 1500 | yes |
+| PUBLIC_KEY sweep ed d5 warm | 10 | 168.9 | 169.5 | 169.9 | 169.9 | 1500 | yes |
+| SIGN_ECDSA sweep d5 cold | 10 | 753.1 | 753.9 | 754.6 | 754.6 | 1500 | yes |
+| SIGN_ECDSA sweep d5 warm | 10 | 332.5 | 333.8 | 334.4 | 334.4 | 1500 | yes |
+| SIGN_BIP340 sweep oddodd d5 cold | 10 | 1170.0 | 1171.0 | 1177.8 | 1177.8 | 1500 | yes |
+| SIGN_BIP340 sweep oddodd d5 warm | 10 | 754.6 | 761.0 | 761.6 | 761.6 | 1500 | yes |
+| SIGN_BIP340 sweep tweak d5 cold | 10 | 1145.5 | 1149.1 | 1153.0 | 1153.0 | 1500 | yes |
+| SIGN_BIP340 sweep tweak d5 warm | 10 | 729.1 | 729.7 | 736.0 | 736.0 | 1500 | yes |
+| SIGN_BIP340 sweep t0 d5 cold | 10 | 1100.3 | 1104.4 | 1109.1 | 1109.1 | 1500 | yes |
+| SIGN_BIP340 sweep t0 d5 warm | 10 | 680.5 | 681.1 | 687.2 | 687.2 | 1500 | yes |
+| SIGN_ED25519 begin sweep d5 cold | 10 | 572.1 | 572.9 | 573.3 | 573.3 | 1500 | yes |
+| SIGN_ED25519 finish sweep d5 cold | 10 | 691.6 | 692.0 | 692.3 | 692.3 | 1500 | yes |
+| SIGN_ED25519 64B total sweep d5 cold | 10 | 1263.7 | 1264.8 | 1265.4 | 1265.4 | — | — |
+| PUBLIC_KEY sweep secp d6 cold | 10 | 653.0 | 653.5 | 654.1 | 654.1 | 1500 | yes |
+| PUBLIC_KEY sweep secp d6 warm | 10 | 146.1 | 146.5 | 147.0 | 147.0 | 1500 | yes |
+| PUBLIC_KEY sweep ed d6 cold | 10 | 292.6 | 292.9 | 293.3 | 293.3 | 1500 | yes |
+| PUBLIC_KEY sweep ed d6 warm | 10 | 169.8 | 170.3 | 170.5 | 170.5 | 1500 | yes |
+| SIGN_ECDSA sweep d6 cold | 10 | 842.5 | 843.1 | 844.0 | 844.0 | 1500 | yes |
+| SIGN_ECDSA sweep d6 warm | 10 | 333.7 | 334.4 | 335.1 | 335.1 | 1500 | yes |
+| SIGN_BIP340 sweep oddodd d6 cold | 10 | 1260.0 | 1264.8 | 1268.4 | 1268.4 | 1500 | yes |
+| SIGN_BIP340 sweep oddodd d6 warm | 10 | 754.5 | 755.7 | 762.2 | 762.2 | 1500 | yes |
+| SIGN_BIP340 sweep tweak d6 cold | 10 | 1261.0 | 1262.2 | 1267.9 | 1267.9 | 1500 | yes |
+| SIGN_BIP340 sweep tweak d6 warm | 10 | 755.0 | 755.4 | 762.0 | 762.0 | 1500 | yes |
+| SIGN_BIP340 sweep t0 d6 cold | 10 | 1201.6 | 1205.3 | 1208.8 | 1208.8 | 1500 | yes |
+| SIGN_BIP340 sweep t0 d6 warm | 10 | 691.4 | 696.1 | 699.4 | 699.4 | 1500 | yes |
+| SIGN_ED25519 begin sweep d6 cold | 10 | 590.4 | 590.8 | 591.3 | 591.3 | 1500 | yes |
+| SIGN_ED25519 finish sweep d6 cold | 10 | 692.0 | 692.2 | 692.5 | 692.5 | 1500 | yes |
+| SIGN_ED25519 64B total sweep d6 cold | 10 | 1282.6 | 1283.0 | 1283.5 | 1283.5 | — | — |
+| CREATE P1=0 | 20 | 311.6 | 311.9 | 312.1 | 312.2 | 1500 | yes |
+| ERASE | 40 | 69.6 | 69.8 | 70.0 | 70.8 | 1500 | yes |
+| CREATE P1=1 | 20 | 294.6 | 294.9 | 295.3 | 295.4 | 1500 | yes |
+| OFFER offer=NONE | 1 | 233.4 | 233.4 | 233.4 | 233.4 | 1500 | yes |
+| OFFER offer=VALID | 20 | 179.1 | 179.4 | 179.7 | 179.9 | 1500 | yes |
+| EXPORT P1=0 | 10 | 1135.0 | 1136.0 | 1139.3 | 1139.3 | 1500 | yes |
+| EXPORT P1=1 | 10 | 114.4 | 114.6 | 114.9 | 114.9 | 1500 | yes |
+| IMPORT P1=0 | 10 | 1200.8 | 1201.9 | 1205.4 | 1205.4 | 1500 | yes |
+| IMPORT P1=1 | 10 | 351.2 | 351.9 | 354.4 | 354.4 | 1500 | yes |
+| SELECT | 20 | 43.6 | 43.7 | 44.5 | 93.8 | 1500 | yes |
+| SELECT after reset | 20 | 37.7 | 37.8 | 38.0 | 38.0 | 1500 | yes |
+| NDEF SELECT | 20 | 8.1 | 8.2 | 9.0 | 21.5 | 1500 | yes |
+| NDEF READ CC | 20 | 4.1 | 4.4 | 4.5 | 4.5 | 1500 | yes |
+| NDEF READ FILE | 20 | 4.3 | 4.5 | 4.8 | 5.1 | 1500 | yes |
+
+BIP-340 odd/odd inputs
+
+- `SIGN_BIP340 max-depth oddodd`: m/0/1/2/3/4/0 tweak=0x0000000000000000000000000000000000000000000000000000000000000001 last=0 t=1
+- `SIGN_BIP340 sweep oddodd d1`: m/1 tweak=0x0000000000000000000000000000000000000000000000000000000000000003 last=1 t=3
+- `SIGN_BIP340 sweep oddodd d2`: m/0/0 tweak=0x0000000000000000000000000000000000000000000000000000000000000001 last=0 t=1
+- `SIGN_BIP340 sweep oddodd d3`: m/0/1/0 tweak=0x0000000000000000000000000000000000000000000000000000000000000001 last=0 t=1
+- `SIGN_BIP340 sweep oddodd d4`: m/0/1/2/0 tweak=0x0000000000000000000000000000000000000000000000000000000000000003 last=0 t=3
+- `SIGN_BIP340 sweep oddodd d5`: m/0/1/2/3/0 tweak=0x0000000000000000000000000000000000000000000000000000000000000001 last=0 t=1
+- `SIGN_BIP340 sweep oddodd d6`: m/0/1/2/3/4/0 tweak=0x0000000000000000000000000000000000000000000000000000000000000001 last=0 t=1
