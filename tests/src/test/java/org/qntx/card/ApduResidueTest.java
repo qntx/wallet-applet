@@ -299,7 +299,7 @@ final class ApduResidueTest {
         LoadRig rig = new LoadRig();
         byte[] rapdu;
         try {
-            Fault.arm("Seal.equal", 3, Const.CHECK_FAIL);
+            Fault.arm("Info.equalMembers", 2, Const.CHECK_FAIL);
             rapdu = rig.target.transmit(rig.session.wrap(INS_IMPORT, 1, 0, rig.payload));
         } finally {
             Fault.reset();

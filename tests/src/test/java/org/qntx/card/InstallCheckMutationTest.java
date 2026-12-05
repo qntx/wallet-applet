@@ -169,10 +169,10 @@ final class InstallCheckMutationTest {
         byte[] expected = new byte[49];
         expected[0] = (byte) c;
         System.arraycopy(payload, 98, expected, 1, c * 16);
-        byte[] seal = Internals.sealArray(((Card) f[0]).applet(Spec.WALLET_AID));
-        // §4.2: the seal's members block — c(1) ‖ IDs ‖ zero padding to 49
+        byte[] info = Internals.infoArray(((Card) f[0]).applet(Spec.WALLET_AID));
+        // §4.2: the info members block — c(1) ‖ IDs ‖ zero padding to 49
         byte[] committed = new byte[49];
-        System.arraycopy(seal, Seal.OFF_MEMBERS, committed, 0, 49);
+        System.arraycopy(info, 2, committed, 0, 49);
         org.junit.jupiter.api.Assertions.assertArrayEquals(
                 expected, committed, "committed members block is the payload's c ‖ IDs ‖ 0*");
     }

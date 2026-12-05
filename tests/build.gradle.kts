@@ -726,7 +726,7 @@ val faultGates by tasks.registering(Test::class) {
     jvmArgumentProviders.add {
         listOf(
             "-javaagent:${agent.singleFile.absolutePath}=org/qntx/card;sites;" +
-                "dsa=Transfer|Session|Kdf|Bytes|State|Seal|Wallet|Identity|" +
+                "dsa=Transfer|Session|Kdf|Bytes|State|Seal|Info|Wallet|Identity|" +
                 "Secp256k1.agree|Secp256k1.decompress|Secp256k1.verifyHash|" +
                 "Secp256k1.onCurve|Secp256k1.randomScalar|Secp256k1.mul|" +
                 "Secp256k1.inRange|Secp256k1.compare|Secp256k1.rsToDer|" +
@@ -794,6 +794,7 @@ pitest {
             "org.qntx.card.Derivation",
             "org.qntx.card.State",
             "org.qntx.card.Seal",
+            "org.qntx.card.Info",
             "org.qntx.card.Ecdsa",
             "org.qntx.card.Bip340",
             "org.qntx.card.Ed25519",
@@ -850,10 +851,11 @@ pitest {
             "org.qntx.card.RuleDFaultRegressionTest",
             "org.qntx.card.HandleFaultRegressionTest",
             "org.qntx.card.SeedFingerprintFaultRegressionTest",
-            // all review4/review5 proofs arm numbered fault sites and several drive unmutated
+            // all review proofs arm numbered fault sites and several drive unmutated
             // child JVMs; the nonce proofs stay valid exploit tests until rule C lands
             "org.qntx.card.review4.*",
             "org.qntx.card.review5.*",
+            "org.qntx.card.review6.*",
             // child JVMs whose applet classes PIT never mutates, with numbered fault sites
             // shifted by PIT's probes; these guards are covered by the hand-mutant tables
             "org.qntx.card.MinimalGuardTest",

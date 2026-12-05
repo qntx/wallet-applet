@@ -90,6 +90,7 @@ final class GateSweepTest {
                     "NdefApplet",
                     "Pub",
                     "Seal",
+                    "Info",
                     "Secp256k1",
                     "Session",
                     "State",
@@ -291,8 +292,10 @@ final class GateSweepTest {
     private static byte[] state(Card card) {
         byte[] state = Internals.stateArray(card.applet(Spec.WALLET_AID)).clone();
         byte[] seal = Internals.sealArray(card.applet(Spec.WALLET_AID)).clone();
-        byte[] out = Arrays.copyOf(state, state.length + seal.length);
+        byte[] info = Internals.infoArray(card.applet(Spec.WALLET_AID)).clone();
+        byte[] out = Arrays.copyOf(state, state.length + seal.length + info.length);
         System.arraycopy(seal, 0, out, state.length, seal.length);
+        System.arraycopy(info, 0, out, state.length + seal.length, info.length);
         return out;
     }
 

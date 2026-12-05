@@ -169,9 +169,13 @@ final class VerifyTearTest {
 
     private void assertAllErased() {
         byte[] seal = Internals.sealArray(applet());
+        byte[] info = Internals.infoArray(applet());
         assertEquals(0, fails());
-        for (int i = Seal.OFF_ORIGIN; i < Seal.OFF_TAG + 16; i++) {
+        for (int i = 0; i < Const.SEAL_LEN; i++) {
             assertEquals(0, seal[i], "seal not cleared");
+        }
+        for (int i = 0; i < Const.INFO_LEN; i++) {
+            assertEquals(0, info[i], "info not cleared");
         }
         byte[] state = Internals.stateArray(applet());
         assertEquals(Const.LIFE_BLANK, Util.getShort(state, State.OFF_LIFE));

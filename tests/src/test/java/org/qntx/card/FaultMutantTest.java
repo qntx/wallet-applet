@@ -462,7 +462,7 @@ final class FaultMutantTest {
     @Test
     void corruptedOriginIsCaught() throws Exception {
         loaded();
-        Internals.sealArray(applet())[Seal.OFF_ORIGIN] = (byte) 0x77;
+        Internals.infoArray(applet())[0] = (byte) 0x77;
         assertEquals(0x6F00, verify(Vecs.accessHash()).sw());
         assertTrue(!blank());
     }
@@ -470,12 +470,12 @@ final class FaultMutantTest {
     @Test
     void corruptedMemberCountIsCaught() throws Exception {
         loaded();
-        Internals.sealArray(applet())[Seal.OFF_MEMBERS] = 4;
+        Internals.infoArray(applet())[2] = 4;
         assertEquals(0x6F00, verify(Vecs.accessHash()).sw());
         assertTrue(!blank());
 
         loaded();
-        Internals.sealArray(applet())[Seal.OFF_MEMBERS] = 0;
+        Internals.infoArray(applet())[2] = 0;
         assertEquals(0x6F00, verify(Vecs.accessHash()).sw());
         assertTrue(!blank());
     }
@@ -503,10 +503,9 @@ final class FaultMutantTest {
         verified();
         assertEquals(0x9000, inner(0x30, 0, Vecs.pathSecpEvm()).sw());
         assertEquals(0x9000, inner(0x24, 0, new byte[0]).sw());
-        byte[] p = Internals.sealArray(applet());
-        assertEquals(0, Util.getShort(p, Seal.OFF_ORIGIN));
-        assertArrayEquals(
-                new byte[49], Arrays.copyOfRange(p, Seal.OFF_MEMBERS, Seal.OFF_MEMBERS + 49));
+        byte[] p = Internals.infoArray(applet());
+        assertEquals(0, Util.getShort(p, (short) 0));
+        assertArrayEquals(new byte[49], Arrays.copyOfRange(p, 2, 51));
         assertEquals(
                 Const.OFFER_NONE, Util.getShort(Internals.stateArray(applet()), State.OFF_OFFER));
         assertArrayEquals(new byte[64], Internals.seedBytes(applet()));
@@ -741,10 +740,7 @@ final class FaultMutantTest {
         byte[] rec = new byte[49];
         rec[0] = 3;
         System.arraycopy(ids, 0, rec, 1, 48);
-        assertArrayEquals(
-                rec,
-                Arrays.copyOfRange(
-                        Internals.sealArray(applet()), Seal.OFF_MEMBERS, Seal.OFF_MEMBERS + 49));
+        assertArrayEquals(rec, Arrays.copyOfRange(Internals.infoArray(applet()), 2, 51));
     }
 
     @Test
@@ -766,10 +762,7 @@ final class FaultMutantTest {
         rec[0] = 2;
         System.arraycopy(self, 0, rec, 1, 16);
         System.arraycopy(o1, 0, rec, 17, 16);
-        assertArrayEquals(
-                rec,
-                Arrays.copyOfRange(
-                        Internals.sealArray(applet()), Seal.OFF_MEMBERS, Seal.OFF_MEMBERS + 49));
+        assertArrayEquals(rec, Arrays.copyOfRange(Internals.infoArray(applet()), 2, 51));
     }
 
     @Test

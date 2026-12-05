@@ -2,44 +2,29 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.qntx.card;
 
-import javacard.framework.ISOException;
 import javacard.framework.Util;
 
 /**
- * The persistent wallet seal of architecture.md §4: {@code origin(2) ‖ members(49) ‖ fp(32) ‖
- * ct(64) ‖ tag(16)} in its own {@code byte[163]}. Keeping it outside {@link State}'s array type
- * isolates counter and lifecycle writes from the seal array (architecture.md §4); every write is
- * inside the transaction protocol.md §4.3 names for the field.
+ * The persistent wallet seal of architecture.md §4: {@code fp(32) ‖ ct(64) ‖ tag(16)} in its own
+ * {@code byte[112]}. Keeping it outside {@link State}'s array type isolates counter and lifecycle
+ * writes from the seal array, and keeping the public {@code origin ‖ members} in {@link Info}
+ * leaves no public field to read out of this array by offset (architecture.md §4): every read lands
+ * in {@link Mem} scratch or is an in-place {@link #equal}. Every write is inside the transaction
+ * protocol.md §4.3 names for the field.
  */
 final class Seal {
-    static final short OFF_ORIGIN = 0;
-    static final short OFF_MEMBERS = 2;
-    static final short OFF_FP = 51;
-    static final short OFF_CT = 83;
-    static final short OFF_TAG = 147;
+    static final short OFF_FP = 0;
+    static final short OFF_CT = 32;
+    static final short OFF_TAG = 96;
 
     private final byte[] seal = new byte[Const.SEAL_LEN];
-
-    /** The coded {@code origin}; a non-member read is a detected fault (§16.2 item 1). */
-    short origin() {
-        short o = Util.getShort(seal, OFF_ORIGIN);
-        if (o != Const.ORIGIN_GENERATED && o != Const.ORIGIN_IMPORTED) {
-            ISOException.throwIt(Const.SW_FAULT);
-        }
-        return o;
-    }
-
-    /** Atomic write of a coded word; only inside the transaction that owns the field. */
-    void setCoded(short off, short v) {
-        Util.setShort(seal, off, v);
-    }
 
     /** Atomic clear of a seal region in chunks of at most 32 bytes (§16.1 item 5). */
     void clear(short off, short len) {
         State.clearBytes(seal, off, len);
     }
 
-    /** A plain read out of the seal; no coded interpretation. */
+    /** A plain read out of the seal into {@link Mem} scratch; no coded interpretation. */
     void read(short off, byte[] dst, short dstOff, short len) {
         Util.arrayCopy(seal, off, dst, dstOff, len);
     }

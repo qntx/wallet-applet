@@ -327,20 +327,33 @@ final class TransferFaultTest {
         Side source = new Side();
         Side target = loadedTarget(source);
         byte[][] e = armImport(target, source);
-        int equalCalls = measure(target, INS_IMPORT, 1, e[1], "Seal.equal");
+        int memberCalls = measure(target, INS_IMPORT, 1, e[1], "Info.equalMembers");
         e = armImport(target, source);
-        int originCalls = measure(target, INS_IMPORT, 1, e[1], "Seal.origin");
+        int fpCalls = measure(target, INS_IMPORT, 1, e[1], "Seal.equal");
+        e = armImport(target, source);
+        int originCalls = measure(target, INS_IMPORT, 1, e[1], "Info.origin");
         // reseal's single evals (members, fp) + the guard block's doubles (members, fp)
-        assertEquals(6, equalCalls, "Seal.equal evaluations");
+        assertEquals(3, memberCalls, "Info.equalMembers evaluations");
+        assertEquals(3, fpCalls, "Seal.equal fp evaluations");
         // reseal's origin + the guard block's double + the post-install WalletInfo
         // read-back (Wallet.install), which legitimately returns 9000 — not a check
-        assertEquals(4, originCalls, "Seal.origin evaluations");
-        for (int i = 1; i <= equalCalls; i++) {
+        assertEquals(4, originCalls, "Info.origin evaluations");
+        for (int i = 1; i <= memberCalls; i++) {
+            target.reopen();
+            e = armImport(target, source);
+            try {
+                Fault.arm("Info.equalMembers", i, Const.CHECK_FAIL);
+                assertKilled(target.inner(INS_IMPORT, 1, e[1]).sw(), "members eval " + i);
+            } finally {
+                Fault.reset();
+            }
+        }
+        for (int i = 1; i <= fpCalls; i++) {
             target.reopen();
             e = armImport(target, source);
             try {
                 Fault.arm("Seal.equal", i, Const.CHECK_FAIL);
-                assertKilled(target.inner(INS_IMPORT, 1, e[1]).sw(), "equal eval " + i);
+                assertKilled(target.inner(INS_IMPORT, 1, e[1]).sw(), "fp eval " + i);
             } finally {
                 Fault.reset();
             }
@@ -350,7 +363,7 @@ final class TransferFaultTest {
             e = armImport(target, source);
             try {
                 // the wallet is imported (CREATE P1=1): force GENERATED to mismatch
-                Fault.arm("Seal.origin", i, Const.ORIGIN_GENERATED);
+                Fault.arm("Info.origin", i, Const.ORIGIN_GENERATED);
                 assertKilled(target.inner(INS_IMPORT, 1, e[1]).sw(), "origin eval " + i);
             } finally {
                 Fault.reset();
@@ -407,10 +420,10 @@ final class TransferFaultTest {
         // foreign payloads (valid MAC, wrong wallet): the failing single evaluation to
         // force — equal eval 1 is reseal's members check, eval 2 its fp check
         Object[][] cases = {
-            {"reseal-other-members", "Seal.equal", 1, Const.CHECK_OK},
-            {"reseal-other-members-three", "Seal.equal", 1, Const.CHECK_OK},
-            {"reseal-other-seed", "Seal.equal", 2, Const.CHECK_OK},
-            {"reseal-other-origin", "Seal.origin", 1, Const.ORIGIN_GENERATED},
+            {"reseal-other-members", "Info.equalMembers", 1, Const.CHECK_OK},
+            {"reseal-other-members-three", "Info.equalMembers", 1, Const.CHECK_OK},
+            {"reseal-other-seed", "Seal.equal", 1, Const.CHECK_OK},
+            {"reseal-other-origin", "Info.origin", 1, Const.ORIGIN_GENERATED},
         };
         for (Object[] c : cases) {
             String name = (String) c[0];
@@ -853,7 +866,7 @@ final class TransferFaultTest {
         byte[] data = concat(target.cert, target.offer());
         Internals.pBytes(source.card.applet(Spec.WALLET_AID))[16] = 0;
         try {
-            Fault.armSkip("Seal.read", 1);
+            Fault.armSkip("Info.readMembers", 1);
             assertEquals(
                     0x6F00, source.inner(INS_EXPORT, 0, data).sw(), "skipped member-count read");
         } finally {
@@ -863,7 +876,7 @@ final class TransferFaultTest {
         source.verify();
         Internals.pBytes(source.card.applet(Spec.WALLET_AID))[16] = 4;
         try {
-            Fault.armSkip("Seal.read", 1);
+            Fault.armSkip("Info.readMembers", 1);
             assertEquals(
                     0x6F00,
                     source.inner(INS_EXPORT, 0, data).sw(),
@@ -875,7 +888,7 @@ final class TransferFaultTest {
 
     /** The member count of {@code side}'s persistent members block {@code c ‖ ID₁ ‖ …}. */
     private static int memberCount(Side side) {
-        return Internals.sealArray(side.card.applet(Spec.WALLET_AID))[Seal.OFF_MEMBERS] & 0xFF;
+        return Internals.infoArray(side.card.applet(Spec.WALLET_AID))[2] & 0xFF;
     }
 
     /**
@@ -883,11 +896,11 @@ final class TransferFaultTest {
      * memberSlot} compares {@code P_SELF} and {@code P_CAND} at.
      */
     private static int memberIndex(Side side, byte[] id) {
-        byte[] state = Internals.sealArray(side.card.applet(Spec.WALLET_AID));
-        for (int i = 0; i < (state[Seal.OFF_MEMBERS] & 0xFF); i++) {
+        byte[] state = Internals.infoArray(side.card.applet(Spec.WALLET_AID));
+        for (int i = 0; i < (state[2] & 0xFF); i++) {
             boolean eq = true;
             for (int j = 0; j < 16; j++) {
-                eq &= state[Seal.OFF_MEMBERS + 1 + 16 * i + j] == id[j];
+                eq &= state[2 + 1 + 16 * i + j] == id[j];
             }
             if (eq) {
                 return i;
@@ -1040,7 +1053,7 @@ final class TransferFaultTest {
         assertEquals(0x9000, source.inner(INS_EXPORT, 0, data).sw());
         Internals.hBytes(source.card.applet(Spec.WALLET_AID))[97] = 0;
         try {
-            Fault.armSkip("Seal.read", 1);
+            Fault.armSkip("Info.readMembers", 1);
             assertEquals(
                     0x6F00,
                     source.inner(INS_EXPORT, 1, Vecs.accessHashNew()).sw(),
@@ -1053,7 +1066,7 @@ final class TransferFaultTest {
         assertEquals(0x9000, source.inner(INS_EXPORT, 0, data).sw());
         Internals.hBytes(source.card.applet(Spec.WALLET_AID))[97] = 4;
         try {
-            Fault.armSkip("Seal.read", 1);
+            Fault.armSkip("Info.readMembers", 1);
             assertEquals(
                     0x6F00,
                     source.inner(INS_EXPORT, 1, Vecs.accessHashNew()).sw(),

@@ -398,10 +398,10 @@ qntx-card personalise --sim 127.0.0.1:35963 --scp 03 --baseline baseline.txt \
 
 Measured on this tree (architecture §14.7 R6; the CI build job reports them again):
 
-- **CAP**: `qntx-card.cap` is 146,456 B; the load-file components inside it
-  (`org/qntx/card/javacard/*.cap`) total 31,562 B.
-- **Transient**: the simulator's memory report ends `total 3248 / 3990 (budget 3390)` — 3,248 B
-  of the 3,990 B JCAlgTest pool, inside the §5.1 acceptance budget of 3,390 B.
+- **CAP**: `qntx-card.cap` is 152,785 B; the load-file components inside it
+  (`org/qntx/card/javacard/*.cap`) total 32,628 B.
+- **Transient**: the simulator's memory report ends `total 3441 / 3990 (budget 3590)` — 3,441 B
+  of the 3,990 B JCAlgTest pool, inside the §5.1 acceptance budget of 3,590 B.
 - **Persistent**: ≈ 7.1 KB of objects and arrays plus the ≈ 31 KB CAP against the 157,524 B
   NVM of card A's silicon (architecture §5.1). That is the architecture estimate — the
   simulator accounts transient bytes only, so it is not re-measured here.

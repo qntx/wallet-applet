@@ -332,6 +332,45 @@ public final class Poc5 {
     }
 
     /**
+     * Every int-category argument site of the invokes of {@code owner.name} inside {@code method},
+     * numbered exactly as the agent's ext weave numbers {@code #g<k>.<i>} argument sites. A null
+     * {@code owner} matches every invoke; a null {@code name} every method of the owner.
+     */
+    public static List<Site> argSites(String binaryName, String method, String owner, String name) {
+        String[] prefix = new String[1];
+        List<Site> out = new ArrayList<>();
+        int argIndex = 0;
+        for (Inv inv : invokes(binaryName, method, prefix)) {
+            boolean any = false;
+            boolean wide = false;
+            List<java.lang.constant.ClassDesc> params =
+                    java.lang.constant.MethodTypeDesc.ofDescriptor(inv.desc()).parameterList();
+            for (java.lang.constant.ClassDesc p : params) {
+                char c = p.descriptorString().charAt(0);
+                if (c == 'J' || c == 'D' || c == 'F') wide = true;
+                any |= c != 'L' && c != '[';
+            }
+            if (wide || !any) continue;
+            argIndex++;
+            if ((owner == null || inv.owner().equals(owner))
+                    && (name == null || inv.name().equals(name))) {
+                for (int i = 0; i < params.size(); i++) {
+                    char c = params.get(i).descriptorString().charAt(0);
+                    if (c != 'L' && c != '[' && c != 'J' && c != 'D' && c != 'F') {
+                        out.add(
+                                new Site(
+                                        prefix[0] + "#g" + argIndex + "." + i,
+                                        inv.owner(),
+                                        inv.name(),
+                                        inv.desc()));
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
      * Locates the first byte/short/char array-store site after the {@code occurrence}-th {@code
      * opcode} operator, numbered exactly as the agent numbers {@code #s<k>} store sites. Used for
      * the one-byte XOR stores of the nonce loops without hard-coding bytecode ordinals.

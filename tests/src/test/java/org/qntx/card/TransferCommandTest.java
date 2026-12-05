@@ -342,10 +342,10 @@ final class TransferCommandTest {
         org.junit.jupiter.api.Assertions.assertFalse(
                 Arrays.equals(linkBefore, Internals.linkPrivate(applet)),
                 "link scalar not rewritten by T-INSTALL");
-        byte[] state = Internals.sealArray(applet);
+        byte[] info = Internals.infoArray(applet);
         // members: c(1) ‖ ID(s) ‖ ID(t) ‖ zeros for a two-member wallet
-        for (int i = Seal.OFF_MEMBERS + 33; i < Seal.OFF_MEMBERS + 49; i++) {
-            assertEquals(0, state[i], "members tail byte " + i + " not zeroed");
+        for (int i = 2 + 33; i < 2 + 49; i++) {
+            assertEquals(0, info[i], "members tail byte " + i + " not zeroed");
         }
         // §9.14: the decrypted payload is wiped before the response is sent — the seed
         // must be gone from the APDU buffer the card last touched
