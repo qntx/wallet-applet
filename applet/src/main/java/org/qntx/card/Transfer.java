@@ -282,10 +282,10 @@ final class Transfer {
             ISOException.throwIt(ISO7816.SW_CONDITIONS_NOT_SATISFIED);
         }
         byte[] h = mem.H;
-        h[0] = wallet.seal.origin() == Const.ORIGIN_GENERATED ? (byte) 0x01 : (byte) 0x02;
+        h[0] = wallet.info.origin() == Const.ORIGIN_GENERATED ? (byte) 0x01 : (byte) 0x02;
         Util.arrayCopy(mem.seed, (short) 0, h, (short) 1, (short) 64);
         Util.arrayCopy(buf, dataOff, h, (short) 65, Const.HASH_LEN);
-        wallet.seal.read(Seal.OFF_MEMBERS, h, (short) 97, (short) 49);
+        wallet.info.readMembers(h, (short) 97);
         short c = (short) (h[97] & 0xFF);
         // a pending export implies a member target was found — c ≥ 2 (§9.13 check 3)
         if (c < 2 || c > 3) {
@@ -483,13 +483,12 @@ final class Transfer {
         // not BLANK — a fresh life read so a faulted first read cannot decide
         // the whole block twice — then every equality check, each twice
         if (state.life() != Const.LIFE_BLANK) {
-            if (wallet.seal.origin() != origin || wallet.seal.origin() != origin) {
+            if (wallet.info.origin() != origin || wallet.info.origin() != origin) {
                 ISOException.throwIt(Const.SW_FAULT);
             }
             short memLen = (short) (1 + c * 16);
-            if (wallet.seal.equal(Seal.OFF_MEMBERS, buf, (short) (dataOff + 97), memLen)
-                            != Const.CHECK_OK
-                    || wallet.seal.equal(Seal.OFF_MEMBERS, buf, (short) (dataOff + 97), memLen)
+            if (wallet.info.equalMembers(buf, (short) (dataOff + 97), memLen) != Const.CHECK_OK
+                    || wallet.info.equalMembers(buf, (short) (dataOff + 97), memLen)
                             != Const.CHECK_OK) {
                 ISOException.throwIt(Const.SW_FAULT);
             }
@@ -556,7 +555,7 @@ final class Transfer {
         byte[] p = mem.pub.P;
         identity.id(p, P_SELF);
         identity.cardId(cert, aOff, p, P_CAND);
-        wallet.seal.read(Seal.OFF_MEMBERS, p, P_MEM, (short) 49);
+        wallet.info.readMembers(p, P_MEM);
         short c = (short) (p[P_MEM] & 0xFF);
         if (c < 1 || c > 3) {
             ISOException.throwIt(Const.SW_FAULT);
@@ -652,12 +651,11 @@ final class Transfer {
      * members} and {@code fp} against the payload — each evaluated twice (architecture §6).
      */
     private void reseal(byte[] buf, short dataOff, short c, short origin) {
-        if (wallet.seal.origin() != origin) {
+        if (wallet.info.origin() != origin) {
             ISOException.throwIt(ISO7816.SW_WRONG_DATA);
         }
         short memLen = (short) (1 + c * 16);
-        if (wallet.seal.equal(Seal.OFF_MEMBERS, buf, (short) (dataOff + 97), memLen)
-                != Const.CHECK_OK) {
+        if (wallet.info.equalMembers(buf, (short) (dataOff + 97), memLen) != Const.CHECK_OK) {
             ISOException.throwIt(ISO7816.SW_WRONG_DATA);
         }
         wallet.fpHash(buf, (short) (dataOff + 1), mem.H, H_TH);

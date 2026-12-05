@@ -84,9 +84,14 @@ public final class Internals {
         return (byte[]) get(state(applet), "state");
     }
 
-    /** The persistent {@code seal[163]} array itself (read or corrupt it in tests). */
+    /** The persistent {@code seal[112]} array itself (read or corrupt it in tests). */
     public static byte[] sealArray(Applet applet) {
         return (byte[]) get(get(wallet(applet), "seal"), "seal");
+    }
+
+    /** The persistent {@code info[51]} array itself ({@code origin ‖ members}). */
+    public static byte[] infoArray(Applet applet) {
+        return (byte[]) get(get(wallet(applet), "info"), "info");
     }
 
     /**

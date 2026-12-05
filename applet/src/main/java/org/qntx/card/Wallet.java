@@ -37,10 +37,10 @@ final class Wallet {
     private static final short W_TAG2 = 224;
 
     /**
-     * Public {@link Pub#P} stored-tag staging and {@code ID(A)} slots; secret fingerprints use
-     * {@link Mem#S}.
+     * Secret {@link Mem#S} stored-tag staging and fingerprint slots; the public {@code ID(A)} slot
+     * is in {@link Pub#P}.
      */
-    private static final short P_STAG = 0;
+    private static final short S_STAG = 0;
 
     private static final short P_SFP = 16;
 
@@ -69,6 +69,7 @@ final class Wallet {
     private final Mem mem;
     private final State state;
     final Seal seal;
+    final Info info;
     private final Session session;
     private final Identity identity;
     private final Derivation derivation;
@@ -98,6 +99,7 @@ final class Wallet {
         this.mem = mem;
         this.state = state;
         seal = new Seal();
+        info = new Info();
         this.session = session;
         this.identity = identity;
         this.derivation = derivation;
@@ -425,8 +427,8 @@ final class Wallet {
         seal.write(Seal.OFF_CT, w, W_CT, (short) 64);
         seal.write(Seal.OFF_TAG, w, W_TAG, (short) 16);
         seal.write(Seal.OFF_FP, w, W_FP, Const.HASH_LEN);
-        seal.setCoded(Seal.OFF_ORIGIN, origin);
-        seal.write(Seal.OFF_MEMBERS, members, (short) 0, (short) 49);
+        info.setOrigin(origin);
+        info.writeMembers(members, (short) 0);
         state.writeFails((short) 0);
         linkPrivate.setS(w, W_T, Const.HASH_LEN);
         state.setCoded(State.OFF_OFFER, Const.OFFER_NONE);
@@ -460,9 +462,9 @@ final class Wallet {
 
     /**
      * T-ERASE (§4.3): {@code life ← BLANK}; {@code wrapKey} overwritten with fresh random drawn
-     * before the transaction opens; the seal's {@code ct}, {@code tag}, {@code fp}, {@code origin}
-     * and {@code members} cleared ({@code edCounter} and {@code cert} survive); {@code fails ← 0};
-     * {@code offer ← NONE}.
+     * before the transaction opens; {@code origin} and {@code members} ({@link Info}), then {@code
+     * fp}, {@code ct} and {@code tag} ({@link Seal}) cleared ({@code edCounter} and {@code cert}
+     * survive); {@code fails ← 0}; {@code offer ← NONE}.
      */
     private void tErase() {
         byte[] w = mem.W;
@@ -471,8 +473,8 @@ final class Wallet {
         JCSystem.beginTransaction();
         state.setLife(Const.LIFE_BLANK);
         wrapKey.setKey(w, W_NEWKEY);
-        seal.clear(Seal.OFF_ORIGIN, (short) 2);
-        seal.clear(Seal.OFF_MEMBERS, (short) (Seal.OFF_TAG + 16 - Seal.OFF_MEMBERS));
+        info.clear();
+        seal.clear((short) 0, Const.SEAL_LEN);
         state.writeFails((short) 0);
         linkPrivate.setS(w, W_T, Const.HASH_LEN);
         state.setCoded(State.OFF_OFFER, Const.OFFER_NONE);
@@ -528,8 +530,8 @@ final class Wallet {
         Util.arrayFillNonAtomic(w, tagOff, (short) 16, fill);
         mem.verifyMac.init(mem.kMac, Signature.MODE_SIGN);
         mem.verifyMac.sign(w, W_CT, (short) 64, w, tagOff);
-        seal.read(Seal.OFF_TAG, mem.pub.P, P_STAG, (short) 16);
-        return Bytes.equal(w, tagOff, mem.pub.P, P_STAG, (short) 16);
+        seal.read(Seal.OFF_TAG, mem.S, S_STAG, (short) 16);
+        return Bytes.equal(w, tagOff, mem.S, S_STAG, (short) 16);
     }
 
     /** VERIFY step 9–10: {@code f₁ = fb + 1} — {@code f₁ = L} erases, else {@code 63Cx}. */
@@ -730,9 +732,9 @@ final class Wallet {
     private short walletInfo(byte[] buf) {
         byte[] p = mem.pub.P;
         derivation.masterPublicKey(buf, (short) 0);
-        short o = seal.origin();
+        short o = info.origin();
         buf[Const.COMPRESSED_LEN] = o == Const.ORIGIN_GENERATED ? (byte) 0x01 : (byte) 0x02;
-        seal.read(Seal.OFF_MEMBERS, p, (short) 0, (short) 49);
+        info.readMembers(p, (short) 0);
         short c = (short) (p[0] & 0xFF);
         if (c < 1 || c > 3) {
             ISOException.throwIt(Const.SW_FAULT);

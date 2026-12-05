@@ -161,4 +161,24 @@ final class CodedStateTest {
         assertNotEquals(Const.ORIGIN_GENERATED, Const.ORIGIN_IMPORTED);
         assertNotEquals(Const.OFFER_NONE, Const.OFFER_VALID);
     }
+
+    /**
+     * §16.1 item 5: persistent clears copy from the 32-byte {@link Const#ZEROS} in chunks of at
+     * most 32 bytes; a 33-byte remainder must split rather than read past the zero block. No applet
+     * caller clears a span with a 33-byte remainder since the seal/info split, so the chunk bound
+     * is exercised directly.
+     */
+    @Test
+    void clearBytesSplitsIntoChunksOfAtMost32() {
+        for (int len : new int[] {1, 32, 33, 65, 97}) {
+            byte[] a = new byte[len + 2];
+            java.util.Arrays.fill(a, (byte) 0xA5);
+            State.clearBytes(a, (short) 1, (short) len);
+            assertEquals((byte) 0xA5, a[0], "byte before the span");
+            assertEquals((byte) 0xA5, a[len + 1], "byte after the span");
+            for (int i = 1; i <= len; i++) {
+                assertEquals(0, a[i], "len " + len + " byte " + i);
+            }
+        }
+    }
 }

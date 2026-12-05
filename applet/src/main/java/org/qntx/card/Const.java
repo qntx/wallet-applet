@@ -324,7 +324,8 @@ final class Const {
     static final short COMPRESSED_LEN = 33;
     static final short CERT_LEN = 97;
     static final short STATE_LEN = 111;
-    static final short SEAL_LEN = 163;
+    static final short SEAL_LEN = 112;
+    static final short INFO_LEN = 51;
     static final short AES_KEY_LEN = 16;
     static final short HASH_LEN = 32;
 

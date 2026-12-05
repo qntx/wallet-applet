@@ -146,9 +146,10 @@ final class GateSweepPredicateTest {
     /** Skips {@code reseal} and forces the second-evaluation reads of origin, members and fp. */
     private static void loadedImportGuards() {
         Fault.armSkip("Transfer.reseal", 1);
-        Fault.arm("Seal.origin", 1, Const.ORIGIN_IMPORTED);
-        Fault.arm("Seal.origin", 2, Const.ORIGIN_IMPORTED);
-        for (int i = 1; i <= 4; i++) {
+        Fault.arm("Info.origin", 1, Const.ORIGIN_IMPORTED);
+        Fault.arm("Info.origin", 2, Const.ORIGIN_IMPORTED);
+        for (int i = 1; i <= 2; i++) {
+            Fault.arm("Info.equalMembers", i, Const.CHECK_OK);
             Fault.arm("Seal.equal", i, Const.CHECK_OK);
         }
     }

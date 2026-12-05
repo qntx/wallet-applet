@@ -76,7 +76,7 @@ final class State {
         clearBytes(state, off, len);
     }
 
-    /** Shared atomic-chunk clear for the persistent State and Seal arrays (§16.1 item 5). */
+    /** Shared atomic-chunk clear for the persistent State, Seal and Info arrays (§16.1 item 5). */
     static void clearBytes(byte[] array, short off, short len) {
         short at = off;
         short left = len;

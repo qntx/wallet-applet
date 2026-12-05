@@ -14,19 +14,20 @@ import org.qntx.card.sim.Card;
 
 /**
  * §14.2/architecture §5: every wallet transaction must fit the commit buffer with margin. The
- * seal's isolation in its own persistent array adds one array span to T-CREATE, T-INSTALL and
- * T-ERASE (3072 B); T-FAIL and T-OK write the failure pair and session bits (1024 B). {@code
- * card.commits()} is reset per command, so it reports the command's transactions.
+ * seal's and info's isolation in their own persistent arrays adds two array spans to T-CREATE,
+ * T-INSTALL and T-ERASE (4096 B); T-FAIL and T-OK write the failure pair and session bits (1024 B).
+ * {@code card.commits()} is reset per command, so it reports the command's transactions.
  */
 final class CommitCapacityTest {
 
     /** Half of card A's 5120 B commit buffer (spec §3 item 8). */
     private static final int BUFFER = 2560;
 
-    // The simulator charges two pages per touched array at worst alignment. The seal's own array
-    // therefore puts T-CREATE, T-INSTALL and T-ERASE at exactly 3072 B in the model, above half the
-    // buffer; spec §3 item 8 is the on-card admission measurement gated by the real-card memory
-    // tests, not by this simulator's worst-alignment charge.
+    // The simulator charges two pages per touched array at worst alignment. The seal and info
+    // arrays therefore put T-CREATE, T-INSTALL and T-ERASE at exactly 4096 B in the model, above
+    // half the buffer but below the simulator's 5120 B limit; spec §3 item 8 is the on-card
+    // admission measurement gated by the real-card memory tests, not by this simulator's
+    // worst-alignment charge.
 
     private Card card;
     private Session session;
@@ -64,7 +65,7 @@ final class CommitCapacityTest {
         assertEquals(0x9000, Vecs.roundtrip(card, session, 0x21, 1, 0, data).sw());
         List<Integer> commits = card.commits();
         assertEquals(1, commits.size(), "T-CREATE is a single commit");
-        assertEquals(3072, (int) commits.get(0), "T-CREATE commit bytes");
+        assertEquals(4096, (int) commits.get(0), "T-CREATE commit bytes");
         System.out.println("T-CREATE commit bytes: " + commits.get(0));
     }
 
@@ -115,14 +116,14 @@ final class CommitCapacityTest {
         assertEquals(0x9000, Vecs.roundtrip(card, session, 0x24, 0, 0, new byte[0]).sw());
         List<Integer> erase = card.commits();
         assertEquals(1, erase.size(), "T-ERASE is a single commit");
-        assertEquals(3072, (int) erase.get(0), "T-ERASE commit bytes");
+        assertEquals(4096, (int) erase.get(0), "T-ERASE commit bytes");
         System.out.println("T-ERASE commit bytes: " + erase.get(0));
     }
 
     /**
      * The transfer transactions (§9.12–§9.14): T-OFFER regenerates the persistent link pair (2048
      * B), a repeat OFFER while {@code offer = VALID} commits nothing, and T-INSTALL is a single
-     * 3072 B commit both for a BLANK install and a LOADED re-seal.
+     * 4096 B commit both for a BLANK install and a LOADED re-seal.
      */
     @Test
     void offerAndInstallTransactionsFit() throws Exception {
@@ -167,7 +168,7 @@ final class CommitCapacityTest {
         assertEquals(0x9000, Vecs.roundtrip(target, tSession, 0x42, 1, 0, payload).sw(), "IMPORT1");
         List<Integer> install = target.commits();
         assertEquals(1, install.size(), "T-INSTALL (BLANK) is a single commit");
-        assertEquals(3072, (int) install.get(0), "T-INSTALL (BLANK) commit bytes");
+        assertEquals(4096, (int) install.get(0), "T-INSTALL (BLANK) commit bytes");
         System.out.println("T-INSTALL (BLANK) commit bytes: " + install.get(0));
 
         // the LOADED re-seal: fresh offer + export, same single commit
@@ -185,7 +186,7 @@ final class CommitCapacityTest {
         assertEquals(0x9000, Vecs.roundtrip(target, tSession, 0x42, 1, 0, payload).sw());
         List<Integer> reseal = target.commits();
         assertEquals(1, reseal.size(), "T-INSTALL (LOADED) is a single commit");
-        assertEquals(3072, (int) reseal.get(0), "T-INSTALL (LOADED) commit bytes");
+        assertEquals(4096, (int) reseal.get(0), "T-INSTALL (LOADED) commit bytes");
         System.out.println("T-INSTALL (LOADED) commit bytes: " + reseal.get(0));
     }
 }
