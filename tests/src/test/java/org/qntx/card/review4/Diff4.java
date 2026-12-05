@@ -262,7 +262,7 @@ public final class Diff4 {
         return p;
     }
 
-    // ---- BouncyCastle second oracle --------------------------------------------------
+    // BouncyCastle second oracle
 
     private static boolean bcEcdsa(H4.Pt pub, byte[] digest, byte[] sig) {
         ECPoint q = K1.getCurve().createPoint(pub.x(), pub.y());

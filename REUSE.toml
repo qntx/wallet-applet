@@ -13,7 +13,6 @@ path = [
     "**/*.gradle.kts",
     "gradle.properties",
     "AGENTS.md",
-    "CONTRIBUTING.md",
     "LICENSE",
     "README.md",
     "SECURITY.md",

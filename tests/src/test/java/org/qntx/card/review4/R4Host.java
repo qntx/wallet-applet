@@ -32,7 +32,7 @@ final class R4Host {
 
     private R4Host() {}
 
-    // ---- vectors -------------------------------------------------------------
+    // vectors
 
     static Map<String, Object> vec(String name) {
         try {
@@ -206,7 +206,7 @@ final class R4Host {
         throw new IllegalStateException("derivation.json lacks ed25519 solana");
     }
 
-    // ---- card/session setups -----------------------------------------------------
+    // card/session setups
 
     /** A card set under one CA: transport, card handle and (when opened) session. */
     static final class World {
@@ -317,7 +317,7 @@ final class R4Host {
         return Card4.sw(rapdu);
     }
 
-    // ---- persistent-image oracle (reflection only; §16.1) ------------------------
+    // persistent-image oracle (reflection only; §16.1)
 
     /** A field-level snapshot of every persistent field of §4.2 plus the key objects. */
     static final class Image {

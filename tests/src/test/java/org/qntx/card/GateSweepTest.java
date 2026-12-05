@@ -321,7 +321,7 @@ final class GateSweepTest {
         return payload != null && Arrays.equals(seed, Arrays.copyOfRange(payload, 1, 65));
     }
 
-    // ── scenario factories ───────────────────────────────────────────────────
+    // scenario factories
 
     /** SX: EXPORT to an attacker whose {@code sig_T} is signed under {@code priv} (1 or k). */
     static Factory exportToAttacker(BigInteger priv) {
@@ -784,7 +784,7 @@ final class GateSweepTest {
         };
     }
 
-    // ── the public candidate set (architecture §6) ──────────────────────────
+    // the public candidate set (architecture §6)
 
     /** x-coordinate of the secp256k1 generator — a public point of every transcript. */
     private static final byte[] X_G = Arrays.copyOf(Crypto.publicKey(BigInteger.ONE), 32);
@@ -2055,7 +2055,7 @@ final class GateSweepTest {
     }
 
     /** The card session's four derived keys {@code kCe ‖ kCm ‖ kRe ‖ kRm} (read-back). */
-    // ── the sweep engine ─────────────────────────────────────────────────────
+    // the sweep engine
 
     /** Immutable secret-set window indexes; one scenario reuses one set across its attempts. */
     private static final Map<List<ByteBuffer>, List<Set<ByteBuffer>>> C1W_WINDOWS =
@@ -2683,7 +2683,7 @@ final class GateSweepTest {
         assertEquals(0, counts[RELEASED], name + " released under single faults");
     }
 
-    // ── the scenarios ────────────────────────────────────────────────────────
+    // the scenarios
 
     @Test
     void sxExportToAttackerKey1() throws Exception {

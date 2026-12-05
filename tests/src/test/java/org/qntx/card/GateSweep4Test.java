@@ -121,7 +121,7 @@ final class GateSweep4Test {
         assumeTrue(Agent.siteWeaving(), "the sweep needs the agent's site weave (gateSweep task)");
     }
 
-    // ── helpers ──────────────────────────────────────────────────────────────
+    // helpers
 
     private static byte[] cat(byte[]... parts) {
         int n = 0;
@@ -193,7 +193,7 @@ final class GateSweep4Test {
         }
     }
 
-    // ── K: the BIP-340 nonce predicate ──────────────────────────────────────
+    // K: the BIP-340 nonce predicate
 
     /**
      * SB: verified, {@code SIGN_BIP340} of two messages on one path. With the seed known host-side
@@ -278,7 +278,7 @@ final class GateSweep4Test {
         };
     }
 
-    // ── K: the Ed25519 nonce predicate ──────────────────────────────────────
+    // K: the Ed25519 nonce predicate
 
     /**
      * SD: verified, two {@code SIGN_ED25519} streams on one path. The card computes {@code k} over
@@ -367,7 +367,7 @@ final class GateSweep4Test {
         };
     }
 
-    // ── K: ECDSA (platform nonce) ───────────────────────────────────────────
+    // K: ECDSA (platform nonce)
 
     /**
      * SEC: two {@code SIGN_ECDSA} digests on a non-hardened and a hardened leaf under a rolling
@@ -415,7 +415,7 @@ final class GateSweep4Test {
         };
     }
 
-    // ── O2 / E / O3: the record layer ───────────────────────────────────────
+    // O2 / E / O3: the record layer
 
     /**
      * Every 16-byte window of {@code plain} that occurs in {@code raw} (O2): a passive observer
@@ -588,7 +588,7 @@ final class GateSweep4Test {
         return GateSweepTest.tags(first, krm) && GateSweepTest.tags(replayed, krm);
     }
 
-    // ── rows with no secret output: STATUS, WAIT, ERASE, OFFER ──────────────
+    // rows with no secret output: STATUS, WAIT, ERASE, OFFER
 
     /**
      * SST/SW/SER/SOFF: verified commands whose only possible release is secret material on the
@@ -635,7 +635,7 @@ final class GateSweep4Test {
         };
     }
 
-    // ── re-SELECT mid stream / mid export ───────────────────────────────────
+    // re-SELECT mid stream / mid export
 
     /**
      * SSEL: begin an Ed25519 stream (or a pending export), re-SELECT the wallet, open and verify a
@@ -685,7 +685,7 @@ final class GateSweep4Test {
         };
     }
 
-    // ── outer commands: PERSONALIZE, GET_IDENTITY + init, NDEF ──────────────
+    // outer commands: PERSONALIZE, GET_IDENTITY + init, NDEF
 
     /**
      * SPZ: PERSONALIZE on a FACTORY card with a certificate the CA did not sign (its signature
@@ -779,7 +779,7 @@ final class GateSweep4Test {
         };
     }
 
-    // ── predicate self-checks (design §9) ───────────────────────────────────
+    // predicate self-checks (design §9)
 
     /**
      * Each signing scenario's unfaulted run recovers two nonces and is refused; a nonce equal to a
@@ -836,7 +836,7 @@ final class GateSweep4Test {
         Rng.reset();
     }
 
-    // ── the scenarios ────────────────────────────────────────────────────────
+    // the scenarios
 
     @Test
     void sbBip340() throws Exception {

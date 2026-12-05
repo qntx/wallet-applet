@@ -85,7 +85,7 @@ final class PeerSlotSecondEvalTest {
         return new Object[] {card, session};
     }
 
-    // ── T3a: a preloaded attacker-known key in the slot ─────────────────────
+    // T3a: a preloaded attacker-known key in the slot
 
     /**
      * Slot 0 holds a key the attacker knows — {@code 1·G} and a random {@code k·G} — and {@code
@@ -157,7 +157,7 @@ final class PeerSlotSecondEvalTest {
         }
     }
 
-    // ── T3b: the second hashM feeds the second evaluation ────────────────────
+    // T3b: the second hashM feeds the second evaluation
 
     /**
      * {@code hashM} evaluated twice in {@code import0}, each into its own TH slot: skipping the
@@ -211,7 +211,7 @@ final class PeerSlotSecondEvalTest {
         }
     }
 
-    // ── T3c: forcing recheckPeer's internals still refuses ──────────────────
+    // T3c: forcing recheckPeer's internals still refuses
 
     /**
      * A forced failure inside {@code recheckPeer} — the {@code decompress} of the certificate point

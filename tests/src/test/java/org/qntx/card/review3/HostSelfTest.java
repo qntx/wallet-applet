@@ -59,7 +59,7 @@ final class HostSelfTest {
         return (List<Map<String, Object>>) d.get(key);
     }
 
-    // ---------------------------------------------------------------- §1 primitives
+    // §1 primitives
 
     @Test
     void kdfVectors() throws Exception {
@@ -109,7 +109,7 @@ final class HostSelfTest {
         assertNull(H3.unM2(noMarker));
     }
 
-    // ---------------------------------------------------------------- §5 identity / certificates
+    // §5 identity / certificates
 
     @Test
     void certVectors() throws Exception {
@@ -132,7 +132,7 @@ final class HostSelfTest {
         }
     }
 
-    // ---------------------------------------------------------------- §8 session / records
+    // §8 session / records
 
     @Test
     void sessionVectors() throws Exception {
@@ -237,7 +237,7 @@ final class HostSelfTest {
         }
     }
 
-    // ---------------------------------------------------------------- §7.2/§10.1 wrapping
+    // §7.2/§10.1 wrapping
 
     @Test
     void wrapVectors() throws Exception {
@@ -259,7 +259,7 @@ final class HostSelfTest {
         }
     }
 
-    // ---------------------------------------------------------------- §9.13–9.14 transfer
+    // §9.13–9.14 transfer
 
     @Test
     void transferVectors() throws Exception {
@@ -330,7 +330,7 @@ final class HostSelfTest {
         throw new IllegalArgumentException("no card " + name);
     }
 
-    // ---------------------------------------------------------------- §10.2–10.3 derivation
+    // §10.2–10.3 derivation
 
     @Test
     void bip32Vectors() throws Exception {
@@ -399,7 +399,7 @@ final class HostSelfTest {
         return out;
     }
 
-    // ---------------------------------------------------------------- BouncyCastle oracle
+    // BouncyCastle oracle
 
     @Test
     void bouncyCastleCrossCheck() {

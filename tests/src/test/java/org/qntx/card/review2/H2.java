@@ -65,7 +65,7 @@ final class H2 {
 
     private H2() {}
 
-    // ----- byte utilities -----------------------------------------------------
+    // byte utilities
 
     static byte[] hex(String s) {
         if ((s.length() & 1) != 0) {
@@ -113,7 +113,7 @@ final class H2 {
         return new byte[] {(byte) (v >> 24), (byte) (v >> 16), (byte) (v >> 8), (byte) v};
     }
 
-    // ----- hashes and MACs ----------------------------------------------------
+    // hashes and MACs
 
     static byte[] sha256(byte[] data) {
         try {
@@ -220,7 +220,7 @@ final class H2 {
         return cat(first, second);
     }
 
-    // ----- secp256k1 ----------------------------------------------------------
+    // secp256k1
 
     static BigInteger intbe(byte[] b) {
         return new BigInteger(1, b);
@@ -299,7 +299,7 @@ final class H2 {
         return verifier.verifySignature(hash32, r, s);
     }
 
-    // ----- BIP-32 / SLIP-10 (spec sections 10.2-10.4) ---------------------------
+    // BIP-32 / SLIP-10 (spec sections 10.2-10.4)
 
     // spec section 10.2: I = HMAC-SHA512("Bitcoin seed", seed).
     static BigInteger bip32MasterPriv(byte[] seed) {
@@ -342,7 +342,7 @@ final class H2 {
         return new byte[][] {Arrays.copyOfRange(i, 0, 32), Arrays.copyOfRange(i, 32, 64)};
     }
 
-    // ----- Wei25519 / ed25519 (spec section 10.4) -------------------------------
+    // Wei25519 / ed25519 (spec section 10.4)
 
     // W(P) = X(32) || Y(32) of a scalar multiple on Wei25519; scalar reduced mod l.
     static byte[] weiPoint(BigInteger scalar) {
@@ -396,7 +396,7 @@ final class H2 {
         return verifier.verifySignature(sig64);
     }
 
-    // ----- BIP-340 --------------------------------------------------------------
+    // BIP-340
 
     static byte[] taggedHash(String tag, byte[] msg) {
         byte[] th = sha256(ascii(tag));

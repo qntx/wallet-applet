@@ -37,7 +37,7 @@ import org.qntx.card.sim.TornException;
  */
 public final class Tear4 {
 
-    // ---- §4.2 state regions (State.OFF_*), names for reports -------------------------
+    // §4.2 state regions (State.OFF_*), names for reports
     private static final int[][] REGIONS = {
         {0, 2},
         {2, 6},
@@ -115,7 +115,7 @@ public final class Tear4 {
                         + "ms");
     }
 
-    // ---- harness ---------------------------------------------------------------------
+    // harness
 
     private interface Setup {
         R4Host.World make() throws Exception;
@@ -211,7 +211,7 @@ public final class Tear4 {
         return R4Host.image(w.tx);
     }
 
-    // ---- image helpers -----------------------------------------------------------------
+    // image helpers
 
     private static byte[] region(byte[] state, int r) {
         return Arrays.copyOfRange(state, REGIONS[r][0], REGIONS[r][1]);
@@ -335,7 +335,7 @@ public final class Tear4 {
         return null;
     }
 
-    // ---- generic liveness ----------------------------------------------------------------
+    // generic liveness
 
     /** OPEN a fresh session post-power-up; sw of OPEN must be 9000. */
     private static String openOrFail(R4Host.World w) {
@@ -393,7 +393,7 @@ public final class Tear4 {
         return null;
     }
 
-    // ---- commands ------------------------------------------------------------------------
+    // commands
 
     private static List<Cmd> commands() {
         List<Cmd> out = new ArrayList<>();
@@ -1087,7 +1087,7 @@ public final class Tear4 {
         return out;
     }
 
-    // ---- setups needing extra context -----------------------------------------------------
+    // setups needing extra context
 
     private static final class Pending {
         R4Host.World target;

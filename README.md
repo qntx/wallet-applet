@@ -8,8 +8,8 @@ are generated on the card (or transferred once from another card of the same set
 reveals a key, the seed or the access code.
 
 [`spec/protocol.md`](spec/protocol.md) is the single normative specification (protocol 1, not yet
-frozen); [`spec/vectors/`](spec/vectors/) holds its test vectors. [`AGENTS.md`](AGENTS.md) lists
-the invariants every change keeps.
+frozen); [`spec/vectors/`](spec/vectors/) holds its test vectors. [`AGENTS.md`](AGENTS.md) holds
+the gate and the rules no check enforces.
 
 ## Status
 
