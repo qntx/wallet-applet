@@ -132,7 +132,7 @@ final class TransferFaultTest {
                 what + " must be 6F00/6A80, was " + Integer.toHexString(sw));
     }
 
-    // ── EXPORT0 ─────────────────────────────────────────────────────────────
+    // EXPORT0
 
     @Test
     void export0CertificateForced() throws Exception {
@@ -180,7 +180,7 @@ final class TransferFaultTest {
         }
     }
 
-    // ── IMPORT0 ─────────────────────────────────────────────────────────────
+    // IMPORT0
 
     /** A LOADED target that holds the shared wallet, with a live offer. */
     private static Side loadedTarget(Side source) throws Exception {
@@ -258,7 +258,7 @@ final class TransferFaultTest {
         assertEquals(2, calls, "identity reads in both evaluations, BLANK");
     }
 
-    // ── IMPORT1 ─────────────────────────────────────────────────────────────
+    // IMPORT1
 
     /** Arms a pending import of a genuine export on {@code target} (LOADED, offered). */
     private static byte[][] armImport(Side target, Side source) throws Exception {
@@ -481,7 +481,7 @@ final class TransferFaultTest {
         }
     }
 
-    // ── EXPORT1 ─────────────────────────────────────────────────────────────
+    // EXPORT1
 
     @Test
     void export1VerifiedForced() throws Exception {
@@ -524,7 +524,7 @@ final class TransferFaultTest {
         }
     }
 
-    // ── OFFER ────────────────────────────────────────────────────────────────
+    // OFFER
 
     @Test
     void offerLifeForced() throws Exception {

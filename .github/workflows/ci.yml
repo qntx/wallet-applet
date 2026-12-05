@@ -21,7 +21,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # the pull request's own commits, for the subject check below
+          fetch-depth: 0
           persist-credentials: false
+      - name: Conventions
+        # on a pull request HEAD is the merge commit and its first parent the base
+        run: .github/scripts/conventions.sh ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
       - name: REUSE lint
         # the official image, pinned to the multi-arch index digest tag 6 resolved to
         # on 2026-11-25 (fsfe/reuse:6.3.0, pushed 2026-10-30); was fsfe/reuse-action@v6

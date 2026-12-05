@@ -152,7 +152,7 @@ final class DerivationFaultTest {
         }
     }
 
-    // ── EXPORT P1=00: two products, two KDFs, read-back (E8, E10/E11, E17) ────
+    // EXPORT P1=00: two products, two KDFs, read-back (E8, E10/E11, E17)
 
     /**
      * O2's twin on the export path: a skipped scalar draw leaves the wiped {@code H[65..97)}; the
@@ -252,7 +252,7 @@ final class DerivationFaultTest {
         }
     }
 
-    // ── IMPORT P1=00: two products, two KDFs, read-back (I6/I7, I10) ──────────
+    // IMPORT P1=00: two products, two KDFs, read-back (I6/I7, I10)
 
     /** A BLANK target with a live offer and a member source's genuine import head. */
     private static Object[] importHead(Side target, EmuMember source) throws Exception {
@@ -321,7 +321,7 @@ final class DerivationFaultTest {
         }
     }
 
-    // ── EXPORT P1=01 staged copies (X4/X5) ───────────────────────────────────
+    // EXPORT P1=01 staged copies (X4/X5)
 
     /**
      * The payload's seed or access-hash staging copy skipped → the staged buffer holds zeros and
@@ -344,7 +344,7 @@ final class DerivationFaultTest {
         }
     }
 
-    // ── Wallet.install staged copies (J8/J9) ─────────────────────────────────
+    // Wallet.install staged copies (J8/J9)
 
     /**
      * Runs {@code IMPORT P1=01} of a genuine record sealed for {@code target}'s pending import with
@@ -422,7 +422,7 @@ final class DerivationFaultTest {
         }
     }
 
-    // ── CREATE entropy, seed hash and staged copies (C2–C4, C6, C7, C9) ──────
+    // CREATE entropy, seed hash and staged copies (C2–C4, C6, C7, C9)
 
     /**
      * {@code nextBytes} of the {@code t} draw skipped → the wiped slot stays {@code 0³²} and the
@@ -505,7 +505,7 @@ final class DerivationFaultTest {
         }
     }
 
-    // ── OPEN: scalar range check, two KDFs, key read-back (O2, O5, O6) ────────
+    // OPEN: scalar range check, two KDFs, key read-back (O2, O5, O6)
 
     /**
      * The scalar draw skipped → {@code x = 0³²} (scratch is wiped after every command) and the

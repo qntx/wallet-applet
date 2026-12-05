@@ -89,7 +89,7 @@ public final class Points4 {
         if (!ok) mm.printf("- `%s.%s`: %s%n", group, name, why);
     }
 
-    // ---- malformed point batteries ---------------------------------------------------------
+    // malformed point batteries
 
     private static byte[] pt(byte[] base, int off, int v) {
         byte[] out = base.clone();
@@ -236,7 +236,7 @@ public final class Points4 {
         return out;
     }
 
-    // ---- OPEN hostEph ---------------------------------------------------------------------
+    // OPEN hostEph
 
     /**
      * OPEN with {@code eph}: on a sessionless BLANK card the answer is the spec's; on a card with
@@ -302,7 +302,7 @@ public final class Points4 {
         }
     }
 
-    // ---- PERSONALIZE cert / caKey -----------------------------------------------------------
+    // PERSONALIZE cert / caKey
 
     private static void personalize() throws Exception {
         for (String[] v : compressedVariants(goodA())) {
@@ -349,7 +349,7 @@ public final class Points4 {
         }
     }
 
-    // ---- EXPORT P1=00: cert_T and LK_T --------------------------------------------------------
+    // EXPORT P1=00: cert_T and LK_T
 
     /** A verified SOURCE card + a BLANK peer (its offer supplies cert_T and LK_T). */
     private static final class XCtx {
@@ -435,7 +435,7 @@ public final class Points4 {
         return Arrays.copyOf(o.data(), 65);
     }
 
-    // ---- IMPORT P1=00: cert_S and E ------------------------------------------------------------
+    // IMPORT P1=00: cert_S and E
 
     /** A BLANK target with offer VALID, plus a LOADED peer that produced a real export head. */
     private static final class ICtx {

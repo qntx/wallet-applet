@@ -93,7 +93,7 @@ public final class ConformanceMatrix4 {
         csv.printf("%s,%s,,,%s,%s%n", group, name, "SKIP", why);
     }
 
-    // ---- part 1: apdu.json replay ---------------------------------------------------
+    // part 1: apdu.json replay
 
     private static final class Peer {
         R4Host.World w;
@@ -341,7 +341,7 @@ public final class ConformanceMatrix4 {
         return o.data();
     }
 
-    // ---- symbols ----------------------------------------------------------------------
+    // symbols
 
     private static byte[] symbol(String name, Ctx ctx) {
         byte[] a = ctx.a();
@@ -441,7 +441,7 @@ public final class ConformanceMatrix4 {
         return H4.unhex(out.toString());
     }
 
-    // ---- response templates ------------------------------------------------------------
+    // response templates
 
     private static void checkResponse(
             String group, String name, String template, byte[] body, Ctx ctx) {
@@ -646,7 +646,7 @@ public final class ConformanceMatrix4 {
         }
     }
 
-    // ---- part 2: §8.3–8.4 record errors ------------------------------------------------
+    // part 2: §8.3–8.4 record errors
 
     private interface Send {
         byte[] send(R4Host.World w) throws Exception;
@@ -846,7 +846,7 @@ public final class ConformanceMatrix4 {
         }
     }
 
-    // ---- part 3: §8.5 teardown ------------------------------------------------------------
+    // part 3: §8.5 teardown
 
     private static void teardown() {
         // SELECT of the wallet applet tears the session
@@ -935,7 +935,7 @@ public final class ConformanceMatrix4 {
         }
     }
 
-    // ---- part 4: §9.3 counters — verify-sequence.json --------------------------------------
+    // part 4: §9.3 counters — verify-sequence.json
 
     private static final byte[] RIGHT = filled(0x11);
     private static final byte[] WRONG = filled(0x22);
@@ -1205,7 +1205,7 @@ public final class ConformanceMatrix4 {
         }
     }
 
-    // ---- part 5: §15 NDEF ------------------------------------------------------------------
+    // part 5: §15 NDEF
 
     private static void ndef() {
         R4Host.World w = R4Host.uninit(R4Host.vectorCa());
@@ -1277,7 +1277,7 @@ public final class ConformanceMatrix4 {
         row("ndef", "wrong-cla", 0x6E00, R4Host.sw(w.tx.transmit(H4.unhex("80b0000000"))), null);
     }
 
-    // ---- part 6: generated spec-text matrix -------------------------------------------
+    // part 6: generated spec-text matrix
     //
     // Axes: card state {UNINIT, FACTORY, BLANK, LOADED, ERASED-by-limit} x session {none,
     // open-unverified, verified, pending stream, pending export, pending import} x every

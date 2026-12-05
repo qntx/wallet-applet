@@ -151,7 +151,7 @@ final class ComparisonFaultTest {
         return map;
     }
 
-    // ── Session.open: the second scalar check and the two key comparisons ────
+    // Session.open: the second scalar check and the two key comparisons
 
     @Test
     void openInRangeForcedIsCaught() throws Exception {
@@ -175,7 +175,7 @@ final class ComparisonFaultTest {
         assertEquals("{1=28416, 2=28416}", map.toString(), "open equal");
     }
 
-    // ── Session.wrap/export1: the duplicated output comparisons ────────────
+    // Session.wrap/export1: the duplicated output comparisons
 
     @Test
     void responsePadMismatchIsFault() throws Exception {
@@ -309,7 +309,7 @@ final class ComparisonFaultTest {
         return (short) (((words[4] & 0xFF) << 8) | (words[5] & 0xFF));
     }
 
-    // ── CREATE: zero checks and staged copies ────────────────────────────────
+    // CREATE: zero checks and staged copies
 
     @Test
     void createZeroChecksForcedAreCaught() throws Exception {
@@ -478,7 +478,7 @@ final class ComparisonFaultTest {
                 "create1 equal");
     }
 
-    // ── CHANGE: the staged access hash ───────────────────────────────────────
+    // CHANGE: the staged access hash
 
     @Test
     void changeStagedCopyForcedIsCaught() throws Exception {
@@ -505,7 +505,7 @@ final class ComparisonFaultTest {
                 "change equal");
     }
 
-    // ── EXPORT/IMPORT: the second scalar checks and the key comparisons ──────
+    // EXPORT/IMPORT: the second scalar checks and the key comparisons
 
     @Test
     void exportInRangeForcedIsCaught() throws Exception {
@@ -719,7 +719,7 @@ final class ComparisonFaultTest {
         assertEquals("{1=28416, 2=28416}", map.toString(), "import0 agree");
     }
 
-    // ── Wallet.install (IMPORT P1=01): the staged payload copies ─────────────
+    // Wallet.install (IMPORT P1=01): the staged payload copies
 
     @Test
     void installStagedCopiesForcedAreCaught() throws Exception {
@@ -772,7 +772,7 @@ final class ComparisonFaultTest {
                 "import1 equal");
     }
 
-    // ── Session words and range helpers: direct (Internals) checks ───────────
+    // Session words and range helpers: direct (Internals) checks
 
     private static ISOException fault(ThrowingRunnable r) {
         try {

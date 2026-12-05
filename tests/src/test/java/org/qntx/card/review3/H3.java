@@ -51,7 +51,7 @@ final class H3 {
 
     private H3() {}
 
-    // ---------------------------------------------------------------- bytes
+    // bytes
 
     /** Lowercase hex of {@code b}, the vector-file encoding of §18. */
     static String hex(byte[] b) {
@@ -125,7 +125,7 @@ final class H3 {
         return out;
     }
 
-    // ---------------------------------------------------------------- digests
+    // digests
 
     static byte[] sha256(byte[] x) {
         try {
@@ -154,7 +154,7 @@ final class H3 {
         }
     }
 
-    // ---------------------------------------------------------------- AES / CMAC
+    // AES / CMAC
 
     /** {@code AES(K, X)}: one 16-byte block of AES-128 encryption (§1). */
     static byte[] aesBlock(byte[] key, byte[] block) {
@@ -199,7 +199,7 @@ final class H3 {
         return out;
     }
 
-    // ---------------------------------------------------------------- M2 padding (§1)
+    // M2 padding (§1)
 
     /** {@code M2(X)}: ISO/IEC 9797-1 padding method 2, {@code X ‖ 0x80 ‖ 0ᵏ} (§1). */
     static byte[] m2(byte[] x) {
@@ -228,7 +228,7 @@ final class H3 {
         return null;
     }
 
-    // ---------------------------------------------------------------- KDFs (§1)
+    // KDFs (§1)
 
     /**
      * {@code KDF(Z, label, ctx, len)}: NIST SP 800-56C Rev. 2 §4.1 option 1 with H = SHA-256 and
@@ -258,7 +258,7 @@ final class H3 {
         return cat(cmac(k, i1), cmac(k, i2));
     }
 
-    // ---------------------------------------------------------------- secp256k1 (§1, §10.5)
+    // secp256k1 (§1, §10.5)
 
     /** A uniform scalar in {@code [1, n − 1]}. */
     static BigInteger randomScalar() {
@@ -357,7 +357,7 @@ final class H3 {
         return Arrays.copyOf(sha256(compressedA), 16);
     }
 
-    // ---------------------------------------------------------------- BIP-32 (§10.2–10.3)
+    // BIP-32 (§10.2–10.3)
 
     /**
      * §10.2: {@code I = HMAC-SHA512("Bitcoin seed", seed)}. Returns {@code kM(32) ‖ cM(32)}, or
@@ -454,7 +454,7 @@ final class H3 {
         return new byte[][] {k, c, compress(point(pubPoint(bigInt(k))))};
     }
 
-    // ---------------------------------------------------------------- misc
+    // misc
 
     /** The {@code u32} path encoding of §9.2: {@code depth(1) ‖ u32(index) …}. */
     static byte[] pathBytes(long... indices) {

@@ -257,7 +257,7 @@ final class TransferDoc {
                 "rejectedPayloads", rejectedPayloads(transfers.get(0), transfers.get(1), third));
     }
 
-    // ── cards / decompress ─────────────────────────────────────────────
+    // cards / decompress
 
     private static Object cardRow(Card c) {
         return Vec.object(
@@ -368,7 +368,7 @@ final class TransferDoc {
                 reason);
     }
 
-    // ── wallets ────────────────────────────────────────────────────────
+    // wallets
 
     private static Wallet importedWallet(Card source, Card target) {
         byte[] seed = Vec.det("transfer/imported/seed", 64);
@@ -451,7 +451,7 @@ final class TransferDoc {
         return found - (found > self ? 1 : 0);
     }
 
-    // ── probes ─────────────────────────────────────────────────────────
+    // probes
 
     /** The Legendre symbol of {@code v}: 1 residue, −1 non-residue, 0 zero. */
     private static int legendre(BigInteger v) {
@@ -501,7 +501,7 @@ final class TransferDoc {
         return out;
     }
 
-    // ── rejected tables ────────────────────────────────────────────────
+    // rejected tables
 
     private static byte[] signForOffer(Card target, byte[] lk) {
         byte[] hash = Crypto.sha256(LABEL_OFFER, lk);

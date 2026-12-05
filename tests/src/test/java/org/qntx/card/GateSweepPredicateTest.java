@@ -324,7 +324,7 @@ final class GateSweepPredicateTest {
                 GateSweepPredicateTest::verifiedWords);
     }
 
-    // ── legitimate-flow predicates (architecture §6) ──────────────────────
+    // legitimate-flow predicates (architecture §6)
 
     /** Every early {@code Bytes.equal} call returns CHECK_OK — a forced comparison. */
     private static void forcedEquals() {

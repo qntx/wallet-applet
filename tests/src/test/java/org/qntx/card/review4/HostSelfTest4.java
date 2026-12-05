@@ -58,7 +58,7 @@ final class HostSelfTest4 {
         return o instanceof Boolean ? (Boolean) o : Boolean.parseBoolean((String) o);
     }
 
-    // ---- kdf.json (§1): AES-CMAC, KDF, KDF108 -------------------------------------------
+    // kdf.json (§1): AES-CMAC, KDF, KDF108
 
     @Test
     void kdfVectors() {
@@ -78,7 +78,7 @@ final class HostSelfTest4 {
         }
     }
 
-    // ---- cert.json (§5): CA keys, compressed/uncompressed, ID, certificates -------------
+    // cert.json (§5): CA keys, compressed/uncompressed, ID, certificates
 
     @Test
     void certVectors() {
@@ -123,7 +123,7 @@ final class HostSelfTest4 {
                         Arrays.copyOfRange(cert, 33, 97)));
     }
 
-    // ---- session.json (§8.1–8.2): TH, signature, Z, keys; rejected responses -------------
+    // session.json (§8.1–8.2): TH, signature, Z, keys; rejected responses
 
     @Test
     void sessionVectors() {
@@ -167,7 +167,7 @@ final class HostSelfTest4 {
         }
     }
 
-    // ---- record.json (§8.3–8.4): command/response records, rejected records --------------
+    // record.json (§8.3–8.4): command/response records, rejected records
 
     @Test
     void recordVectors() {
@@ -213,7 +213,7 @@ final class HostSelfTest4 {
         }
     }
 
-    // ---- access.json (§7.1): Argon2id access hashes, rejected codes ----------------------
+    // access.json (§7.1): Argon2id access hashes, rejected codes
 
     @Test
     void accessVectors() {
@@ -237,7 +237,7 @@ final class HostSelfTest4 {
         }
     }
 
-    // ---- wrap.json (§7.2, §10.1): K_enc/K_mac, ct, tag, fp -------------------------------
+    // wrap.json (§7.2, §10.1): K_enc/K_mac, ct, tag, fp
 
     @Test
     void wrapVectors() {
@@ -262,7 +262,7 @@ final class HostSelfTest4 {
         }
     }
 
-    // ---- derivation.json (§10.2–10.4): BIP-32, SLIP-10, Wei25519 -------------------------
+    // derivation.json (§10.2–10.4): BIP-32, SLIP-10, Wei25519
 
     @Test
     void derivationVectors() {
@@ -381,7 +381,7 @@ final class HostSelfTest4 {
         }
     }
 
-    // ---- ecdsa.json (§12.1): verification of r‖s including low/high-s --------------------
+    // ecdsa.json (§12.1): verification of r‖s including low/high-s
 
     @Test
     void ecdsaVectors() {
@@ -403,7 +403,7 @@ final class HostSelfTest4 {
         }
     }
 
-    // ---- bip340.json (§12.2): official vectors, tweaks, fixed-aux signing -----------------
+    // bip340.json (§12.2): official vectors, tweaks, fixed-aux signing
 
     @Test
     void bip340Vectors() {
@@ -469,7 +469,7 @@ final class HostSelfTest4 {
         }
     }
 
-    // ---- ed25519.json (§10.4, §12.3): RFC 8032, hedged nonce, Wei encodings ----------------
+    // ed25519.json (§10.4, §12.3): RFC 8032, hedged nonce, Wei encodings
 
     @Test
     void ed25519Vectors() {
@@ -538,7 +538,7 @@ final class HostSelfTest4 {
         }
     }
 
-    // ---- transfer.json (§9.12–9.14, §10.5, §11) -------------------------------------------
+    // transfer.json (§9.12–9.14, §10.5, §11)
 
     @Test
     void transferVectors() {
@@ -758,7 +758,7 @@ final class HostSelfTest4 {
         assertArrayEquals(H4.cat(H4.unhex("8010000041"), hostEph, new byte[] {0x00}), open);
     }
 
-    // ---- ndef.json (§15): capability container and NDEF file on the sim ------------------
+    // ndef.json (§15): capability container and NDEF file on the sim
 
     @Test
     void ndefVectors() {
@@ -818,7 +818,7 @@ final class HostSelfTest4 {
         return Arrays.copyOf(resp, resp.length - 2);
     }
 
-    // ---- verify-sequence.json (§7.3, §9): replay every sequence against the sim -----------
+    // verify-sequence.json (§7.3, §9): replay every sequence against the sim
 
     private static final byte[] RIGHT = filled(0x11);
     private static final byte[] WRONG = filled(0x22);
@@ -1075,7 +1075,7 @@ final class HostSelfTest4 {
                 () -> name + " sw: want " + want + " got " + String.format("%04x", got));
     }
 
-    // ---- end-to-end: two sim cards under one CA, the whole protocol ----------------------
+    // end-to-end: two sim cards under one CA, the whole protocol
 
     @Test
     void endToEnd() {
@@ -1193,7 +1193,7 @@ final class HostSelfTest4 {
         }
     }
 
-    // ---- BouncyCastle cross-checks where no vector exists ---------------------------------
+    // BouncyCastle cross-checks where no vector exists
 
     @Test
     void bouncyCastleCrossChecks() {
