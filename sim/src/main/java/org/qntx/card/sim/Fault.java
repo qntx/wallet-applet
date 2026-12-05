@@ -70,6 +70,9 @@ public final class Fault {
     /** Handle site: the {@code value}-th other field of the same owner and declared type. */
     public static final int SITE_HANDLE = 9;
 
+    /** {@link #armSite} mode of a data site: the loaded value XOR the armed value. */
+    public static final int SITE_XOR = 10;
+
     public static final String ECDSA_VERIFY = "ECDSA.verify";
 
     /**
@@ -500,6 +503,7 @@ public final class Fault {
             case SITE_ONES -> -1;
             case SITE_FLIP -> value ^ 1;
             case SITE_FORCED -> s.value;
+            case SITE_XOR -> value ^ s.value;
             default -> value;
         };
     }
