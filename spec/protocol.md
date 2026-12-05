@@ -224,9 +224,10 @@ In `BLANK`, `ct`, `tag`, `fp`, `origin` and `members` are cleared, `fails` holds
 holds a random key unrelated to any ciphertext. After T-CREATE, T-INSTALL and T-ERASE, `offer = NONE` and
 the link private key is a random scalar unrelated to any published `LK`. `OFFER` may set
 `offer = VALID` in `BLANK` and in `LOADED`. `idKey`, `cert`, `caKey` and `edCounter` survive every
-transition. Every field of this table that is not a key object is kept in one persistent array
-(`docs/architecture.md` §4), so that each named transaction writes that one array and its key objects
-and nothing else (§3 item 8).
+transition. The fields of this table that are not key objects are kept in three persistent arrays
+(`docs/architecture.md` §4) — the lifecycle and counter fields, the seal `fp ‖ ct ‖ tag`, and the
+public `origin ‖ members` — so that each named transaction writes at most those three arrays and
+its key objects and nothing else (§3 item 8).
 
 ### 4.3 Transactions
 
@@ -1190,19 +1191,26 @@ random values followed by `clearKey`; the transient EC scalar slots by a fresh r
    compared in constant time with its source before the effect. The member block staged for
    T-INSTALL is compared the same way: count and IDs with the decrypted payload, padding with
    zero.
-6. Every signature is self-verified before output (§12), reading the signature from the response
-   buffer after its final copy, so a fault in the computation or in the copy of `r ‖ s`, `R_x ‖ s`
-   or `S` is refused: ECDSA with `verifyPreComputedHash` under the leaf public key computed by
+6. No signature leaves unless the bytes in the response buffer satisfy the scheme's verification
+   equation, on the card, for the public key of the scalar that signed and the challenge the card
+   used, with the scheme's range checks; nonces are fresh per signature (item 11). Every signature
+   is self-verified before output (§12), reading the signature from the response buffer after its
+   final copy, so a fault in the computation or in the copy of `r ‖ s`, `R_x ‖ s` or `S` that
+   breaks that equation is refused: ECDSA with `verifyPreComputedHash` under the leaf public key computed by
    public derivation (`K_par + IL·G`) for a non-hardened leaf, or `k_leaf·G` for a hardened leaf;
    BIP-340 per BIP-340 `Verify` with `Q = P_even + t·G`, `s` read from the buffer and `s < n`;
-   Ed25519 by `S·G_W = R + k·A` with `S` read from the buffer and `S < ℓ`. The final comparison is
-   evaluated twice. Self-verification detects faults in the computation of the signature from its
-   nonce and key — a wrong scalar, point, challenge, recombination or copy. It does not detect a
-   fault in the nonce derivation: a signature over a public or repeated nonce verifies. Item 11
-   covers nonces. A signature that verifies under the key of another scalar (a consistently wrong
-   derivation) or over another message is not detected by the card; every nonce is fresh, so it
-   leaks nothing, and the host's verification under its persisted key over its own message
-   rejects it (`docs/threat-model.md` §9.1, class I).
+   Ed25519 by `S·G_W = R + k·A` with the card's challenge `k`, `S` read from the buffer and
+   `S < ℓ`. The final comparison is evaluated twice. It does not detect a fault in the nonce
+   derivation: a signature over a public or repeated nonce satisfies the equation. Item 11 covers
+   nonces. Validity under the wallet's key and over the host's message is class I
+   (`docs/threat-model.md` §9.1 C2), not checked by the card: a signature that verifies under the
+   key of another scalar (a consistently wrong derivation) or over another message, a BIP-340
+   signature after a fault on the second parity negation (it satisfies the equation for the
+   odd-`y` point of the signing scalar, not BIP-340 `Verify` for `x(Q)`), and an Ed25519 signature
+   after a fault on the challenge (the check uses the card's own `k` and `A`, not a challenge
+   recomputed from `R ‖ A ‖ M`) can leave the card. Each is one linear equation in the private
+   scalar with a fresh nonce, so it leaks nothing, and the host's verification under its persisted
+   key over its own message rejects it.
 7. Secret products are computed on two additive shares re-drawn uniformly for every signature
    (`d = d₁ + d₂ mod n`, `a = a₁ + a₂ mod ℓ`) and recombined in this order:
    `s = ((k + e·d₁) mod n + e·d₂) mod n` and `S = ((r + k·a₁) mod ℓ + k·a₂) mod ℓ`. No intermediate

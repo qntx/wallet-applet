@@ -60,7 +60,8 @@ tests (§14); later stages may extend a class only as their acceptance tables st
 | `Identity` | `idKey`, `cert`, `caKey`; `GET_IDENTITY`, `PERSONALIZE`; `Sign`/`Verify` with domain labels; peer certificate verification; `ID(A)` | §5, §14.1–14.2 | core |
 | `Session` | `OPEN`, keys, counter, command/response records, teardown | §8 | core |
 | `State` | The persistent lifecycle array `state` and its field offsets (§4); coded reads and writes of `life`, `offer` and `fails`; every class writes its fields only through `State`, inside its named transaction | §4.2 | core |
-| `Seal` | The persistent seal array (`origin`, `members`, `fp`, `ct`, `tag`), isolated from lifecycle state (§4) | §4.2 | core |
+| `Seal` | The persistent seal array (`fp`, `ct`, `tag`), isolated from lifecycle state and from the public wallet info (§4) | §4.2 | core |
+| `Info` | The persistent public wallet info array (`origin`, `members`), apart from the seal (§4) | §4.2 | core |
 | `Wallet` | Persistent wallet fields incl. the seed fingerprint `fp`, wrap/unwrap (§10.1), failure counter, `STATUS`, `CREATE`, `VERIFY` with the two independent counter reads and the read-back gate, `CHANGE`, `ERASE`, `WAIT`, `WalletInfo` | §4, §7, §9.3–9.7, §9.15, §10.1 | wallet |
 | `Derivation` | HMAC-SHA512, BIP-32, SLIP-10, master keys, node caches, `PUBLIC_KEY` | §9.8, §10.2–10.4 | wallet |
 | `ModArith` | Modular multiply/square through `ALG_RSA_NOPAD` (keys `(ℓ,2)`, `(n,2)`, `(p,2)`, `(p,(p+1)/4)`); constant-time 256-bit add, subtract, reduce, conditional negate; constant-time reduction of every RSA input below the modulus; share splitting | §16.2.7, §16.4 | wallet |
@@ -142,20 +143,33 @@ nothing — the zero-filled array reads `init = 0`, the first initialisation ste
 | 10 | 97 | `cert` | | `Identity` |
 | 107 | 4 | `edCounter` | `u32`, last field of the array | `Ed25519` |
 
-`Seal` owns the seal, a separate persistent `byte[163]`; `Wallet` owns the object and `Transfer`
-reads it:
+`Seal` owns the seal, a separate persistent `byte[112]`; `Wallet` owns the object and `Transfer`
+compares `fp` in place:
+
+| Offset | Length | Field | Representation | Owner |
+| --- | --- | --- | --- | --- |
+| 0 | 32 | `fp` | never output | `Wallet` |
+| 32 | 64 | `ct` | never output | `Wallet` |
+| 96 | 16 | `tag` | never output | `Wallet` |
+
+`Info` owns the public wallet info, a separate persistent `byte[51]` and the only array of its
+object; `Wallet` owns the object and `Transfer` reads it:
 
 | Offset | Length | Field | Representation | Owner |
 | --- | --- | --- | --- | --- |
 | 0 | 2 | `origin` | coded `short` | `Wallet` |
 | 2 | 49 | `members` | count + 3 IDs | `Wallet` |
-| 51 | 32 | `fp` | never output | `Wallet` |
-| 83 | 64 | `ct` | | `Wallet` |
-| 147 | 16 | `tag` | | `Wallet` |
 
 The split is seal isolation, class A hygiene for threat model T-F7: a lengthened or shifted
 counter/lifecycle write hits the array bound or stays in `state`, and a reference fault on a
-`State`-typed field cannot yield the seal because the seal belongs to a different class.
+`State`-typed field cannot yield the seal because the seal belongs to a different class. The
+public `origin ‖ members` are apart from `fp ‖ ct ‖ tag` for C1 (review6 F1): WalletInfo and the
+member checks read only `Info`, so a faulted offset or length of such a read stays inside its
+51 bytes or throws, and `Info` holds no other array a reference fault could name (threat model
+§9.2 item 1). Every read of `Seal` lands in `Mem` scratch (`ct` in `W`, the stored `tag` and `fp`
+in `S`) or is an in-place constant-time comparison (`fp` in `Transfer`). T-CREATE and T-INSTALL
+write `ct`, `tag`, `fp`, then `origin` and `members`; T-ERASE clears `origin` and `members`,
+then `fp`, `ct` and `tag` — the order of the single-array layout, one transaction each.
 
 Key objects:
 
@@ -169,11 +183,13 @@ Key objects:
 
 With card A's page-granular commit buffer (512 B per array page and per `setKey`/`setS`,
 1,024 B per `setW`/`genKeyPair`, audit-impl F-12) the simulator's worst-alignment charges measured
-by `CommitCapacityTest` are: T-PERSO 2,048 B; T-CREATE, T-INSTALL and T-ERASE 3,072 B; T-CHANGE
+by `CommitCapacityTest` are: T-PERSO 2,048 B; T-CREATE, T-INSTALL and T-ERASE 4,096 B; T-CHANGE
 1,536 B; T-OFFER 2,048 B; T-FAIL, T-OK and T-EDCTR 1,024 B. The three seal transactions exceed
-half the buffer only in the simulator's two-pages-per-array worst-alignment model: they touch both
-persistent arrays. `protocol.md` §3 item 8 is an on-card admission measurement by the memprobe;
-card A value: UNMEASURED — filled by the harden5 card run. Transient AES keys are wiped to
+half the buffer only in the simulator's two-pages-per-array worst-alignment model: they touch all
+three persistent arrays (`state`, `seal`, `info`). `protocol.md` §3 item 8 is an on-card admission
+measurement by the memprobe; card A (CAP `c57a7175…`, 5,120 B commit capacity): T-CREATE and
+T-ERASE 2,048 B, T-PERSO and T-OFFER 1,536 B, T-FAIL, T-OK, T-CHANGE and T-EDCTR 512 B — every one
+at most 40 %; T-INSTALL writes the fields of T-CREATE and is not probed separately. Transient AES keys are wiped to
 random and then `clearKey`ed; EC scalar slots are wiped to a random scalar (`protocol.md` §16.2 item
 10); persistent keys are never cleared. Initialisation (`protocol.md` §4.3) runs in `N = 7` steps,
 each a method on the class that owns the objects, dispatched by `WalletApplet` on `init`; `init`
@@ -204,7 +220,8 @@ estimate where nothing measures it.
 | --- | --- | --- |
 | `Session` | 4 AES transient keys 128; record engines (§16.2 item 10: each output engine and the inbound MAC doubled): 4 AES-CBC 192, 4 CMAC 128; counter, `verified`, `waited`, stream/export/import and record-gate state words 18 → **466** | key headers 160; engine objects ≈ 800 (estimate) |
 | `State` | — | `state` 111 (§4) |
-| `Seal` | — | `seal` 163 (§4) |
+| `Seal` | — | `seal` 112 (§4) |
+| `Info` | — | `info` 51 (§4) |
 | `Wallet` | session seed 64; wrap keys `K_enc`, `K_mac` 2 × 32 (in `Mem`) → **128** | `wrapKey` 72 |
 | `Derivation` | secp256k1 cache 154 (parent key uncompressed, 24-byte path field of 6 indices); ed25519 cache 89; working node 101; HMAC pad 192 → **536** | — |
 | `ModArith` | scratch: 2 × 64 RSA in/out, 4 × 32 operands → **256** | 4 RSA-512 private keys `(ℓ,2)`, `(n,2)`, `(p,2)`, `(p,(p+1)/4)` → **736** |
@@ -217,11 +234,11 @@ estimate where nothing measures it.
 | `Mem` (secret scratch) | shared secret scratch `S` 128; Ed25519 `a ‖ r` 64 — the old 194 B stream is gone → **192** | — |
 | `Mem` (engines) | per-purpose AES engines (§16.2 item 10): storage, `VERIFY`, transfer and transfer check — 4 AES-CBC 192, 4 CMAC 128; SHA-256 128; SHA-512 208; key-wipe burn buffer 32 → **688** | engine objects ≈ 1,000 (estimate) |
 | `NdefApplet` | selected file 2 | CC + message ≤ 117 |
-| **Total** | **3,441** of 3,990 → margin 549 B (13.8 %); the minimal design adds 193 B to review4's 3,248 B (+128 `S`, +65 public point scratch, 0 for the Ed25519 split) | **≈ 7.1 KB** + CAP 31,562 B load components (the `qntx-card.cap` file is 146,456 B) of 157,524 B |
+| **Total** | **3,441** of 3,990 → margin 549 B (13.8 %); the minimal design adds 193 B to review4's 3,248 B (+128 `S`, +65 public point scratch, 0 for the Ed25519 split) | **≈ 7.1 KB** + CAP 32,628 B load components (the `qntx-card.cap` file is 152,785 B) of 157,524 B |
 
 Budget rule (acceptance): transient total ≤ 3,590 B (10 % headroom on the 3,990 B JCAlgTest
 pool, owner decision R7) as reported by the simulator's memory accounting (§8) and, on real cards,
-by `JCSystem.getAvailableMemory` after install (§10). Card value: UNMEASURED — harden5 card run.
+by `JCSystem.getAvailableMemory` after install (§10). Card A: 3,456 B (CAP `c57a7175…`).
 The ≈ 7.1 KB persistent estimate and the seven per-purpose engine objects of §16.2 item 10 remain
 estimates. The install journal charge is 0 B on card A (`install-journal.json`), which calibrates
 `INSTALL_ALLOC_CHARGE = 0` (§8 patch 2). Commit capacity is consumed per page and modelled as in
@@ -354,7 +371,7 @@ Coded constants (RM(1,4) codewords, pairwise Hamming distance ≥ 8, generated a
 | Public destination wipes: each public destination an engine writes for a response is zeroed immediately before the write, so a skipped engine write leaves zeros rather than a secret-bearing residue (C1 hygiene, §16.2 item 13) | `Derivation.publicKey`/`masterPublicKey`, `Ed25519.begin`, `Transfer.export0` |
 | `PUBLIC_KEY` secp256k1 chain-code re-compare: after the copy into the response buffer, the buffer copy is compared in constant time with a second load of `N` (C1, §16.2 item 13) | `Derivation.publicKey` |
 | Signature verification from the response buffer: BIP-340 verifies the copied `R_x ‖ s` with `s < n`; Ed25519 reverses the copied `S`, checks `S < ℓ` and verifies under `A` (C2, §16.2 item 6) | `Bip340.sign`, `Ed25519.finish` |
-| Seal isolation: `fp`, `ct`, `tag`, `origin` and `members` live in `Seal`, a persistent array of a different class from `State`; lifecycle/counter writes cannot cross into it and a `State`-typed reference fault cannot yield it (class A hygiene, threat model T-F7) | `Seal`, `Wallet`, `Transfer` |
+| Seal isolation: `fp`, `ct` and `tag` live in `Seal`, a persistent array of a different class from `State`; lifecycle/counter writes cannot cross into it and a `State`-typed reference fault cannot yield it (class A hygiene, threat model T-F7). The public `origin` and `members` live in `Info`, its own object and array, so no read for WalletInfo or a member check can be offset into `fp`, `ct` or `tag`; every `Seal` read lands in `Mem` or compares in place (C1, review6 F1) | `Seal`, `Info`, `Wallet`, `Transfer` |
 | Independent recomputation of every check that gates seed export, the peer-key slot write or seed import (§16.2 item 4): each such check is evaluated once at its checking-order position (data error → `6A80`, missing condition → `6985`) and again by recomputation immediately before the effect it guards (`6F00`), reusing no result, flag, hash or key-object content of the first evaluation: `EXPORT` `P1 = 0x00` — certificate (`Identity.verifyCert`), membership (`memberSlot`, members re-read and IDs recomputed, the slot index compared) and `sig_T` (`offerSignature`: `A_T` decompressed again and compared in constant time with the peer-key slot read back by `getW`, the offer hash recomputed into a separate buffer, the verification repeated), recomputed after `hashM` and before `signHash`, which writes `sig_S` over the certificate's signature and `LK_T` in the buffer, and before the pending export keys and `E` are produced; `EXPORT` `P1 = 0x01` — the pending-export state checked on the pending word and then on a separate shadow word holding `PENDING_EXPORT_SHADOW`, before the payload is encrypted under `K_te`; `IMPORT` `P1 = 0x00` — certificate and, when not `BLANK`, membership with `life` read again before the peer-slot `setW`, `sig_S` (`verifyHash`: `A_S` decompressed again and compared with the slot read back, `A` and `LK` re-read, `TH` recomputed into a separate buffer, the verification repeated) before the pending import keys are derived from the recomputed `TH`; `IMPORT` `P1 = 0x01` — the MAC recomputed before the in-place decryption, and, when not `BLANK`, the three re-seal equality checks plus `life` equal to a value read again before T-INSTALL; `OFFER` — `life` before T-OFFER; `EXPORT` `P1 = 0x01` — `verified` (the shadow word) before the payload; the `LOADED`-only checks are written `if (life != BLANK)` so a skipped branch enters them. The peer-key slots hold `P_init` until written — a point whose discrete logarithm is unknown, so a slot never silently behaves as a key the attacker controls. Ending a pending state overwrites `K_te`/`K_tm` with fresh random values, never a constant, so a pending check bypassed by a fault encrypts/MACs under keys nobody holds | `Transfer`, `Session.endPending` |
 | Key and seed derivations computed twice and compared (§16.2 item 5): `EXPORT`/`IMPORT` `P1 = 0x00` derive the transfer keys from two ECDH products in separate buffers — the scalar `e` is loaded twice and the range check repeated — with two `Kdf.kdf` calls whose outputs are compared in constant time before any `setKey`, and each loaded key is read back by `getKey` and compared; `OPEN` derives its session keys by two KDFs compared and read back the same way and re-checks `x` in range; `CREATE` `P1 = 0x00` draws `t` into a wiped slot checked non-zero and computes the seed twice into separate buffers, compared and checked non-zero (§9.4) | `Transfer.export0`/`import0`, `Transfer.loadKeys`, `Session.open`, `Secp256k1.inRange`, `Wallet.create` |
 | Staged copies compared with their source (§16.2 item 5): every copy of seed material or of an access hash into a staging buffer that feeds T-CREATE, T-CHANGE, T-INSTALL or an `EXPORT` `P1 = 0x01` payload is followed by a constant-time `Bytes.equal` against the source — a skipped or mis-offset copy can only make the values differ | `Wallet.create` (seed, access hash), `Wallet.install` (seed, access hash, members), `Wallet.change` (access hash), `Transfer.export1` (seed, `accessHash_T`) |
@@ -446,7 +463,12 @@ the installed wallet. Three refinements came from the sweep itself, each with a 
 (`I:xpub-material`); a signature valid under a key or message the card derived after a fault, with
 a fresh nonce, leaks nothing (`I:sig-unenumerated-key`, `I:sig-other-key`, `I:sig-other-message`);
 an inner plaintext that echoes a value the run itself sent is readable only by that session
-(`I:echo-of-sent-value`; the raw-wire scan still gates it). Public-output differences, withheld
+(`I:echo-of-sent-value`; the raw-wire scan still gates it). The exemption is applied per run, not
+per session: a value sent in any session of the run is exempt in every inner plaintext of that
+run. That is wider than the argument, which covers only the sending session; per-session
+attribution would also have to rework the predicate self-checks, which build their plaintexts
+outside a session. review6 re-ran the sweep with the amendment off: only `SCi` changed (25 rows,
+`CREATE` `P1 = 1` echoing the seed its own session sent), and no echo crossed a session or a card. Public-output differences, withheld
 or malformed outputs and availability outcomes are I/A observations: reported as DEVIATED with an
 `I:`/`A:` reason, never gating.
 
@@ -508,8 +530,12 @@ deviation table:
    only arrays; abort and power loss restore. Commit capacity is counted per page as on card A
    (audit-final F-19): each persistent array touched in the transaction is charged two 512 B
    pages (worst-case alignment) per started 512 B of touched span, `setKey`/`setS` 512 B,
-   `setW`/`genKeyPair` 1,024 B, against 5,120 B with `TransactionException` beyond it; the
-   test suite asserts every named transaction ≤ 2,560 B (`protocol.md` §3 item 8).
+   `setW`/`genKeyPair` 1,024 B, against 5,120 B with `TransactionException` beyond it.
+   `CommitCapacityTest` asserts the charges exactly — T-CREATE, T-INSTALL and T-ERASE 4,096 B
+   (three arrays), T-OFFER 2,048 B, T-CHANGE 1,536 B, T-FAIL and T-OK 1,024 B — and T-PERSO
+   (2,048 B) only against 2,560 B (also `PersonalizeTest`); the
+   50 % bound of `protocol.md` §3 item 8 is measured on the card by the memprobe (card A: at
+   most 2,048 B, §4).
    `beginTransaction` with a transaction open throws `TransactionException` `IN_PROGRESS`.
    A persistent-write counter per command is exposed to the tests.
    The same charging applies to the install phase: `Phase.INSTALL` writes (array spans, key
