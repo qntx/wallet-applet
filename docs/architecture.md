@@ -499,18 +499,18 @@ vacuously-false predicate cannot pass unnoticed.
 
 ## 7. Build system and toolchain
 
-- Gradle 9.5.1, JDK 25 toolchain (foojay), Java 8 source/target for `applet` (JCDK converter).
+- Gradle 9.9.3, JDK 25 toolchain (foojay), Java 8 source/target for `applet` (JCDK converter).
 - JCDK `jc320v26.0_kit` from the existing `sdks` submodule, `targetsdk 3.0.5`; CAP built with
   `ant-javacard` 26.05.15 invoked from Gradle (one `cap` task, package AID `F0716E747800`, two
   applets). The CAP build is reproducible: fixed timestamps, sorted inputs; CI builds twice and
   compares SHA-256.
-- Spotless (google-java-format 1.35.0, ktlint 1.8.0), REUSE lint, CycloneDX 3.2.4 SBOM.
-- Libraries: jcardsim fork (vendored, §8), BouncyCastle 1.84 (host, tests), JUnit 6.0.3,
-  jackson-jr 2.19.1 (vectors), PIT (mutation, `tests`), Jazzer (fuzz, `tests`), picocli 4.7.7,
-  apdu4j and GlobalPlatformPro 26.04.20.1 (`tools`; GlobalPlatformPro is also the test oracle of
-  the simulated ISD in `sim` tests), Shadow 9.6.1 (`card-sim.jar`), slf4j 2.0.18 (`slf4j-nop` in
-  `tools`). Versions pinned in
-  `gradle/libs.versions.toml`; new versions at least 7 days old.
+- Spotless (google-java-format 1.35.0, ktlint 1.8.0), REUSE lint, CycloneDX 3.6.1 SBOM.
+- Libraries: jcardsim fork (vendored, §8), BouncyCastle 1.87 (host, `sim`, `tools`, tests),
+  JUnit 6.1.3, jackson-jr 2.23.0 (vectors), PIT (mutation, `tests`), Jazzer (fuzz, `tests`),
+  picocli 4.7.7, apdu4j and GlobalPlatformPro 26.04.20.1 (`tools`; GlobalPlatformPro is also the
+  test oracle of the simulated ISD in `sim` tests), Shadow 9.6.1 (`card-sim.jar`), slf4j 2.0.20
+  (`slf4j-nop` in `tools`). Versions pinned in `gradle/libs.versions.toml`; new versions at least
+  7 days old.
 - Applet code rules: no allocation after install, no recursion, no `String`, `int`, floats or
   multi-dimensional arrays; exceptions only `ISOException` for control flow; every secret buffer
   transient and wiped on all paths.
