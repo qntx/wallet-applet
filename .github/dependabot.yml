@@ -20,12 +20,13 @@ updates:
       all:
         patterns: ["*"]
 
-  - package-ecosystem: github-actions
-    directory: /
+  - package-ecosystem: "github-actions"
+    directory: "/"
     schedule:
-      interval: weekly
+      interval: "weekly"
     cooldown:
       default-days: 7
     groups:
-      all:
+      actions-minor-patch:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
